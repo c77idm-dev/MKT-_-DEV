@@ -180,6 +180,9 @@ Exceções: CANCELADA · EXTRAVIADA · NO_CD_MARKETPLACE
 | PENDENTE_CHEGADA | CANCELADA ou EXTRAVIADA | Status do canal, ou ação manual | sistema ou Gestor |
 | PENDENTE_CHEGADA | NO_CD_MARKETPLACE | Destino do envio é o CD do marketplace (Full ou triagem) | sistema |
 | NO_CD_MARKETPLACE | PENDENTE_CHEGADA | O ML reenvia ao vendedor (`return_from_triage`) | sistema |
+| AGUARDANDO_NF | AGUARDANDO_CONFERENCIA | **(extra, E29)** "Reabrir a conferência", sem NF em processamento ou autorizada | Gestor |
+| AGUARDANDO_CONFERENCIA, EM_CONFERENCIA ou AGUARDANDO_NF | PENDENTE_CHEGADA (ou NO_CD_MARKETPLACE, se a chegada veio de lá) | **(extra, E29)** "Desfazer a chegada", sem NF ativa nem contestação já enviada ao ML | Gestor |
+| AGUARDANDO_CONFERENCIA, EM_CONFERENCIA ou AGUARDANDO_NF | CANCELADA ou EXTRAVIADA | **(extra, E29)** ação manual antes da NF, com motivo | Gestor |
 
 - **"Entregue" segundo o ML não muda o status.** A etapa 2 do PDF é o **recebimento físico**, então só a leitura do rastreio na recepção move a devolução.
   - O aviso de entrega do ML preenche `entregue_segundo_canal_em`, e a devolução aparece no topo da etapa 1 com a marca "Entregue (ML)".
@@ -330,8 +333,11 @@ Regras da conferência:
 
 | Ação | Operador | Fiscal | Gestor |
 |---|:-:|:-:|:-:|
-| Ver listas e busca | ✓ | ✓ | ✓ |
-| Criar ou importar devolução, receber, conferir | ✓ | | ✓ |
+| Ver listas (**(extra, E29)** o Operador: o detalhe da devolução e as Retiradas do Full) | ✓ | ✓ | ✓ |
+| **(extra, E29)** Acompanhar: quadro, busca, etapas, alertas e planilha Volta ao armazém | | ✓ | ✓ |
+| Receber e conferir (a Bancada é a tela do Operador) | ✓ | | ✓ |
+| **(extra, E29)** Criar ou importar devolução | | | ✓ |
+| **(extra, E29)** Corrigir, apagar e restaurar (lista Apagadas) | | | ✓ |
 | Emitir ou cancelar NF, gerir lotes | | ✓ | ✓ |
 | Importar catálogo, editar produtos e fornecedores | | ✓ | ✓ |
 | Contestações, Configurações, usuários, Falhas, liberar trava | | | ✓ |
@@ -464,6 +470,7 @@ As respostas reais desse teste viram exemplos gravados para os testes automatiza
   - Estimativa: 35 a 50 GB por mês com 100 devoluções por dia.
 - **Prazo de guarda:** a tarefa diária `midia.retencao` apaga a mídia de devoluções CONCLUIDA há mais de `meses_retencao_midia` (padrão 12).
   - **Nunca apaga** se houver item em lote ainda não FINALIZADO ou contestação ainda não resolvida.
+  - **(extra, E29) Apagadas:** a tarefa diária `apagadas.expurgo` apaga de vez o que está há mais de 90 dias na lista Apagadas, com as fotos e os vídeos. Na devolução do ML (ou com NF) fica só a linha mínima, escondida, para a sincronização não criar outra. Com o prazo vencido não se restaura mais.
 - **Acesso:** sempre por link temporário (ex.: 10 min), nunca público.
 
 ## 10. Segurança
