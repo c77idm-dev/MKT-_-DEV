@@ -323,6 +323,44 @@ describe('3. desfazerChegada', () => {
     expect(JSON.stringify(evento?.dados)).toContain(f1.id);
   });
 
+  it('recusa com a contestação já enviada ao ML (ou com falha no envio): as fotos, o vídeo e os arquivos ficam', async () => {
+    for (const status of ['ENVIADA', 'FALHOU'] as const) {
+      const dev = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'PROBLEMA', motivo: 'AVARIADO' }] });
+      await fotoTeste(db, { devolucaoId: dev.id, tipo: 'FOTO_1_ETIQUETA' });
+      await fotoTeste(db, { devolucaoId: dev.id, tipo: 'VIDEO_PROVA' });
+      await processarResultadoConferencia(db, dev.id, AGORA);
+      await db.update(contestacoesCanal).set({ status, revisadoPor: gestor.id }).where(eq(contestacoesCanal.devolucaoId, dev.id));
+      const armazenamento = obterArmazenamento() as ArmazenamentoMemoria;
+      const arquivos = armazenamento.arquivos.size;
+      await expect(desfazerChegada(db, dev.id, gestor, AGORA)).rejects.toThrow(
+        status === 'ENVIADA'
+          ? 'A contestação desta devolução já foi enviada ao Mercado Livre: a chegada não se desfaz, porque as fotos e o vídeo são a prova dela. Para corrigir a conferência, reabra-a.'
+          : 'A contestação desta devolução falhou no envio e continua em Contestações: a chegada não se desfaz, porque as fotos e o vídeo são a prova dela. Para corrigir a conferência, reabra-a.',
+      );
+      expect(await db.select().from(evidencias).where(eq(evidencias.devolucaoId, dev.id))).toHaveLength(2);
+      expect(armazenamento.arquivos.size).toBe(arquivos);
+      expect(await linhaDevolucao(dev.id)).toMatchObject({ status: 'AGUARDANDO_NF' });
+    }
+  });
+
+  it('recusa (e reabrir também) enquanto o envio da contestação ao ML foi pedido e não terminou', async () => {
+    const dev = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'PROBLEMA', motivo: 'AVARIADO' }] });
+    await fotoTeste(db, { devolucaoId: dev.id, tipo: 'FOTO_1_ETIQUETA' });
+    await processarResultadoConferencia(db, dev.id, AGORA);
+    await db.update(contestacoesCanal).set({ revisadoPor: gestor.id }).where(eq(contestacoesCanal.devolucaoId, dev.id));
+    const mensagem = 'O envio da contestação ao Mercado Livre foi pedido: espere o resultado antes de reabrir a conferência ou desfazer a chegada.';
+    await expect(desfazerChegada(db, dev.id, gestor, AGORA)).rejects.toThrow(mensagem);
+    await expect(reabrirConferencia(db, dev.id, gestor, AGORA)).rejects.toThrow(mensagem);
+    expect(await db.select().from(evidencias).where(eq(evidencias.devolucaoId, dev.id))).toHaveLength(1);
+    expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR', revisadoPor: gestor.id });
+    // Enviada, a conferência reabre (as fotos ficam); desfazer continua recusado.
+    await db.update(contestacoesCanal).set({ status: 'ENVIADA' }).where(eq(contestacoesCanal.devolucaoId, dev.id));
+    await expect(reabrirConferencia(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: 'A contestação desta devolução já foi enviada ao Mercado Livre e continua lá.' });
+    await expect(desfazerChegada(db, dev.id, gestor, AGORA)).rejects.toThrow(
+      'A contestação desta devolução já foi enviada ao Mercado Livre: a chegada não se desfaz, porque as fotos e o vídeo são a prova dela. Para corrigir, continue a conferência reaberta.',
+    );
+  });
+
   it('recusa a não identificada, a que ainda espera o pacote e a que tem NF em processamento ou autorizada', async () => {
     const ni = await criarNaoIdentificada(db, 'NI-DESFAZER', operador, AGORA);
     await expect(desfazerChegada(db, ni.id, gestor, AGORA)).rejects.toThrow(
@@ -495,7 +533,7 @@ describe('6. apagarDevolucao e restaurarDevolucao', () => {
     const presa = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'PROBLEMA' }] });
     const lote = await criarLoteTeste(db, { fornecedorId: fornecedor.id, status: 'ENVIADO', itemIds: [presa.itens[0].id] });
     await expect(apagarDevolucao(db, presa.id, gestor, AGORA)).rejects.toThrow(
-      `A unidade 1 está no lote ${lote.codigo}: tire-a do lote antes de apagar a devolução.`,
+      `A unidade 1 está no lote ${lote.codigo} (Enviado): não dá para apagar a devolução enquanto ela estiver num lote.`,
     );
   });
 

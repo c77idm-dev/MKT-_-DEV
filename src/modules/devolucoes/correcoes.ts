@@ -13,6 +13,7 @@ import { decidirResultado, processarResultadoConferencia } from '@/modules/merca
 import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
 import { apagarTemporario } from '@/modules/midia/temporarios';
 import { AVISO_NADA_MUDOU, AVISOS_CORRECAO } from './avisos-correcao';
+import { mensagemUnidadeEmLote, motivoSemDesfazer, motivoSemReabrir, situacaoContestacao } from './correcoes-permitidas';
 import { chavePedido, codigosAtivosPorPedido, codigosNaoIdentificadosPorRastreio, mensagemRastreioNaoIdentificado } from './criar';
 import { MOTIVOS_ITEM, rotuloStatus, type DestinoItem, type MotivoItem, type StatusDevolucao, type StatusItem } from './dominio';
 import { ErroDevolucao } from './erros';
@@ -100,6 +101,7 @@ async function unidadesDe(tx: DbOuTx, devolucaoId: string) {
       observacao: itensDevolucao.observacao,
       loteId: itensDevolucao.loteId,
       loteCodigo: lotes.codigo,
+      loteStatus: lotes.status,
     })
     .from(itensDevolucao)
     .leftJoin(lotes, eq(lotes.id, itensDevolucao.loteId))
@@ -107,22 +109,36 @@ async function unidadesDe(tx: DbOuTx, devolucaoId: string) {
     .orderBy(asc(itensDevolucao.unidade));
 }
 
-/** A unidade que já saiu da conferência para um lote (a NF foi cancelada com o lote adiante, decisão 13) segura a correção. */
+/**
+ * A unidade que já saiu da conferência para um lote (a NF foi cancelada com o lote adiante, decisão 13) segura a correção.
+ * Não há como tirar uma unidade de um lote pela tela: a mensagem diz só o que trava (a mesma da seção, `correcoesPermitidas`).
+ */
 function exigirSemUnidadeEmLote(unidades: Awaited<ReturnType<typeof unidadesDe>>, oQue: string): void {
   const presa = unidades.find((u) => u.loteId !== null);
-  if (presa) throw new ErroDevolucao(`A unidade ${presa.unidade} está no lote ${presa.loteCodigo}: tire-a do lote antes de ${oQue}.`);
+  if (presa) throw new ErroDevolucao(mensagemUnidadeEmLote(presa, `não dá para ${oQue}`));
 }
 
 // --- Contestação do ML (spec §6.6): a que ainda espera o Gestor é descartada; a enviada (ou pedida) fica. ---
 
 type Contestacao = { id: string; status: StatusContestacao; revisadoPor: string | null };
 
-async function contestacaoDa(tx: DbOuTx, devolucaoId: string): Promise<Contestacao | null> {
-  const [c] = await tx
+async function contestacaoDa(tx: DbOuTx, devolucaoId: string, opcoes: { travar?: boolean } = {}): Promise<Contestacao | null> {
+  const consulta = tx
     .select({ id: contestacoesCanal.id, status: contestacoesCanal.status, revisadoPor: contestacoesCanal.revisadoPor })
     .from(contestacoesCanal)
     .where(eq(contestacoesCanal.devolucaoId, devolucaoId));
+  const [c] = opcoes.travar ? await consulta.for('update') : await consulta;
   return c ?? null;
+}
+
+/**
+ * (extra, E29) Reabrir e desfazer leem a contestação travada: o pedido de envio (`revisarEEnviar`, um UPDATE condicional)
+ * espera esta transação e, depois dela, não acha mais a descartada.
+ */
+async function exigirContestacaoPermite(tx: DbOuTx, dev: Travada, correcao: 'reabrir' | 'desfazer'): Promise<void> {
+  const situacao = situacaoContestacao(await contestacaoDa(tx, dev.id, { travar: true }));
+  const motivo = correcao === 'reabrir' ? motivoSemReabrir(situacao) : motivoSemDesfazer(situacao, dev.status);
+  if (motivo) throw new ErroDevolucao(motivo);
 }
 
 function avisoDaContestacao(c: Contestacao): string {
@@ -319,6 +335,7 @@ export async function reabrirConferencia(db: Db, devolucaoId: string, usuario: U
     exigirTransicao({ de: 'AGUARDANDO_NF', para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil });
     const unidades = await unidadesDe(tx, dev.id);
     exigirSemUnidadeEmLote(unidades, 'reabrir a conferência');
+    await exigirContestacaoPermite(tx, dev, 'reabrir');
     for (const u of unidades) {
       if (u.status !== 'PENDENTE') exigirTransicaoItem({ de: u.status, para: 'PENDENTE', ator: usuario.perfil });
     }
@@ -379,6 +396,8 @@ export async function desfazerChegada(db: Db, devolucaoId: string, usuario: Usua
     exigirTransicao({ de: dev.status, para, ator: usuario.perfil });
     const unidades = await unidadesDe(tx, dev.id);
     exigirSemUnidadeEmLote(unidades, 'desfazer a chegada');
+    // Antes de apagar as evidências: a contestação já enviada (ou pedida) depende delas.
+    await exigirContestacaoPermite(tx, dev, 'desfazer');
     for (const u of unidades) {
       if (u.status !== 'PENDENTE') exigirTransicaoItem({ de: u.status, para: 'PENDENTE', ator: usuario.perfil });
     }

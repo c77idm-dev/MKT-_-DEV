@@ -45,6 +45,7 @@ function dados(mudancas: Partial<DadosCorrecao> = {}): DadosCorrecao {
     rastreio: 'BR123',
     observacoes: 'caixa amassada',
     notaAtiva: null,
+    contestacao: null,
     unidades: [unidade()],
     ...mudancas,
   };

@@ -27,6 +27,7 @@ function dados(mudancas: Partial<DadosCorrecao> = {}): DadosCorrecao {
     rastreio: 'BR123',
     observacoes: null,
     notaAtiva: null,
+    contestacao: null,
     unidades: [unidade()],
     ...mudancas,
   };
@@ -83,7 +84,24 @@ describe('correcoesPermitidas (E29: cada correção só quando o status deixa)',
     );
     expect(
       correcoesPermitidas(dados({ status: 'CONCLUIDA', unidades: [unidade({ status: 'ENVIADO', loteCodigo: 'LOT-000009', loteStatus: 'ENVIADO' })] })).bloqueio,
-    ).toBe('A unidade 1 está no lote LOT-000009: apagar fica travado enquanto ela estiver num lote.');
+    ).toBe('A unidade 1 está no lote LOT-000009 (Enviado): apagar, reabrir a conferência e desfazer a chegada ficam travados enquanto ela estiver num lote.');
+  });
+
+  it('(E29) a contestação já enviada ao ML (ou com falha) segura desfazer; o envio pedido segura também reabrir', () => {
+    expect(correcoesPermitidas(dados({ contestacao: 'ESPERA_GESTOR' }))).toMatchObject({ desfazer: true, reabrir: true, bloqueio: null });
+    const enviada = correcoesPermitidas(dados({ contestacao: 'ENVIADA' }));
+    expect(enviada).toMatchObject({ desfazer: false, reabrir: true, apagar: true });
+    expect(enviada.bloqueio).toBe(
+      'A contestação desta devolução já foi enviada ao Mercado Livre: a chegada não se desfaz, porque as fotos e o vídeo são a prova dela. Para corrigir a conferência, reabra-a.',
+    );
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_CONFERENCIA', contestacao: 'FALHOU' })).bloqueio).toBe(
+      'A contestação desta devolução falhou no envio e continua em Contestações: a chegada não se desfaz, porque as fotos e o vídeo são a prova dela. Para corrigir, continue a conferência reaberta.',
+    );
+    const pedida = correcoesPermitidas(dados({ contestacao: 'ENVIO_PEDIDO' }));
+    expect(pedida).toMatchObject({ desfazer: false, reabrir: false });
+    expect(pedida.bloqueio).toBe('O envio da contestação ao Mercado Livre foi pedido: espere o resultado antes de reabrir a conferência ou desfazer a chegada.');
+    // Na concluída nada disso aparece (não há reabrir nem desfazer).
+    expect(correcoesPermitidas(dados({ status: 'CONCLUIDA', contestacao: 'ENVIADA' })).bloqueio).toBeNull();
   });
 });
 

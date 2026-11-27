@@ -1,9 +1,9 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
-import { devolucoes, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
+import { contestacoesCanal, devolucoes, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
-import type { DadosCorrecao } from './correcoes-permitidas';
+import { situacaoContestacao, type DadosCorrecao } from './correcoes-permitidas';
 
 /**
  * (extra, E29) O que a seção "Corrigir (Gestor)" do detalhe precisa para mostrar só o que o status deixa: a devolução,
@@ -30,6 +30,10 @@ export async function obterDadosCorrecao(db: DbOuTx, devolucaoId: string): Promi
     .from(notasFiscais)
     .where(and(eq(notasFiscais.devolucaoId, devolucaoId), inArray(notasFiscais.situacao, ['PROCESSANDO', 'AUTORIZADA'])))
     .limit(1);
+  const [contestacao] = await db
+    .select({ status: contestacoesCanal.status, revisadoPor: contestacoesCanal.revisadoPor })
+    .from(contestacoesCanal)
+    .where(eq(contestacoesCanal.devolucaoId, devolucaoId));
   const unidades = await db
     .select({
       id: itensDevolucao.id,
@@ -48,5 +52,10 @@ export async function obterDadosCorrecao(db: DbOuTx, devolucaoId: string): Promi
     .leftJoin(lotes, eq(lotes.id, itensDevolucao.loteId))
     .where(eq(itensDevolucao.devolucaoId, devolucaoId))
     .orderBy(asc(itensDevolucao.unidade));
-  return { ...d, notaAtiva: nota ? (nota.situacao as 'PROCESSANDO' | 'AUTORIZADA') : null, unidades };
+  return {
+    ...d,
+    notaAtiva: nota ? (nota.situacao as 'PROCESSANDO' | 'AUTORIZADA') : null,
+    contestacao: situacaoContestacao(contestacao ?? null),
+    unidades,
+  };
 }

@@ -21,6 +21,49 @@ export type UnidadeCorrecao = {
   loteStatus: StatusLote | null;
 };
 
+/**
+ * (extra, E29) A contestação do ML da devolução, para reabrir e desfazer: a que ainda espera o Gestor (descartável), a
+ * com o envio pedido, a enviada e a que falhou no envio (as duas últimas continuam em Contestações).
+ */
+export type SituacaoContestacao = 'ESPERA_GESTOR' | 'ENVIO_PEDIDO' | 'ENVIADA' | 'FALHOU';
+
+export function situacaoContestacao(c: { status: 'AGUARDANDO_GESTOR' | 'ENVIADA' | 'FALHOU'; revisadoPor: string | null } | null): SituacaoContestacao | null {
+  if (!c) return null;
+  if (c.status === 'AGUARDANDO_GESTOR') return c.revisadoPor ? 'ENVIO_PEDIDO' : 'ESPERA_GESTOR';
+  return c.status;
+}
+
+const CONTESTACAO_PEDIDA = 'O envio da contestação ao Mercado Livre foi pedido: espere o resultado antes de reabrir a conferência ou desfazer a chegada.';
+const CONTESTACAO_FORA = {
+  ENVIADA: 'A contestação desta devolução já foi enviada ao Mercado Livre',
+  FALHOU: 'A contestação desta devolução falhou no envio e continua em Contestações',
+} as const;
+
+/**
+ * (extra, E29) Por que reabrir a conferência não vale agora; null quando vale. O envio pedido segura: a tarefa ainda vai
+ * ler as fotos da conferência.
+ */
+export function motivoSemReabrir(contestacao: SituacaoContestacao | null): string | null {
+  return contestacao === 'ENVIO_PEDIDO' ? CONTESTACAO_PEDIDA : null;
+}
+
+/**
+ * (extra, E29) Por que desfazer a chegada não vale agora; null quando vale. Desfazer apaga as fotos e o vídeo, que são a
+ * prova da contestação que já saiu para o ML (ou que espera ser reenviada): o que já foi mandado ao ML não volta.
+ */
+export function motivoSemDesfazer(contestacao: SituacaoContestacao | null, status: StatusDevolucao): string | null {
+  if (contestacao === 'ENVIO_PEDIDO') return CONTESTACAO_PEDIDA;
+  if (contestacao !== 'ENVIADA' && contestacao !== 'FALHOU') return null;
+  const caminho = status === 'AGUARDANDO_NF' ? 'Para corrigir a conferência, reabra-a.' : 'Para corrigir, continue a conferência reaberta.';
+  return `${CONTESTACAO_FORA[contestacao]}: a chegada não se desfaz, porque as fotos e o vídeo são a prova dela. ${caminho}`;
+}
+
+/** O que trava apagar, reabrir e desfazer: a unidade num lote (a NF foi cancelada com o lote adiante, decisão 13). */
+export function mensagemUnidadeEmLote(u: { unidade: number; loteCodigo: string | null; loteStatus: StatusLote | null }, oQue: string): string {
+  const status = u.loteStatus ? ` (${ROTULO_STATUS_LOTE[u.loteStatus]})` : '';
+  return `A unidade ${u.unidade} está no lote ${u.loteCodigo}${status}: ${oQue} enquanto ela estiver num lote.`;
+}
+
 export type DadosCorrecao = {
   status: StatusDevolucao;
   naoIdentificada: boolean;
@@ -30,6 +73,8 @@ export type DadosCorrecao = {
   observacoes: string | null;
   /** A NF de devolução em processamento ou autorizada (a rejeitada e a cancelada não seguram nada). */
   notaAtiva: 'PROCESSANDO' | 'AUTORIZADA' | null;
+  /** (extra, E29) A contestação do ML (situacaoContestacao); null sem contestação. */
+  contestacao: SituacaoContestacao | null;
   unidades: UnidadeCorrecao[];
 };
 
@@ -40,7 +85,7 @@ export type CorrecoesPermitidas = {
   encerrar: boolean;
   apagar: boolean;
   editarRastreio: boolean;
-  /** Por que reabrir, desfazer, cancelar ou apagar sumiram (NF ativa ou unidade em lote). */
+  /** Por que reabrir, desfazer, cancelar ou apagar sumiram (NF ativa, unidade em lote ou a contestação do ML). */
   bloqueio: string | null;
 };
 
@@ -57,15 +102,19 @@ export function correcoesPermitidas(d: DadosCorrecao): CorrecoesPermitidas {
   const semNota = d.notaAtiva === null;
   const emLote = d.unidades.find((u) => u.loteCodigo !== null);
   const livre = semNota && !emLote;
+  const podeReabrir = d.status === 'AGUARDANDO_NF';
+  const podeDesfazer = ANTES_DA_NF.includes(d.status) && !d.naoIdentificada;
+  const semReabrir = podeReabrir ? motivoSemReabrir(d.contestacao) : null;
+  const semDesfazer = podeDesfazer ? motivoSemDesfazer(d.contestacao, d.status) : null;
   const bloqueio = d.notaAtiva
     ? BLOQUEIO_NOTA[d.notaAtiva]
     : emLote
-      ? `A unidade ${emLote.unidade} está no lote ${emLote.loteCodigo}: apagar fica travado enquanto ela estiver num lote.`
-      : null;
+      ? mensagemUnidadeEmLote(emLote, 'apagar, reabrir a conferência e desfazer a chegada ficam travados')
+      : (semReabrir ?? semDesfazer);
   return {
     trocarEstoque: DEPOIS_DA_CONFERENCIA.includes(d.status),
-    reabrir: d.status === 'AGUARDANDO_NF' && livre,
-    desfazer: ANTES_DA_NF.includes(d.status) && !d.naoIdentificada && livre,
+    reabrir: podeReabrir && livre && !semReabrir,
+    desfazer: podeDesfazer && livre && !semDesfazer,
     encerrar: ENCERRAVEIS.includes(d.status) && (d.status !== 'AGUARDANDO_NF' || semNota),
     apagar: livre,
     editarRastreio: d.origem !== 'API' && d.devolucaoExternaId === null,
