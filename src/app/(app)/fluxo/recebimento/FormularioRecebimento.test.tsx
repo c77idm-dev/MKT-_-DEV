@@ -307,8 +307,16 @@ describe('(extra, revisão da E29) a câmera com o cartão na tela e depois do "
     fireEvent.click(screen.getByRole('button', { name: 'Próximo pacote' }));
     await act(async () => mocks.aoLer?.('48609944489'));
     expect(mocks.registrar).toHaveBeenCalledTimes(2);
+    // A tela diz por que nada aconteceu, e o caminho se for mesmo outro pacote.
+    expect(screen.getByText(/da etiqueta do pacote anterior/).textContent).toBe(
+      'A câmera leu de novo 48609944489, da etiqueta do pacote anterior, e não mandou. Se este é outro pacote, digite o código no campo. (extra)',
+    );
+    // Outro código vai ao servidor; com a resposta nova, a dica sai.
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48515208229' }];
     await act(async () => mocks.aoLer?.('48515208229'));
     expect(mocks.registrar).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(/da etiqueta do pacote anterior/)).toBeNull();
+    expect(screen.getByRole('region', { name: 'De onde veio este pacote?' })).toBeTruthy();
   });
 
   it('no toque, "Próximo pacote" leva o foco ao botão da câmera e anuncia que está pronto', async () => {

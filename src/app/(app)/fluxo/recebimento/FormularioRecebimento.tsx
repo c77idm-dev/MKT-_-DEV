@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useActionState, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { FotosPacote } from '@/components/conferencia/FotosPacote';
-import { ALERTA_ERRO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, ROTULO } from '@/components/estilos';
+import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, ROTULO } from '@/components/estilos';
 import { useManterFilaAtiva } from '@/components/midia/useFilaEnvios';
 import { useLeitorCamera } from '@/components/leitor/useLeitorCamera';
 import { useTravaToqueDuplo } from '@/components/venda/useTravaToqueDuplo';
@@ -433,6 +433,9 @@ export function FormularioRecebimento() {
   // "Próximo pacote", os que ela ignora: a etiqueta antiga diante da câmera não abre a pergunta do pacote seguinte.
   const lidosComCartaoRef = useRef(new Set<string>());
   const ignoradosRef = useRef(new Set<string>());
+  // (extra, revisão da E29) O último código ignorado assim: a tela diz por que nada aconteceu (se for mesmo outro pacote,
+  // que já tinha sido lido com o cartão na tela, a pessoa digita o código no campo).
+  const [ignorado, setIgnorado] = useState<{ de: EstadoRecebimento; codigo: string } | null>(null);
   const formularioRef = useRef<HTMLFormElement>(null);
   const campoRef = useRef<HTMLInputElement>(null);
   // (extra, E25) Botão escondido que a câmera usa para mandar o formulário com `origem=camera` (ver mesmaLeituraDaCamera).
@@ -452,7 +455,10 @@ export function FormularioRecebimento() {
     const lido = normalizarCodigo(codigo);
     // (extra, revisão da E29) O código da pergunta descartada, que a câmera continua vendo, não a traz de volta.
     if (s.estado.tipo === 'nao_encontrada' && s.visivel !== s.estado && s.estado.rastreio === lido) return;
-    if (ignoradosRef.current.has(lido)) return;
+    if (ignoradosRef.current.has(lido)) {
+      setIgnorado((atual) => (atual && atual.de === s.estado && atual.codigo === lido ? atual : { de: s.estado, codigo: lido }));
+      return;
+    }
     if (cartaoQueFicaNaTela(s.visivel)) lidosComCartaoRef.current.add(lido);
     // Marca já como pendente: uma segunda leitura antes da próxima renderização também é ignorada.
     situacaoEnvioRef.current = { ...s, pendente: true };
@@ -624,6 +630,12 @@ export function FormularioRecebimento() {
             {/* Depois do botão visível, que continua sendo o do Enter (leitor USB). */}
             <button ref={envioCameraRef} type="submit" name="origem" value="camera" hidden tabIndex={-1} />
           </form>
+        )}
+        {aberto && foiDescartado && ignorado && ignorado.de === estado && (
+          <p className={ALERTA_ATENCAO}>
+            A câmera leu de novo <span className="break-all font-mono">{ignorado.codigo}</span>, da etiqueta do pacote anterior, e não mandou. Se este é outro
+            pacote, digite o código no campo. (extra)
+          </p>
         )}
         {aberto && !cameraAberta && botaoCamera}
         {erroCamera && (

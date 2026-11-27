@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 import { expect, test } from '@playwright/test';
-import { evidencias, itensDevolucao } from '../../src/db/schema';
+import { devolucoes, evidencias, itensDevolucao } from '../../src/db/schema';
 import { comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral } from './apoio';
 import { conferirDevolucao, EAN_TESTE, esperarEnviada, fotoDeTeste, prepararConferencia, videoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
@@ -111,8 +111,11 @@ test('desistir volta para Aguardando conferência e mantém o que foi feito', as
   await expect(passo).not.toHaveText(antes);
   await page.getByRole('button', { name: 'Desistir da conferência' }).click();
   await page.getByRole('button', { name: 'Confirmar desistência' }).click();
-  await expect(page).toHaveURL(new RegExp(`/fluxo/devolucoes/${d.codigo}$`));
-  await expect(page.getByText('Aguardando conferência').first()).toBeVisible();
+  // (revisão da E29) O Operador volta à Bancada, como depois de concluir; a devolução espera a conferência de novo.
+  await expect(page).toHaveURL(/\/bancada$/);
+  await expect(page.getByRole('heading', { name: 'Bancada', level: 1 })).toBeVisible();
+  const [linha] = await comBanco((db) => db.select({ status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.id, d.id)));
+  expect(linha.status).toBe('AGUARDANDO_CONFERENCIA');
   const [item] = await comBanco((db) => db.select({ serial: itensDevolucao.serial }).from(itensDevolucao).where(eq(itensDevolucao.devolucaoId, d.id)));
   expect(item.serial).toBe('SN-DESISTE');
 });
