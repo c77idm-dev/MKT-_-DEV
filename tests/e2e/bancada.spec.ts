@@ -157,6 +157,32 @@ test('código desconhecido: "De onde veio este pacote?"; "Do armazém do ML (Ful
   await semRolagemLateral(page);
 });
 
+test('(Apagadas) o rastreio de uma devolução apagada dá "De onde veio este pacote?", e ela não recebe a chegada', async ({ page }) => {
+  const rastreio = codigoUnico('BA');
+  const id = await comBanco(async (db) => {
+    const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
+    const gestor = await usuarioPorEmail(db, USUARIOS_E2E.gestor.email);
+    const d = await criarDevolucaoTeste(db, operador, { rastreio });
+    await db.update(devolucoes).set({ apagadaEm: new Date(), apagadaPor: gestor.id }).where(eq(devolucoes.id, d.id));
+    return d.id;
+  });
+  await entrarComo(page, USUARIOS_E2E.operador);
+  await abrirReceberPacote(page);
+  await page.getByLabel('Código de Rastreamento').fill(rastreio);
+  await page.getByRole('button', { name: 'Registrar chegada' }).click();
+  const pergunta = page.getByRole('region', { name: 'De onde veio este pacote?' });
+  await expect(pergunta).toContainText(rastreio);
+  await expect(pergunta.getByRole('button', { name: 'Do armazém do ML (Full)' })).toBeVisible();
+  await expect(pergunta.getByRole('button', { name: 'De cliente, sem cadastro' })).toBeVisible();
+  await expect(page.getByTestId('cartao-resultado')).toHaveCount(0);
+  await semRolagemLateral(page);
+  const apagada = await comBanco(async (db) => {
+    const [d] = await db.select({ status: devolucoes.status, recebidaEm: devolucoes.recebidaEm }).from(devolucoes).where(eq(devolucoes.id, id));
+    return d;
+  });
+  expect(apagada).toEqual({ status: 'PENDENTE_CHEGADA', recebidaEm: null });
+});
+
 test('Gestor: o menu "Receber pacote" abre a Bancada, com a volta ao Fluxo', async ({ page }) => {
   await entrarComo(page, USUARIOS_E2E.gestor);
   const nav = page.getByRole('navigation', { name: 'Seções' });
