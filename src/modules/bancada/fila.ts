@@ -6,6 +6,7 @@ import { buscarDevolucoes, type ResumoDevolucao } from '@/modules/devolucoes/bus
 import type { DadosSelo } from '@/modules/devolucoes/selos';
 import { ordemDaEtapa } from '@/modules/devolucoes/quadro';
 import { SELO_URGENTE } from '@/modules/mercado-livre/dominio';
+import { selosDaBancada } from './dominio';
 
 /**
  * (E29) Quantas devoluções da lista "Esperando conferência" a Bancada mostra; o total vem à parte. A lista é a da etapa 2,
@@ -42,7 +43,7 @@ function cartao(d: ResumoDevolucao): CartaoFila {
     urgenteML: d.selos.some((s) => s.texto.startsWith(SELO_URGENTE)),
     naoIdentificada: d.naoIdentificada,
     foto: d.fotoProduto ?? null,
-    selos: d.selos,
+    selos: selosDaBancada(d.selos),
   };
 }
 

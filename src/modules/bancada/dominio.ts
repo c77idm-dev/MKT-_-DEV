@@ -1,5 +1,7 @@
-import { paginaInicial } from '@/modules/auth/permissoes';
+import { paginaInicial, pode } from '@/modules/auth/permissoes';
 import type { Perfil } from '@/modules/auth/perfis';
+import type { DadosSelo } from '@/modules/devolucoes/selos';
+import { SELO_URGENTE } from '@/modules/mercado-livre/dominio';
 
 const CODIGO_DEVOLUCAO = /^DEV-\d+$/;
 
@@ -9,6 +11,27 @@ const CODIGO_DEVOLUCAO = /^DEV-\d+$/;
  */
 export function destinoDepoisDaConferencia(perfil: Perfil, codigo: string): string {
   return paginaInicial(perfil) === '/bancada' ? `/bancada?conferida=${encodeURIComponent(codigo)}` : `/fluxo/devolucoes/${codigo}`;
+}
+
+/** (revisão da E29) "Desistir" da conferência: o Operador volta à Bancada (como depois de concluir); quem acompanha, ao detalhe. */
+export function destinoDepoisDeDesistir(perfil: Perfil, codigo: string): string {
+  return paginaInicial(perfil) === '/bancada' ? '/bancada' : `/fluxo/devolucoes/${codigo}`;
+}
+
+/**
+ * (revisão da E29) O "voltar" das telas que o Operador abre (o detalhe e o Conferir pacote): quem não acompanha o quadro
+ * volta à Bancada, e não a uma etapa que ele não abre (ela o levaria à Bancada com o nome errado).
+ */
+export function voltarPara(perfil: Perfil, padrao: { href: string; rotulo: string }): { href: string; rotulo: string } {
+  return pode(perfil, 'acompanhar') ? padrao : { href: '/bancada', rotulo: 'Bancada' };
+}
+
+/**
+ * (revisão da E29) Decisão do usuário de 27/11: o Operador vê na fila da Bancada só o selo "Urgente" (e o "Não
+ * identificada", que explica a falta do "Conferir"). O prazo do ML, o Full e a reputação ficam no painel do Gestor.
+ */
+export function selosDaBancada(selos: DadosSelo[]): DadosSelo[] {
+  return selos.filter((s) => s.texto.startsWith(SELO_URGENTE) || s.texto === 'Não identificada');
 }
 
 /** O aviso curto da Bancada depois da conferência. */

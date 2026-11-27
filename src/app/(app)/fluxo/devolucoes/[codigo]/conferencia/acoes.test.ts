@@ -32,8 +32,10 @@ describe('concluirAcao: para onde vai depois da conferência (E29, extra)', () =
     expect(await concluirAcao(ID, 'DEV-000123')).toEqual({ ok: true, destino: '/fluxo/devolucoes/DEV-000123' });
   });
 
-  it('desistir não muda: volta ao detalhe', async () => {
+  it('(revisão da E29) desistir leva o Operador de volta à Bancada; o Gestor, ao detalhe', async () => {
     mocks.perfil = 'OPERADOR';
+    expect(await desistirAcao(ID, 'DEV-000123')).toEqual({ ok: true, destino: '/bancada' });
+    mocks.perfil = 'GESTOR';
     expect(await desistirAcao(ID, 'DEV-000123')).toEqual({ ok: true, destino: '/fluxo/devolucoes/DEV-000123' });
   });
 });

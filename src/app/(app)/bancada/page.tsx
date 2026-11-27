@@ -11,6 +11,7 @@ import { codigoConferido, mensagemConferida } from '@/modules/bancada/dominio';
 import { listarFilaBancada } from '@/modules/bancada/fila';
 import { FormularioRecebimento } from '../fluxo/recebimento/FormularioRecebimento';
 import { FilaBancada } from './FilaBancada';
+import { TirarConferidaDaUrl } from './TirarConferidaDaUrl';
 
 export const metadata: Metadata = { title: 'Bancada · Gestão de Devoluções' };
 
@@ -37,6 +38,7 @@ export default async function PaginaBancada({ searchParams }: { searchParams: Pr
         <p className="text-sm text-texto-2">Receba os pacotes e confira as devoluções (extra).</p>
       </div>
       {conferida && <MensagemSucesso texto={mensagemConferida(conferida)} />}
+      {conferida && <TirarConferidaDaUrl />}
       <FormularioRecebimento />
       <FilaBancada fila={fila} />
     </div>

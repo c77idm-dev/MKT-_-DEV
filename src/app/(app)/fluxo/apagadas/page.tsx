@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { LINK_VOLTAR } from '@/components/estilos';
+import { ALERTA_ATENCAO, LINK_VOLTAR } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
-import { listarApagadas } from '@/modules/apagadas/consultas';
-import { PRAZO_APAGADAS_DIAS } from '@/modules/apagadas/dominio';
+import { contarApagadas, LIMITE_APAGADAS, listarApagadas } from '@/modules/apagadas/consultas';
+import { PRAZO_APAGADAS_DIAS, textoDoLimite } from '@/modules/apagadas/dominio';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { restaurarAcao } from './acoes';
 import { ListaApagadas, type ApagadaVista } from './ListaApagadas';
@@ -18,7 +18,9 @@ export const metadata: Metadata = { title: 'Apagadas · Gestão de Devoluções'
 export default async function PaginaApagadas() {
   await exigirPermissao('administrar');
   const agora = new Date();
-  const itens: ApagadaVista[] = (await listarApagadas(obterDb(), agora)).map((i) => ({
+  const db = obterDb();
+  const limite = textoDoLimite(await contarApagadas(db), LIMITE_APAGADAS);
+  const itens: ApagadaVista[] = (await listarApagadas(db, agora)).map((i) => ({
     tipo: i.tipo,
     id: i.id,
     codigo: i.codigo,
@@ -40,6 +42,7 @@ export default async function PaginaApagadas() {
           vez, com as fotos e os vídeos.
         </p>
       </div>
+      {limite && <p className={ALERTA_ATENCAO}>{limite}</p>}
       <ListaApagadas itens={itens} restaurar={restaurarAcao} />
     </div>
   );

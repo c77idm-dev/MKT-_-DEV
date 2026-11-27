@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, retiradasFull, usuarios } from '@/db/schema';
 import { ROTULO_STATUS } from '@/modules/devolucoes/dominio';
@@ -18,6 +18,16 @@ export type ItemApagado = {
   apagadaPorNome: string | null;
   diasParaSumir: number;
 };
+
+/** (revisão da E29) Quantas há de cada tipo na lista (as apagadas e não expurgadas), para o aviso do limite. */
+export async function contarApagadas(db: DbOuTx): Promise<{ devolucoes: number; retiradas: number }> {
+  const [d] = await db
+    .select({ total: count() })
+    .from(devolucoes)
+    .where(and(isNotNull(devolucoes.apagadaEm), isNull(devolucoes.expurgadaEm)));
+  const [r] = await db.select({ total: count() }).from(retiradasFull).where(isNotNull(retiradasFull.apagadaEm));
+  return { devolucoes: Number(d?.total ?? 0), retiradas: Number(r?.total ?? 0) };
+}
 
 /**
  * Lista "Apagadas" (extra, emenda E29), só do Gestor: as devoluções e as retiradas apagadas e ainda não expurgadas pela

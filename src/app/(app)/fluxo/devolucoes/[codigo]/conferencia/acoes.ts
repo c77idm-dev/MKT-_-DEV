@@ -5,7 +5,7 @@ import type { RespostaAcao } from '@/components/conferencia/tipos';
 import { obterDb } from '@/db';
 import { ehUuid } from '@/lib/uuid';
 import { exigirPermissao } from '@/modules/auth/servidor';
-import { destinoDepoisDaConferencia } from '@/modules/bancada/dominio';
+import { destinoDepoisDaConferencia, destinoDepoisDeDesistir } from '@/modules/bancada/dominio';
 import { concluirConferencia } from '@/modules/conferencia/concluir';
 import { ErroConclusao } from '@/modules/conferencia/erros';
 import { registrarEan, salvarItem, type ResultadoEan } from '@/modules/conferencia/itens';
@@ -76,7 +76,9 @@ export async function desistirAcao(devolucaoId: string, codigo: string): Promise
   return comTratamento(async () => {
     await desistirConferencia(obterDb(), devolucaoId, usuario);
     revalidatePath('/fluxo', 'layout');
-    return { ok: true, destino: `/fluxo/devolucoes/${codigo}` };
+    revalidatePath('/bancada');
+    // (revisão da E29) O Operador volta à Bancada, como depois de concluir.
+    return { ok: true, destino: destinoDepoisDeDesistir(usuario.perfil, codigo) };
   });
 }
 

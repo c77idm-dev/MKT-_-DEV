@@ -10,8 +10,10 @@ import { obterDb } from '@/db';
 import { formatarDataHora, formatarDataIso } from '@/lib/formatar';
 import { primeiroValor, valorDaChave } from '@/lib/parametros';
 import { diasParaSumir, textoSomeEm } from '@/modules/apagadas/dominio';
+import type { Perfil } from '@/modules/auth/perfis';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { voltarPara } from '@/modules/bancada/dominio';
 import { textoDoAviso } from '@/modules/devolucoes/avisos-correcao';
 import { obterDetalhe } from '@/modules/devolucoes/detalhe';
 import {
@@ -69,6 +71,16 @@ function motivoDoEvento(dados: Record<string, unknown> | null): string | null {
   return typeof motivo === 'string' ? motivo : null;
 }
 
+/** (revisão da E29) Quem não acompanha o quadro (o Operador) volta à Bancada (`voltarPara`). */
+function VoltarDoDetalhe({ perfil, href, rotulo }: { perfil: Perfil; href: string; rotulo: string }) {
+  const voltar = voltarPara(perfil, { href, rotulo });
+  return (
+    <Link href={voltar.href} className={LINK_VOLTAR}>
+      ← {voltar.rotulo}
+    </Link>
+  );
+}
+
 export default async function PaginaDevolucao({ params, searchParams }: Props) {
   const usuario = await exigirPermissao('ver_listas');
   const { codigo } = await params;
@@ -87,9 +99,9 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <div className="flex flex-col gap-1">
         {etapa ? (
-          <Link href={`/fluxo/etapa/${etapa.numero}`} className={LINK_VOLTAR}>
-            ← {etapa.titulo}
-          </Link>
+          <VoltarDoDetalhe perfil={usuario.perfil} href={`/fluxo/etapa/${etapa.numero}`} rotulo={etapa.titulo} />
+        ) : !pode(usuario.perfil, 'acompanhar') ? (
+          <VoltarDoDetalhe perfil={usuario.perfil} href="/fluxo" rotulo="Fluxo" />
         ) : (
           <Link href="/fluxo" className={LINK_VOLTAR}>
             ← Fluxo

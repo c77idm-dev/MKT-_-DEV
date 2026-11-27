@@ -5,7 +5,7 @@ import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoNoEstoqueTeste } from '../../../tests/helpers/fabricas-fiscal';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
-import { listarApagadas } from './consultas';
+import { contarApagadas, listarApagadas } from './consultas';
 
 const { db, sql } = criarDbTeste();
 const AGORA = new Date('2026-11-27T15:00:00Z');
@@ -41,5 +41,19 @@ describe('listarApagadas (a lista Apagadas do Gestor, E29)', () => {
     const operador = await criarUsuarioTeste(db, 'OPERADOR');
     await criarDevolucaoTeste(db, operador);
     expect(await listarApagadas(db, AGORA)).toEqual([]);
+  });
+});
+
+describe('(revisão da E29) contarApagadas', () => {
+  it('conta as apagadas não expurgadas de cada tipo (para o aviso do limite da lista)', async () => {
+    const operador = await criarUsuarioTeste(db, 'OPERADOR');
+    const a = await criarDevolucaoTeste(db, operador);
+    const b = await criarDevolucaoTeste(db, operador);
+    await criarDevolucaoTeste(db, operador);
+    await db.update(devolucoes).set({ apagadaEm: atras(1) }).where(eq(devolucoes.id, a.id));
+    await db.update(devolucoes).set({ apagadaEm: atras(95), expurgadaEm: atras(4) }).where(eq(devolucoes.id, b.id));
+    const r = await criarRetiradaTeste(db, operador, { itens: [] });
+    await db.update(retiradasFull).set({ apagadaEm: atras(2) }).where(eq(retiradasFull.id, r.id));
+    expect(await contarApagadas(db)).toEqual({ devolucoes: 1, retiradas: 1 });
   });
 });

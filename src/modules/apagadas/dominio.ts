@@ -26,6 +26,19 @@ export function prazoVencido(apagadaEm: Date, agora: Date): boolean {
 }
 export const MENSAGEM_PRAZO_VENCIDO = `O prazo de ${PRAZO_APAGADAS_DIAS} dias em Apagadas acabou: ela está sendo apagada de vez e não volta.`;
 
+/**
+ * (revisão da E29) A lista traz as mais recentes de cada tipo, até o limite: acima dele, a tela diz quantas há (as
+ * outras continuam em Apagadas, e a tarefa dos 90 dias as apaga de vez na ordem).
+ */
+export function textoDoLimite(totais: { devolucoes: number; retiradas: number }, limite: number): string | null {
+  const partes = [
+    ...(totais.devolucoes > limite ? [`as ${limite} devoluções apagadas mais recentes de ${totais.devolucoes}`] : []),
+    ...(totais.retiradas > limite ? [`as ${limite} retiradas apagadas mais recentes de ${totais.retiradas}`] : []),
+  ];
+  if (partes.length === 0) return null;
+  return `Mostrando ${partes.join(' e ')}. As outras continuam em Apagadas até a tarefa dos ${PRAZO_APAGADAS_DIAS} dias (extra).`;
+}
+
 /** A confirmação depois de apagar (devolução ou retirada). */
 export function mensagemApagada(codigo: string): string {
   return `${codigo} apagada. Ela fica em Apagadas por ${PRAZO_APAGADAS_DIAS} dias.`;
