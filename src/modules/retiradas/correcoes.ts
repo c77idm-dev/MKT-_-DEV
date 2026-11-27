@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { retiradasFull } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
+import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
@@ -85,6 +86,7 @@ export async function restaurarRetirada(db: Db, retiradaId: string, usuario: Usu
   await db.transaction(async (tx) => {
     const r = await travar(tx, retiradaId, { incluirApagada: true });
     if (!r.apagadaEm) throw new ErroRetirada('Esta retirada não está apagada.');
+    if (prazoVencido(r.apagadaEm, agora)) throw new ErroRetirada(MENSAGEM_PRAZO_VENCIDO);
     await tx.update(retiradasFull).set({ apagadaEm: null, apagadaPor: null }).where(eq(retiradasFull.id, r.id));
     await registrarEvento(tx, {
       entidade: 'retirada_full',

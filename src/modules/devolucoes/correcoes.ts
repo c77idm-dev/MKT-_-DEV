@@ -1,20 +1,28 @@
-import { and, asc, count, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
-import { contestacoesCanal, devolucoes, eventosHistorico, evidencias, itensDevolucao, lotes, produtos } from '@/db/schema';
+import { contestacoesCanal, devolucoes, eventosHistorico, evidencias, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
+import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { obterFila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
-import { alocarUnidadeProblema } from '@/modules/lotes/alocacao';
+import { alocarUnidadeProblema, incluirNoLote } from '@/modules/lotes/alocacao';
 import { ROTULO_STATUS_LOTE } from '@/modules/lotes/dominio';
 import type { StatusContestacao } from '@/modules/mercado-livre/dominio';
 import { decidirResultado, descartarOkPendente, okJaDadoNoML, processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
 import { apagarTemporario } from '@/modules/midia/temporarios';
 import { AVISO_NADA_MUDOU, AVISOS_CORRECAO } from './avisos-correcao';
-import { mensagemUnidadeEmLote, motivoSemDesfazer, motivoSemReabrir, situacaoContestacao } from './correcoes-permitidas';
+import {
+  comoMudarAusente,
+  MENSAGEM_NAO_ALOCADA,
+  mensagemUnidadeEmLote,
+  motivoSemDesfazer,
+  motivoSemReabrir,
+  situacaoContestacao,
+} from './correcoes-permitidas';
 import { chavePedido, codigosAtivosPorPedido, codigosNaoIdentificadosPorRastreio, mensagemRastreioNaoIdentificado } from './criar';
 import { MOTIVOS_ITEM, rotuloStatus, type DestinoItem, type MotivoItem, type StatusDevolucao, type StatusItem } from './dominio';
 import { ErroDevolucao } from './erros';
@@ -216,7 +224,9 @@ function exigirConferenciaTerminada(status: StatusDevolucao): void {
 }
 
 /**
- * Item 1 da E29. Antes da NF (unidade AGUARDANDO_NF), só troca o destino e o motivo. Depois da NF:
+ * Item 1 da E29. `devolucaoId` é a devolução da página (ligada por bind): a unidade de outra é recusada. Decide pelo
+ * status da devolução (revisão da E29): em Aguardando NF, só a unidade Aguardando NF, que só troca o destino e o motivo
+ * (a presa num lote é recusada); na concluída, a unidade que a NF já levou adiante. Depois da NF:
  * - Bom (DISPONIVEL_VENDA) → Problema entra no lote ABERTO do fornecedor do produto recebido, criando o lote, ou fica
  *   SEM_FORNECEDOR: a mesma regra da autorização da NF (`alocarUnidadeProblema`, spec §5.3);
  * - Problema no lote ABERTO (ou sem fornecedor) → Bom sai do lote e vai para DISPONIVEL_VENDA.
@@ -226,6 +236,7 @@ function exigirConferenciaTerminada(status: StatusDevolucao): void {
  */
 export async function trocarDestinoItem(
   db: Db,
+  devolucaoId: string,
   itemId: string,
   destino: DestinoItem,
   motivo: MotivoItem | null,
@@ -243,6 +254,7 @@ export async function trocarDestinoItem(
   return db.transaction(async (tx) => {
     const [previa] = await tx.select({ devolucaoId: itensDevolucao.devolucaoId }).from(itensDevolucao).where(eq(itensDevolucao.id, itemId));
     if (!previa) throw new ErroDevolucao('Unidade não encontrada.');
+    if (previa.devolucaoId !== devolucaoId) throw new ErroDevolucao('Unidade não encontrada nesta devolução.');
     const dev = await travar(tx, previa.devolucaoId);
     exigirConferenciaTerminada(dev.status);
 
@@ -267,10 +279,28 @@ export async function trocarDestinoItem(
     if (!item || item.loteId !== (lote?.id ?? null)) throw new ErroDevolucao('A unidade acabou de mudar de lote. Tente de novo.');
 
     const u = item.unidade;
-    if (item.status === 'AUSENTE' || item.destino === null) throw new ErroDevolucao(`A unidade ${u} está ausente. Para mudar, reabra a conferência.`);
+    if (item.status === 'AUSENTE' || item.destino === null) {
+      const [nota] = await tx
+        .select({ situacao: notasFiscais.situacao })
+        .from(notasFiscais)
+        .where(and(eq(notasFiscais.devolucaoId, dev.id), inArray(notasFiscais.situacao, ['PROCESSANDO', 'AUTORIZADA'])))
+        .limit(1);
+      const notaAtiva = nota ? (nota.situacao as 'PROCESSANDO' | 'AUTORIZADA') : null;
+      throw new ErroDevolucao(`A unidade ${u} está ausente. ${comoMudarAusente(dev.status, notaAtiva)}`);
+    }
     if (item.status === 'ENVIADO') throw new ErroDevolucao(`A unidade ${u} já foi enviada ao fornecedor: o estoque dela não muda mais.`);
     if (item.status === 'RESOLVIDO') throw new ErroDevolucao(`A unidade ${u} já foi resolvida com o fornecedor: o estoque dela não muda mais.`);
     if (item.status === 'PENDENTE') throw new ErroDevolucao(`A conferência da unidade ${u} ainda não terminou.`);
+    // Em Aguardando NF a unidade presa num lote (a NF cancelada com o lote adiante, decisão 13) não muda: a próxima NF só
+    // leva as unidades Aguardando NF. Na concluída, a unidade que a NF ainda não alocou não tem para onde ir.
+    if (dev.status === 'AGUARDANDO_NF' && item.status !== 'AGUARDANDO_NF') {
+      throw new ErroDevolucao(
+        lote
+          ? mensagemUnidadeEmLote({ unidade: u, loteCodigo: lote.codigo, loteStatus: lote.status }, 'não dá para trocar o estoque')
+          : `A unidade ${u} não está mais Aguardando NF: não dá para trocar o estoque dela agora.`,
+      );
+    }
+    if (dev.status === 'CONCLUIDA' && item.status === 'AGUARDANDO_NF') throw new ErroDevolucao(`A unidade ${u} ${MENSAGEM_NAO_ALOCADA}`);
     if (lote && lote.status !== 'ABERTO') {
       throw new ErroDevolucao(
         `A unidade ${u} está no lote ${lote.codigo} (${ROTULO_STATUS_LOTE[lote.status]}): só dá para trocar o estoque enquanto o lote está Aberto.`,
@@ -545,6 +575,7 @@ export async function corrigirDados(
           id: itensDevolucao.id,
           unidade: itensDevolucao.unidade,
           status: itensDevolucao.status,
+          destino: itensDevolucao.destino,
           produtoRecebidoId: itensDevolucao.produtoRecebidoId,
           observacao: itensDevolucao.observacao,
           loteCodigo: lotes.codigo,
@@ -555,21 +586,40 @@ export async function corrigirDados(
         .for('update', { of: itensDevolucao });
       if (!item) throw new ErroDevolucao('Unidade não encontrada nesta devolução.');
       const mudancas: { produtoRecebidoId?: string; observacao?: string | null } = {};
+      let fornecedorNovo: string | null = null;
       if (c.produtoRecebidoId !== undefined && c.produtoRecebidoId !== item.produtoRecebidoId) {
         if (item.status === 'AUSENTE') throw new ErroDevolucao(`A unidade ${item.unidade} está ausente: não tem produto recebido.`);
         // O lote é do fornecedor do produto: trocar o produto de quem já está no lote misturaria fornecedores.
         if (item.loteCodigo) {
           throw new ErroDevolucao(`A unidade ${item.unidade} está no lote ${item.loteCodigo}: o produto recebido não muda depois de entrar no lote.`);
         }
-        const [produto] = await tx.select({ id: produtos.id }).from(produtos).where(eq(produtos.id, c.produtoRecebidoId));
+        const [produto] = await tx.select({ id: produtos.id, fornecedorId: produtos.fornecedorId }).from(produtos).where(eq(produtos.id, c.produtoRecebidoId));
         if (!produto) throw new ErroDevolucao('Produto não encontrado no cadastro.');
         mudancas.produtoRecebidoId = c.produtoRecebidoId;
+        fornecedorNovo = produto.fornecedorId;
       }
       if (c.observacao !== undefined && c.observacao !== item.observacao) mudancas.observacao = c.observacao;
       if (Object.keys(mudancas).length === 0) continue;
       await tx.update(itensDevolucao).set(mudancas).where(eq(itensDevolucao.id, item.id));
       unidadesAntes[item.unidade] = Object.fromEntries(Object.keys(mudancas).map((k) => [k, item[k as keyof typeof mudancas]]));
-      unidadesDepois[item.unidade] = mudancas;
+      unidadesDepois[item.unidade] = { ...mudancas };
+      // (revisão da E29) A unidade sem fornecedor que ganha um produto com fornecedor entra no lote Aberto dele, a mesma
+      // regra da autorização da NF (§5.3) e do "Associar produto" dos lotes.
+      if (item.status === 'SEM_FORNECEDOR' && item.destino === 'PROBLEMA' && fornecedorNovo && mudancas.produtoRecebidoId) {
+        const { loteCodigo } = await incluirNoLote(tx, {
+          itemId: item.id,
+          unidade: item.unidade,
+          devolucaoId: dev.id,
+          de: 'SEM_FORNECEDOR',
+          fornecedorId: fornecedorNovo,
+          ator: usuario.perfil,
+          usuarioId: usuario.id,
+          agora,
+          produtoRecebidoId: mudancas.produtoRecebidoId,
+        });
+        unidadesAntes[item.unidade].status = 'SEM_FORNECEDOR';
+        Object.assign(unidadesDepois[item.unidade], { status: 'EM_LOTE', loteCodigo });
+      }
     }
     if (Object.keys(unidadesDepois).length > 0) {
       antes.unidades = unidadesAntes;
@@ -643,6 +693,7 @@ export async function restaurarDevolucao(db: Db, devolucaoId: string, usuario: U
     const dev = await travar(tx, devolucaoId, { incluirApagada: true });
     if (!dev.apagadaEm) throw new ErroDevolucao('Esta devolução não está apagada.');
     if (dev.expurgadaEm) throw new ErroDevolucao('Esta devolução foi apagada de vez depois de 90 dias e não volta.');
+    if (prazoVencido(dev.apagadaEm, agora)) throw new ErroDevolucao(MENSAGEM_PRAZO_VENCIDO);
     // Antes de limpar a marca: ainda escondida, ela mesma não aparece na consulta dos pedidos em andamento.
     const avisos: string[] = [];
     const canal = dev.canal;

@@ -20,7 +20,7 @@ export async function SecaoCorrigir({ devolucaoId, codigo, usuario }: PropsSecao
       perfil={usuario.perfil}
       dados={dados}
       acoes={{
-        trocarEstoque: trocarEstoqueAcao.bind(null, codigo),
+        trocarEstoque: trocarEstoqueAcao.bind(null, devolucaoId, codigo),
         reabrir: reabrirConferenciaAcao.bind(null, devolucaoId, codigo),
         desfazer: desfazerChegadaAcao.bind(null, devolucaoId, codigo),
         corrigirDados: corrigirDadosAcao.bind(null, devolucaoId, codigo),

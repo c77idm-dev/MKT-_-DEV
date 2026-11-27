@@ -56,9 +56,14 @@ function Linha({ item, restaurar, aoRestaurar }: { item: ApagadaVista; restaurar
           {erro}
         </p>
       )}
-      <button type="button" onClick={aoTocar} disabled={pendente} aria-label={`Restaurar ${item.codigo}`} className={`${BOTAO_SECUNDARIO} mt-1 w-full sm:w-auto sm:self-start`}>
-        {pendente ? 'Restaurando…' : 'Restaurar'}
-      </button>
+      {/* (revisão da E29) Com o prazo vencido, a tarefa diária está apagando os arquivos: restaurar traria fotos quebradas. */}
+      {item.diasParaSumir > 0 ? (
+        <button type="button" onClick={aoTocar} disabled={pendente} aria-label={`Restaurar ${item.codigo}`} className={`${BOTAO_SECUNDARIO} mt-1 w-full sm:w-auto sm:self-start`}>
+          {pendente ? 'Restaurando…' : 'Restaurar'}
+        </button>
+      ) : (
+        <p className="text-sm text-texto-2">O prazo acabou: não dá mais para restaurar.</p>
+      )}
     </li>
   );
 }

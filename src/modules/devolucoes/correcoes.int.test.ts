@@ -101,11 +101,11 @@ describe('1. trocarDestinoItem (Bom ↔ Problema)', () => {
   it('antes da NF: Problema exige motivo (não ausente) e volta para Bom limpando o motivo; o histórico guarda antes e depois', async () => {
     const dev = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }, { destino: 'PROBLEMA', motivo: 'USADO' }] });
     const [bom, problema] = dev.itens;
-    await expect(trocarDestinoItem(db, bom.id, 'PROBLEMA', null, gestor, AGORA)).rejects.toThrow('Escolha o motivo do Estoque Problema.');
-    await expect(trocarDestinoItem(db, bom.id, 'PROBLEMA', 'AUSENTE', gestor, AGORA)).rejects.toThrow('Escolha o motivo do Estoque Problema.');
-    await expect(trocarDestinoItem(db, bom.id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).resolves.toEqual({ aviso: null });
+    await expect(trocarDestinoItem(db, dev.id, bom.id, 'PROBLEMA', null, gestor, AGORA)).rejects.toThrow('Escolha o motivo do Estoque Problema.');
+    await expect(trocarDestinoItem(db, dev.id, bom.id, 'PROBLEMA', 'AUSENTE', gestor, AGORA)).rejects.toThrow('Escolha o motivo do Estoque Problema.');
+    await expect(trocarDestinoItem(db, dev.id, bom.id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).resolves.toEqual({ aviso: null });
     expect(await linhaItem(bom.id)).toMatchObject({ destino: 'PROBLEMA', motivo: 'AVARIADO', status: 'AGUARDANDO_NF', loteId: null });
-    await trocarDestinoItem(db, problema.id, 'BOM', null, gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, problema.id, 'BOM', null, gestor, AGORA);
     expect(await linhaItem(problema.id)).toMatchObject({ destino: 'BOM', motivo: null, status: 'AGUARDANDO_NF' });
     const evento = await ultimoEvento(dev.id, 'destino_trocado');
     expect(evento).toMatchObject({
@@ -118,18 +118,30 @@ describe('1. trocarDestinoItem (Bom ↔ Problema)', () => {
       },
     });
     // O motivo também muda pela troca (Problema → Problema).
-    await trocarDestinoItem(db, bom.id, 'PROBLEMA', 'COM_DEFEITO', gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, bom.id, 'PROBLEMA', 'COM_DEFEITO', gestor, AGORA);
     expect(await linhaItem(bom.id)).toMatchObject({ destino: 'PROBLEMA', motivo: 'COM_DEFEITO' });
-    await expect(trocarDestinoItem(db, problema.id, 'BOM', null, gestor, AGORA)).rejects.toThrow('A unidade 2 já está no Estoque Bom.');
+    await expect(trocarDestinoItem(db, dev.id, problema.id, 'BOM', null, gestor, AGORA)).rejects.toThrow('A unidade 2 já está no Estoque Bom.');
   });
 
   it('a unidade ausente e a devolução que não terminou a conferência são recusadas', async () => {
     const dev = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'AUSENTE' }, { destino: 'BOM' }] });
-    await expect(trocarDestinoItem(db, dev.itens[0].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
+    await expect(trocarDestinoItem(db, dev.id, dev.itens[0].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
       'A unidade 1 está ausente. Para mudar, reabra a conferência.',
     );
+    // (revisão da E29) A mensagem segue o estado: com a NF autorizada, o Fiscal cancela antes; concluída sem NF (todas
+    // ausentes), não há conferência para reabrir.
+    await db.update(devolucoes).set({ status: 'CONCLUIDA', concluidaEm: AGORA }).where(eq(devolucoes.id, dev.id));
+    await notaDeDevolucao(dev.id, 'AUTORIZADA');
+    await expect(trocarDestinoItem(db, dev.id, dev.itens[0].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
+      'A unidade 1 está ausente. Para mudar, o Fiscal cancela a NF de devolução e depois o Gestor reabre a conferência.',
+    );
+    const todasAusentes = await devolucaoMLConferidaTeste(db, { itens: [{ destino: null }] });
+    expect((await linhaDevolucao(todasAusentes.id)).status).toBe('CONCLUIDA');
+    await expect(trocarDestinoItem(db, todasAusentes.id, todasAusentes.itens[0].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
+      'A unidade 1 está ausente. A devolução foi concluída sem NF porque todas as unidades estavam ausentes: não dá para reabrir a conferência.',
+    );
     const conferindo = await criarDevolucaoEmConferencia(db, operador);
-    await expect(trocarDestinoItem(db, conferindo.itens[0], 'BOM', null, gestor, AGORA)).rejects.toThrow(
+    await expect(trocarDestinoItem(db, conferindo.id, conferindo.itens[0], 'BOM', null, gestor, AGORA)).rejects.toThrow(
       'A conferência desta devolução ainda não terminou: o estoque da unidade se escolhe na conferência.',
     );
   });
@@ -138,13 +150,13 @@ describe('1. trocarDestinoItem (Bom ↔ Problema)', () => {
     const fornecedor = await criarFornecedorCompletoTeste(db);
     const produto = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: fornecedor.cnpj });
     const dev = await depoisDaNf([{ destino: 'BOM', produtoId: produto.id }, { destino: 'BOM', produtoId: produto.id }]);
-    await trocarDestinoItem(db, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA);
     const [aberto] = await db.select().from(lotes).where(and(eq(lotes.fornecedorId, fornecedor.id), eq(lotes.status, 'ABERTO')));
     expect(aberto).toBeDefined();
     expect(await linhaItem(dev.itens[0].id)).toMatchObject({ status: 'EM_LOTE', loteId: aberto.id, destino: 'PROBLEMA', motivo: 'AVARIADO' });
     expect((await listarEventos(db, 'lote', aberto.id)).map((e) => e.acao)).toEqual(['lote_criado', 'lote_item_incluido']);
     // O segundo entra no mesmo lote Aberto.
-    await trocarDestinoItem(db, dev.itens[1].id, 'PROBLEMA', 'USADO', gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, dev.itens[1].id, 'PROBLEMA', 'USADO', gestor, AGORA);
     expect(await linhaItem(dev.itens[1].id)).toMatchObject({ status: 'EM_LOTE', loteId: aberto.id });
     expect((await ultimoEvento(dev.id, 'destino_trocado'))?.dados).toMatchObject({
       antes: { destino: 'BOM', status: 'DISPONIVEL_VENDA', loteCodigo: null },
@@ -155,10 +167,10 @@ describe('1. trocarDestinoItem (Bom ↔ Problema)', () => {
   it('depois da NF: sem fornecedor no cadastro, a unidade vai para Sem fornecedor (a mesma regra da autorização)', async () => {
     const produto = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: null });
     const dev = await depoisDaNf([{ destino: 'BOM', produtoId: produto.id }]);
-    await trocarDestinoItem(db, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA);
     expect(await linhaItem(dev.itens[0].id)).toMatchObject({ status: 'SEM_FORNECEDOR', loteId: null, destino: 'PROBLEMA' });
     // E volta para Bom.
-    await trocarDestinoItem(db, dev.itens[0].id, 'BOM', null, gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, dev.itens[0].id, 'BOM', null, gestor, AGORA);
     expect(await linhaItem(dev.itens[0].id)).toMatchObject({ status: 'DISPONIVEL_VENDA', destino: 'BOM', motivo: null });
   });
 
@@ -167,7 +179,7 @@ describe('1. trocarDestinoItem (Bom ↔ Problema)', () => {
     const produto = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: fornecedor.cnpj });
     const dev = await depoisDaNf([{ destino: 'PROBLEMA', produtoId: produto.id }]);
     const lote = await criarLoteTeste(db, { fornecedorId: fornecedor.id, itemIds: [dev.itens[0].id] });
-    await trocarDestinoItem(db, dev.itens[0].id, 'BOM', null, gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, dev.itens[0].id, 'BOM', null, gestor, AGORA);
     expect(await linhaItem(dev.itens[0].id)).toMatchObject({ status: 'DISPONIVEL_VENDA', loteId: null, destino: 'BOM', motivo: null });
     const doLote = await listarEventos(db, 'lote', lote.id);
     expect(doLote[doLote.length - 1]).toMatchObject({ acao: 'lote_item_removido', usuarioNome: gestor.nome, dados: { itemId: dev.itens[0].id } });
@@ -184,42 +196,69 @@ describe('1. trocarDestinoItem (Bom ↔ Problema)', () => {
     const fechado = await criarLoteTeste(db, { fornecedorId: fornecedor.id, status: 'FECHADO', itemIds: [dev.itens[0].id] });
     await criarLoteTeste(db, { fornecedorId: fornecedor.id, status: 'ENVIADO', itemIds: [dev.itens[1].id] });
     await criarLoteTeste(db, { fornecedorId: fornecedor.id, status: 'FINALIZADO', itemIds: [dev.itens[2].id] });
-    await expect(trocarDestinoItem(db, dev.itens[0].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
+    await expect(trocarDestinoItem(db, dev.id, dev.itens[0].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
       `A unidade 1 está no lote ${fechado.codigo} (Fechado): só dá para trocar o estoque enquanto o lote está Aberto.`,
     );
-    await expect(trocarDestinoItem(db, dev.itens[1].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
+    await expect(trocarDestinoItem(db, dev.id, dev.itens[1].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
       'A unidade 2 já foi enviada ao fornecedor: o estoque dela não muda mais.',
     );
-    await expect(trocarDestinoItem(db, dev.itens[2].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
+    await expect(trocarDestinoItem(db, dev.id, dev.itens[2].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
       'A unidade 3 já foi resolvida com o fornecedor: o estoque dela não muda mais.',
     );
     expect(await linhaItem(dev.itens[0].id)).toMatchObject({ status: 'EM_LOTE', loteId: fechado.id, destino: 'PROBLEMA' });
   });
 
+  it('recusa a unidade de outra devolução (o id da página não bate com o da unidade)', async () => {
+    const dev = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
+    const outra = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
+    await expect(trocarDestinoItem(db, dev.id, outra.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).rejects.toThrow(
+      'Unidade não encontrada nesta devolução.',
+    );
+    expect(await linhaItem(outra.itens[0].id)).toMatchObject({ destino: 'BOM' });
+    expect(await ultimoEvento(outra.id, 'destino_trocado')).toBeUndefined();
+  });
+
+  it('decide pelo status da devolução: em Aguardando NF, a unidade presa num lote é recusada; na concluída, a unidade ainda não alocada também', async () => {
+    const fornecedor = await criarFornecedorCompletoTeste(db);
+    const presa = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'PROBLEMA', motivo: 'USADO' }] });
+    const lote = await criarLoteTeste(db, { fornecedorId: fornecedor.id, itemIds: [presa.itens[0].id] });
+    await expect(trocarDestinoItem(db, presa.id, presa.itens[0].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
+      `A unidade 1 está no lote ${lote.codigo} (Aberto): não dá para trocar o estoque enquanto ela estiver num lote.`,
+    );
+    expect(await linhaItem(presa.itens[0].id)).toMatchObject({ status: 'EM_LOTE', destino: 'PROBLEMA', loteId: lote.id });
+
+    const naoAlocada = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'PROBLEMA', motivo: 'USADO' }] });
+    await db.update(devolucoes).set({ status: 'CONCLUIDA', concluidaEm: AGORA }).where(eq(devolucoes.id, naoAlocada.id));
+    await expect(trocarDestinoItem(db, naoAlocada.id, naoAlocada.itens[0].id, 'BOM', null, gestor, AGORA)).rejects.toThrow(
+      'A unidade 1 ainda não saiu de Aguardando NF depois da NF autorizada: espere a alocação das unidades pendentes e tente de novo.',
+    );
+    expect(await linhaItem(naoAlocada.itens[0].id)).toMatchObject({ status: 'AGUARDANDO_NF', destino: 'PROBLEMA' });
+  });
+
   it('ML: ir para Problema abre a contestação AGUARDANDO_GESTOR; voltar para Bom a descarta; a enviada fica e volta um aviso', async () => {
     const dev = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }, { destino: 'BOM' }] });
     const [u1, u2] = dev.itens;
-    await trocarDestinoItem(db, u1.id, 'PROBLEMA', 'AVARIADO', gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, u1.id, 'PROBLEMA', 'AVARIADO', gestor, AGORA);
     const aberta = await contestacaoDe(dev.id);
     expect(aberta).toMatchObject({ status: 'AGUARDANDO_GESTOR', revisadoPor: null });
     expect(aberta?.mensagem).toContain('Unidade 1');
     // A segunda também vai para Problema: a contestação que espera o Gestor é refeita com as duas.
-    await trocarDestinoItem(db, u2.id, 'PROBLEMA', 'USADO', gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, u2.id, 'PROBLEMA', 'USADO', gestor, AGORA);
     expect((await contestacaoDe(dev.id))?.mensagem).toMatch(/Unidade 1[\s\S]*Unidade 2/);
     // A primeira volta para Bom: a contestação passa a citar só a segunda.
-    await trocarDestinoItem(db, u1.id, 'BOM', null, gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, u1.id, 'BOM', null, gestor, AGORA);
     const refeita = await contestacaoDe(dev.id);
     expect(refeita?.mensagem).toContain('Unidade 2');
     expect(refeita?.mensagem).not.toContain('Unidade 1');
     // Sem problema nenhum, a contestação que espera o Gestor é descartada.
-    await expect(trocarDestinoItem(db, u2.id, 'BOM', null, gestor, AGORA)).resolves.toEqual({ aviso: null });
+    await expect(trocarDestinoItem(db, dev.id, u2.id, 'BOM', null, gestor, AGORA)).resolves.toEqual({ aviso: null });
     expect(await contestacaoDe(dev.id)).toBeNull();
     expect((await ultimoEvento(dev.id, 'destino_trocado'))?.dados).toMatchObject({ contestacaoDescartada: refeita?.id });
 
     // A já enviada ao ML fica, e a função avisa.
-    await trocarDestinoItem(db, u1.id, 'PROBLEMA', 'AVARIADO', gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, u1.id, 'PROBLEMA', 'AVARIADO', gestor, AGORA);
     await db.update(contestacoesCanal).set({ status: 'ENVIADA', enviadaEm: AGORA }).where(eq(contestacoesCanal.devolucaoId, dev.id));
-    const { aviso } = await trocarDestinoItem(db, u1.id, 'BOM', null, gestor, AGORA);
+    const { aviso } = await trocarDestinoItem(db, dev.id, u1.id, 'BOM', null, gestor, AGORA);
     expect(aviso).toBe('A contestação desta devolução já foi enviada ao Mercado Livre e continua lá.');
     expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'ENVIADA' });
   });
@@ -439,6 +478,26 @@ describe('4. corrigirDados', () => {
     );
   });
 
+  it('a unidade sem fornecedor que ganha um produto com fornecedor entra no lote Aberto dele (a regra da §5.3)', async () => {
+    const semFornecedor = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: null });
+    const fornecedor = await criarFornecedorCompletoTeste(db);
+    const certo = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: fornecedor.cnpj });
+    const dev = await depoisDaNf([{ destino: 'PROBLEMA', produtoId: semFornecedor.id }]);
+    await db.update(itensDevolucao).set({ status: 'SEM_FORNECEDOR' }).where(eq(itensDevolucao.id, dev.itens[0].id));
+    await corrigirDados(db, dev.id, { itens: [{ itemId: dev.itens[0].id, produtoRecebidoId: certo.id }] }, gestor, AGORA);
+    const [aberto] = await db.select().from(lotes).where(and(eq(lotes.fornecedorId, fornecedor.id), eq(lotes.status, 'ABERTO')));
+    expect(await linhaItem(dev.itens[0].id)).toMatchObject({ produtoRecebidoId: certo.id, status: 'EM_LOTE', loteId: aberto.id });
+    expect(await ultimoEvento(dev.id, 'dados_corrigidos')).toMatchObject({
+      dados: { antes: { unidades: { 1: { status: 'SEM_FORNECEDOR' } } }, depois: { unidades: { 1: { produtoRecebidoId: certo.id, status: 'EM_LOTE', loteCodigo: aberto.codigo } } } },
+    });
+    // Sem fornecedor no produto novo, ela continua sem fornecedor.
+    const outro = await depoisDaNf([{ destino: 'PROBLEMA', produtoId: semFornecedor.id }]);
+    await db.update(itensDevolucao).set({ status: 'SEM_FORNECEDOR' }).where(eq(itensDevolucao.id, outro.itens[0].id));
+    const tambemSem = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: null });
+    await corrigirDados(db, outro.id, { itens: [{ itemId: outro.itens[0].id, produtoRecebidoId: tambemSem.id }] }, gestor, AGORA);
+    expect(await linhaItem(outro.itens[0].id)).toMatchObject({ produtoRecebidoId: tambemSem.id, status: 'SEM_FORNECEDOR', loteId: null });
+  });
+
   it('a quantidade se corrige reabrindo a conferência e marcando a unidade como ausente', async () => {
     const conferindo = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'A', quantidade: 2 }] });
     for (const id of conferindo.itens) await salvarItem(db, conferindo.id, id, BOM, operador);
@@ -541,6 +600,16 @@ describe('6. apagarDevolucao e restaurarDevolucao', () => {
     );
   });
 
+  it('depois dos 90 dias em Apagadas não restaura mais (a tarefa diária está apagando os arquivos)', async () => {
+    const dev = await criarDevolucaoTeste(db, operador);
+    await apagarDevolucao(db, dev.id, gestor, AGORA);
+    const noPrazo = new Date(AGORA.getTime() + 89 * 24 * 60 * 60 * 1000);
+    const vencido = new Date(AGORA.getTime() + 90 * 24 * 60 * 60 * 1000);
+    await expect(restaurarDevolucao(db, dev.id, gestor, vencido)).rejects.toThrow('O prazo de 90 dias em Apagadas acabou: ela está sendo apagada de vez e não volta.');
+    expect((await linhaDevolucao(dev.id)).apagadaEm).toEqual(AGORA);
+    await expect(restaurarDevolucao(db, dev.id, gestor, noPrazo)).resolves.toEqual({ aviso: null });
+  });
+
   it('restaurar avisa quando o pedido ganhou outra devolução em andamento enquanto ela estava apagada', async () => {
     const dev = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE', pedido: 'SHP-RESTAURAR' });
     await apagarDevolucao(db, dev.id, gestor, AGORA);
@@ -556,7 +625,7 @@ describe('7. perfil: só o Gestor corrige', () => {
     const dev = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
     const chegou = await criarDevolucaoChegada(db, operador);
     for (const quem of [operador, fiscal]) {
-      await expect(trocarDestinoItem(db, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', quem, AGORA)).rejects.toThrow('Só o Gestor troca o estoque de uma unidade.');
+      await expect(trocarDestinoItem(db, dev.id, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', quem, AGORA)).rejects.toThrow('Só o Gestor troca o estoque de uma unidade.');
       await expect(reabrirConferencia(db, dev.id, quem, AGORA)).rejects.toThrow('Só o Gestor reabre a conferência.');
       await expect(desfazerChegada(db, chegou.id, quem, AGORA)).rejects.toThrow('Só o Gestor desfaz a chegada.');
       await expect(corrigirDados(db, dev.id, { observacao: 'x' }, quem, AGORA)).rejects.toThrow('Só o Gestor corrige os dados da devolução.');
@@ -609,7 +678,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     usarModoBitbrain();
     const dev = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }, { destino: 'BOM' }] });
     expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
-    await expect(trocarDestinoItem(db, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).resolves.toEqual({ aviso: null });
+    await expect(trocarDestinoItem(db, dev.id, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).resolves.toEqual({ aviso: null });
     expect(await pendente(dev.id)).toBeNull();
     expect(await listarOkPendentes(db, AGORA)).toEqual([]);
     expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
@@ -617,7 +686,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
       dados: { antes: { respostaPendente: 'OK' }, depois: { respostaPendente: null } },
     });
 
-    await trocarDestinoItem(db, dev.itens[0].id, 'BOM', null, gestor, AGORA);
+    await trocarDestinoItem(db, dev.id, dev.itens[0].id, 'BOM', null, gestor, AGORA);
     expect(await contestacaoDe(dev.id)).toBeNull();
     expect(tarefasResultado()).toEqual([expect.objectContaining({ dados: { devolucaoId: dev.id }, opcoes: expect.objectContaining({ chaveUnica: `${dev.id}:troca:2` }) })]);
     expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
@@ -630,7 +699,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     const aMao = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }] });
     await processarResultadoConferencia(db, aMao.id, AGORA);
     await marcarOkRespondido(db, aMao.id, gestor, AGORA);
-    expect((await trocarDestinoItem(db, aMao.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).aviso).toBe(AVISOS_CORRECAO.ok_enviado);
+    expect((await trocarDestinoItem(db, aMao.id, aMao.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).aviso).toBe(AVISOS_CORRECAO.ok_enviado);
     expect(await contestacaoDe(aMao.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
     expect(await ultimoEvento(aMao.id, 'ml_resultado_divergente')).toMatchObject({ dados: { motivo: 'contestacao_depois_do_ok' } });
     expect(await pendente(aMao.id)).toBeNull();
@@ -638,7 +707,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     vi.unstubAllEnvs();
     const pelaApi = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }] });
     expect(await processarResultadoConferencia(db, pelaApi.id, AGORA)).toBe('ok_enviado');
-    expect((await trocarDestinoItem(db, pelaApi.itens[0].id, 'PROBLEMA', 'USADO', gestor, AGORA)).aviso).toBe(AVISOS_CORRECAO.ok_enviado);
+    expect((await trocarDestinoItem(db, pelaApi.id, pelaApi.itens[0].id, 'PROBLEMA', 'USADO', gestor, AGORA)).aviso).toBe(AVISOS_CORRECAO.ok_enviado);
     expect(await contestacaoDe(pelaApi.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
   });
 

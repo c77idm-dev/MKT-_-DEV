@@ -95,15 +95,18 @@ function ehMotivo(texto: string): texto is MotivoItem {
   return (MOTIVOS_ITEM as readonly string[]).includes(texto);
 }
 
-/** Item 1: Estoque Bom ↔ Estoque Problema de uma unidade (`item`), com o motivo só no Problema. */
-export async function trocarEstoqueAcao(codigo: string, _anterior: EstadoAcaoGestor, dados: FormData): Promise<EstadoAcaoGestor> {
+/**
+ * Item 1: Estoque Bom ↔ Estoque Problema de uma unidade (`item`), com o motivo só no Problema. O id da devolução também
+ * chega ligado (bind): o serviço recusa a unidade de outra devolução.
+ */
+export async function trocarEstoqueAcao(id: string, codigo: string, _anterior: EstadoAcaoGestor, dados: FormData): Promise<EstadoAcaoGestor> {
   const usuario = await exigirPermissao('administrar');
   if (!CODIGO_VALIDO.test(codigo)) return NAO_ENCONTRADA;
   const destino = textoDoForm(dados, 'destino');
   if (destino !== 'BOM' && destino !== 'PROBLEMA') return { erros: ['Escolha Estoque Bom ou Estoque Problema.'] };
   const motivo = textoDoForm(dados, 'motivo');
   const r = await corrigir(() =>
-    trocarDestinoItem(obterDb(), textoDoForm(dados, 'item'), destino, destino === 'PROBLEMA' && ehMotivo(motivo) ? motivo : null, usuario),
+    trocarDestinoItem(obterDb(), id, textoDoForm(dados, 'item'), destino, destino === 'PROBLEMA' && ehMotivo(motivo) ? motivo : null, usuario),
   );
   if (recusou(r)) return r;
   voltarAoDetalhe(codigo, 'estoque_trocado', r);

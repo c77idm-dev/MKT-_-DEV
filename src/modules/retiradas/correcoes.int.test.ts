@@ -81,6 +81,14 @@ describe('apagarRetirada e restaurarRetirada (E29, item 8)', () => {
     await expect(restaurarRetirada(db, r.id, gestor, AGORA)).rejects.toThrow('Esta retirada não está apagada.');
   });
 
+  it('depois dos 90 dias em Apagadas não restaura mais (a tarefa diária está apagando os arquivos)', async () => {
+    const r = await criarRetiradaTeste(db, operador, { itens: [], concluidaEm: AGORA });
+    await apagarRetirada(db, r.id, gestor, AGORA);
+    const vencido = new Date(AGORA.getTime() + 90 * 24 * 60 * 60 * 1000);
+    await expect(restaurarRetirada(db, r.id, gestor, vencido)).rejects.toThrow('O prazo de 90 dias em Apagadas acabou: ela está sendo apagada de vez e não volta.');
+    expect((await linha(r.id)).apagadaEm).toEqual(AGORA);
+  });
+
   it('as devoluções que tiveram chegada pela etiqueta amarela dentro dela não mudam', async () => {
     const r = await criarRetiradaTeste(db, operador, { itens: [] });
     const dev = await criarDevolucaoTeste(db, operador, { canal: 'MERCADO_LIVRE', pedido: '2000012345678901' });

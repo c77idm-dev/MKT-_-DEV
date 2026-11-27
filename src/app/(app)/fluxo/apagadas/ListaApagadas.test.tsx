@@ -52,6 +52,14 @@ describe('ListaApagadas (E29)', () => {
     expect(ret.textContent).toContain('Some de vez em 1 dia');
   });
 
+  it('(revisão da E29) com o prazo de 90 dias vencido não há "Restaurar": ela está sendo apagada de vez', () => {
+    montar(undefined, [{ ...ITENS[0], diasParaSumir: 0 }]);
+    const li = linha('DEV-000123');
+    expect(within(li).getByText('Some de vez hoje')).toBeTruthy();
+    expect(within(li).queryByRole('button', { name: /Restaurar/ })).toBeNull();
+    expect(within(li).getByText('O prazo acabou: não dá mais para restaurar.')).toBeTruthy();
+  });
+
   it('a lista vazia tem um texto curto', () => {
     montar(undefined, []);
     expect(screen.getByText('Nada apagado nos últimos 90 dias.')).toBeTruthy();

@@ -97,7 +97,7 @@ export function FormularioTrocarEstoque({ acao, u }: { acao: Acao; u: UnidadeCor
   );
 }
 
-function SecaoTrocarEstoque({ acao, unidades }: { acao: Acao; unidades: UnidadeCorrecao[] }) {
+function SecaoTrocarEstoque({ acao, dados }: { acao: Acao; dados: DadosCorrecao }) {
   return (
     <section aria-labelledby="titulo-trocar-estoque" className="flex flex-col gap-2">
       <h3 id="titulo-trocar-estoque" className="text-base font-bold">
@@ -107,8 +107,8 @@ function SecaoTrocarEstoque({ acao, unidades }: { acao: Acao; unidades: UnidadeC
         Ir para o Estoque Problema pede o motivo. Depois da NF, a unidade entra no lote Aberto do fornecedor, e voltar ao Estoque Bom a tira do lote.
       </p>
       <ul className="flex flex-col gap-2">
-        {unidades.map((u) => {
-          const semTroca = motivoSemTroca(u);
+        {dados.unidades.map((u) => {
+          const semTroca = motivoSemTroca(u, dados);
           return (
             <li key={u.id}>
               {semTroca ? (
@@ -272,7 +272,7 @@ export function PainelCorrigir({ codigo, perfil, dados, acoes }: { codigo: strin
           <p className="text-sm text-texto-2">Cada correção fica no histórico, com quem, quando e o valor de antes e de depois.</p>
           {p.bloqueio && <p className={ALERTA_ATENCAO}>{p.bloqueio}</p>}
         </div>
-        {p.trocarEstoque && <SecaoTrocarEstoque acao={acoes.trocarEstoque} unidades={dados.unidades} />}
+        {p.trocarEstoque && <SecaoTrocarEstoque acao={acoes.trocarEstoque} dados={dados} />}
         {p.reabrir && <FormularioReabrir acao={acoes.reabrir} />}
         {p.desfazer && (
           <FormularioConfirmado

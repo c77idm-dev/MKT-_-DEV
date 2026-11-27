@@ -106,23 +106,43 @@ describe('correcoesPermitidas (E29: cada correção só quando o status deixa)',
 });
 
 describe('motivoSemTroca (a unidade que não troca de estoque e o porquê)', () => {
+  it('(revisão da E29) a ausente: o caminho depende do estado da devolução', () => {
+    const ausente = unidade({ status: 'AUSENTE', destino: null, motivo: 'AUSENTE' });
+    expect(motivoSemTroca(ausente, dados({ status: 'AGUARDANDO_NF' }))).toBe('Ausente. Para mudar, reabra a conferência.');
+    expect(motivoSemTroca(ausente, dados({ status: 'CONCLUIDA', notaAtiva: 'AUTORIZADA' }))).toBe(
+      'Ausente. Para mudar, o Fiscal cancela a NF de devolução e depois o Gestor reabre a conferência.',
+    );
+    expect(motivoSemTroca(ausente, dados({ status: 'CONCLUIDA', notaAtiva: null }))).toBe(
+      'Ausente. A devolução foi concluída sem NF porque todas as unidades estavam ausentes: não dá para reabrir a conferência.',
+    );
+  });
+
+  it('(revisão da E29) decide pelo status da devolução: em Aguardando NF, a presa num lote não troca; na concluída, a ainda não alocada também não', () => {
+    expect(motivoSemTroca(unidade({ status: 'EM_LOTE', destino: 'PROBLEMA', motivo: 'USADO', loteCodigo: 'LOT-000004', loteStatus: 'ABERTO' }), dados())).toBe(
+      'Está no lote LOT-000004 (Aberto): não dá para trocar o estoque enquanto ela estiver num lote.',
+    );
+    expect(motivoSemTroca(unidade({ status: 'AGUARDANDO_NF', destino: 'PROBLEMA', motivo: 'USADO' }), dados({ status: 'CONCLUIDA' }))).toBe(
+      'Esta unidade ainda não saiu de Aguardando NF depois da NF autorizada: espere a alocação das unidades pendentes e tente de novo.',
+    );
+  });
+
   it('troca a unidade com a conferência feita: Aguardando NF, disponível, sem fornecedor ou no lote Aberto', () => {
-    expect(motivoSemTroca(unidade({ status: 'AGUARDANDO_NF' }))).toBeNull();
-    expect(motivoSemTroca(unidade({ status: 'DISPONIVEL_VENDA' }))).toBeNull();
-    expect(motivoSemTroca(unidade({ status: 'SEM_FORNECEDOR', destino: 'PROBLEMA', motivo: 'USADO' }))).toBeNull();
-    expect(motivoSemTroca(unidade({ status: 'EM_LOTE', destino: 'PROBLEMA', motivo: 'USADO', loteCodigo: 'LOT-1', loteStatus: 'ABERTO' }))).toBeNull();
+    expect(motivoSemTroca(unidade({ status: 'AGUARDANDO_NF' }), dados({ status: 'AGUARDANDO_NF' }))).toBeNull();
+    expect(motivoSemTroca(unidade({ status: 'DISPONIVEL_VENDA' }), dados({ status: 'CONCLUIDA' }))).toBeNull();
+    expect(motivoSemTroca(unidade({ status: 'SEM_FORNECEDOR', destino: 'PROBLEMA', motivo: 'USADO' }), dados({ status: 'CONCLUIDA' }))).toBeNull();
+    expect(motivoSemTroca(unidade({ status: 'EM_LOTE', destino: 'PROBLEMA', motivo: 'USADO', loteCodigo: 'LOT-1', loteStatus: 'ABERTO' }), dados({ status: 'CONCLUIDA' }))).toBeNull();
   });
 
   it('não troca a ausente, a pendente, a enviada, a resolvida e a que está num lote que não está mais Aberto', () => {
-    expect(motivoSemTroca(unidade({ status: 'AUSENTE', destino: null, motivo: 'AUSENTE' }))).toBe('Ausente. Para mudar, reabra a conferência.');
-    expect(motivoSemTroca(unidade({ status: 'PENDENTE', destino: null }))).toBe('A conferência desta unidade ainda não terminou.');
-    expect(motivoSemTroca(unidade({ status: 'ENVIADO', loteCodigo: 'LOT-000002', loteStatus: 'ENVIADO' }))).toBe(
+    expect(motivoSemTroca(unidade({ status: 'AUSENTE', destino: null, motivo: 'AUSENTE' }), dados({ status: 'AGUARDANDO_NF' }))).toBe('Ausente. Para mudar, reabra a conferência.');
+    expect(motivoSemTroca(unidade({ status: 'PENDENTE', destino: null }), dados({ status: 'CONCLUIDA' }))).toBe('A conferência desta unidade ainda não terminou.');
+    expect(motivoSemTroca(unidade({ status: 'ENVIADO', loteCodigo: 'LOT-000002', loteStatus: 'ENVIADO' }), dados({ status: 'CONCLUIDA' }))).toBe(
       'Já foi enviada ao fornecedor: o estoque dela não muda mais.',
     );
-    expect(motivoSemTroca(unidade({ status: 'RESOLVIDO', loteCodigo: 'LOT-000002', loteStatus: 'FINALIZADO' }))).toBe(
+    expect(motivoSemTroca(unidade({ status: 'RESOLVIDO', loteCodigo: 'LOT-000002', loteStatus: 'FINALIZADO' }), dados({ status: 'CONCLUIDA' }))).toBe(
       'Já foi resolvida com o fornecedor: o estoque dela não muda mais.',
     );
-    expect(motivoSemTroca(unidade({ status: 'EM_LOTE', loteCodigo: 'LOT-000003', loteStatus: 'FECHADO' }))).toBe(
+    expect(motivoSemTroca(unidade({ status: 'EM_LOTE', loteCodigo: 'LOT-000003', loteStatus: 'FECHADO' }), dados({ status: 'CONCLUIDA' }))).toBe(
       'Está no lote LOT-000003 (Fechado): só dá para trocar enquanto o lote está Aberto.',
     );
   });

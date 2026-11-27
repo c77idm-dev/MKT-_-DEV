@@ -125,6 +125,7 @@ describe('Trocar estoque, em cada unidade', () => {
     montar(
       dados({
         status: 'CONCLUIDA',
+        notaAtiva: 'AUTORIZADA',
         unidades: [
           unidade({ id: 'i1', unidade: 1, status: 'DISPONIVEL_VENDA' }),
           unidade({ id: 'i2', unidade: 2, status: 'ENVIADO', destino: 'PROBLEMA', motivo: 'USADO', loteCodigo: 'LOT-000002', loteStatus: 'ENVIADO' }),
@@ -135,7 +136,8 @@ describe('Trocar estoque, em cada unidade', () => {
     const u1 = screen.getByRole('form', { name: /Unidade 1/ });
     expect(within(u1).getByRole('button', { name: 'Trocar estoque' })).toBeTruthy();
     expect(screen.getByText('Já foi enviada ao fornecedor: o estoque dela não muda mais.')).toBeTruthy();
-    expect(screen.getByText('Ausente. Para mudar, reabra a conferência.')).toBeTruthy();
+    // (revisão da E29) Com a NF autorizada, o caminho da ausente passa pelo Fiscal.
+    expect(screen.getByText('Ausente. Para mudar, o Fiscal cancela a NF de devolução e depois o Gestor reabre a conferência.')).toBeTruthy();
     expect(screen.queryByRole('form', { name: /Unidade 2/ })).toBeNull();
   });
 
@@ -157,7 +159,9 @@ describe('Trocar estoque, em cada unidade', () => {
   });
 
   it('Problema → Bom não mostra o motivo; a recusa do servidor aparece num alerta', async () => {
-    const { a } = montar(dados({ unidades: [unidade({ id: 'i1', destino: 'PROBLEMA', motivo: 'USADO', status: 'EM_LOTE', loteCodigo: 'LOT-000007', loteStatus: 'ABERTO' })] }));
+    const { a } = montar(
+      dados({ status: 'CONCLUIDA', unidades: [unidade({ id: 'i1', destino: 'PROBLEMA', motivo: 'USADO', status: 'EM_LOTE', loteCodigo: 'LOT-000007', loteStatus: 'ABERTO' })] }),
+    );
     a.trocarEstoque.mockResolvedValue({ erros: ['A unidade 1 acabou de mudar de lote. Tente de novo.'] });
     const form = screen.getByRole('form', { name: /Unidade 1/ });
     expect(within(form).getByText(/Agora: Estoque Problema · Usado · Em lote · LOT-000007/)).toBeTruthy();

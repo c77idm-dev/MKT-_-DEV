@@ -122,12 +122,31 @@ export function correcoesPermitidas(d: DadosCorrecao): CorrecoesPermitidas {
   };
 }
 
-/** Por que a unidade não troca de estoque; null quando troca (a mesma regra de `trocarDestinoItem`). */
-export function motivoSemTroca(u: UnidadeCorrecao): string | null {
+/**
+ * (revisão da E29) Como mudar a unidade ausente, pelo estado da devolução: em Aguardando NF, reabrindo a conferência; na
+ * concluída com NF autorizada, o Fiscal cancela a NF antes; na concluída sem NF (todas as unidades ausentes), não há
+ * conferência para reabrir.
+ */
+export function comoMudarAusente(status: StatusDevolucao, notaAtiva: DadosCorrecao['notaAtiva']): string {
+  if (status === 'CONCLUIDA' && notaAtiva === 'AUTORIZADA') return 'Para mudar, o Fiscal cancela a NF de devolução e depois o Gestor reabre a conferência.';
+  if (status === 'CONCLUIDA') return 'A devolução foi concluída sem NF porque todas as unidades estavam ausentes: não dá para reabrir a conferência.';
+  return 'Para mudar, reabra a conferência.';
+}
+
+/** (revisão da E29) Na concluída, a unidade que a autorização da NF ainda não alocou: nada a leva adiante pela troca. */
+export const MENSAGEM_NAO_ALOCADA = 'ainda não saiu de Aguardando NF depois da NF autorizada: espere a alocação das unidades pendentes e tente de novo.';
+
+/**
+ * Por que a unidade não troca de estoque; null quando troca (a mesma regra de `trocarDestinoItem`, que decide pelo status
+ * da devolução: em Aguardando NF só a unidade Aguardando NF; na concluída, a que já saiu de Aguardando NF).
+ */
+export function motivoSemTroca(u: UnidadeCorrecao, d: Pick<DadosCorrecao, 'status' | 'notaAtiva'>): string | null {
   if (u.status === 'PENDENTE') return 'A conferência desta unidade ainda não terminou.';
-  if (u.status === 'AUSENTE' || u.destino === null) return 'Ausente. Para mudar, reabra a conferência.';
+  if (u.status === 'AUSENTE' || u.destino === null) return `Ausente. ${comoMudarAusente(d.status, d.notaAtiva)}`;
   if (u.status === 'ENVIADO') return 'Já foi enviada ao fornecedor: o estoque dela não muda mais.';
   if (u.status === 'RESOLVIDO') return 'Já foi resolvida com o fornecedor: o estoque dela não muda mais.';
+  if (d.status === 'AGUARDANDO_NF' && u.loteCodigo) return `Está no lote ${u.loteCodigo}${u.loteStatus ? ` (${ROTULO_STATUS_LOTE[u.loteStatus]})` : ''}: não dá para trocar o estoque enquanto ela estiver num lote.`;
+  if (d.status === 'CONCLUIDA' && u.status === 'AGUARDANDO_NF') return `Esta unidade ${MENSAGEM_NAO_ALOCADA}`;
   if (u.loteStatus && u.loteStatus !== 'ABERTO') {
     return `Está no lote ${u.loteCodigo} (${ROTULO_STATUS_LOTE[u.loteStatus]}): só dá para trocar enquanto o lote está Aberto.`;
   }

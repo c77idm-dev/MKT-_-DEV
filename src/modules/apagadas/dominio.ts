@@ -17,6 +17,15 @@ export function textoSomeEm(dias: number): string {
   return `Some de vez em ${dias} ${dias === 1 ? 'dia' : 'dias'}`;
 }
 
+/**
+ * (revisão da E29) Com o prazo vencido a tarefa diária apaga os arquivos e as linhas: restaurar no meio disso traria
+ * fotos e vídeos quebrados. Por isso não se restaura mais (`restaurarDevolucao`, `restaurarRetirada` e a lista).
+ */
+export function prazoVencido(apagadaEm: Date, agora: Date): boolean {
+  return diasParaSumir(apagadaEm, agora) === 0;
+}
+export const MENSAGEM_PRAZO_VENCIDO = `O prazo de ${PRAZO_APAGADAS_DIAS} dias em Apagadas acabou: ela está sendo apagada de vez e não volta.`;
+
 /** A confirmação depois de apagar (devolução ou retirada). */
 export function mensagemApagada(codigo: string): string {
   return `${codigo} apagada. Ela fica em Apagadas por ${PRAZO_APAGADAS_DIAS} dias.`;

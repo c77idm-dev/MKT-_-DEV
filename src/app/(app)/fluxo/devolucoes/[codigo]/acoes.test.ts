@@ -49,7 +49,7 @@ beforeEach(() => {
 describe('ações do "Corrigir (Gestor)" (E29): só o Gestor, e a recusa do servidor volta como erro', () => {
   it('toda ação exige administrar; sem a permissão (notFound) o serviço nem é chamado', async () => {
     mocks.exigir.mockRejectedValue(new Error('NEXT_NOT_FOUND'));
-    await expect(trocarEstoqueAcao('DEV-000001', VAZIO, form({ item: ITEM, destino: 'BOM' }))).rejects.toThrow('NEXT_NOT_FOUND');
+    await expect(trocarEstoqueAcao(ID, 'DEV-000001', VAZIO, form({ item: ITEM, destino: 'BOM' }))).rejects.toThrow('NEXT_NOT_FOUND');
     await expect(reabrirConferenciaAcao(ID, 'DEV-000001')).rejects.toThrow('NEXT_NOT_FOUND');
     await expect(desfazerChegadaAcao(ID, 'DEV-000001')).rejects.toThrow('NEXT_NOT_FOUND');
     await expect(corrigirDadosAcao(ID, 'DEV-000001', VAZIO, form({ observacoes: 'x' }))).rejects.toThrow('NEXT_NOT_FOUND');
@@ -58,31 +58,37 @@ describe('ações do "Corrigir (Gestor)" (E29): só o Gestor, e a recusa do serv
     for (const servico of [mocks.trocar, mocks.reabrir, mocks.desfazer, mocks.corrigir, mocks.apagar]) expect(servico).not.toHaveBeenCalled();
   });
 
+  it('(revisão da E29) trocar estoque manda ao serviço o id da devolução ligado pela página, que recusa a unidade de outra', async () => {
+    mocks.trocar.mockRejectedValue(new ErroDevolucao('Unidade não encontrada nesta devolução.'));
+    expect(await trocarEstoqueAcao(ID, 'DEV-000001', VAZIO, form({ item: ITEM, destino: 'BOM' }))).toEqual({ erros: ['Unidade não encontrada nesta devolução.'] });
+    expect(mocks.trocar).toHaveBeenCalledWith({ db: true }, ID, ITEM, 'BOM', null, GESTOR);
+  });
+
   it('código fora do formato: devolução não encontrada, sem chamar o serviço', async () => {
     expect(await reabrirConferenciaAcao(ID, '../x')).toEqual({ erros: ['Devolução não encontrada.'] });
-    expect(await trocarEstoqueAcao('x', VAZIO, form({ item: ITEM, destino: 'BOM' }))).toEqual({ erros: ['Devolução não encontrada.'] });
+    expect(await trocarEstoqueAcao(ID, 'x', VAZIO, form({ item: ITEM, destino: 'BOM' }))).toEqual({ erros: ['Devolução não encontrada.'] });
     expect(mocks.reabrir).not.toHaveBeenCalled();
     expect(mocks.trocar).not.toHaveBeenCalled();
   });
 
   it('trocar estoque: manda a unidade, o destino e o motivo (só no Problema) e volta ao detalhe com a confirmação', async () => {
     mocks.trocar.mockResolvedValue({ aviso: null });
-    await expect(trocarEstoqueAcao('DEV-000001', VAZIO, form({ item: ITEM, destino: 'PROBLEMA', motivo: 'AVARIADO' }))).rejects.toThrow(
+    await expect(trocarEstoqueAcao(ID, 'DEV-000001', VAZIO, form({ item: ITEM, destino: 'PROBLEMA', motivo: 'AVARIADO' }))).rejects.toThrow(
       'REDIRECT /fluxo/devolucoes/DEV-000001?ok=estoque_trocado',
     );
-    expect(mocks.trocar).toHaveBeenCalledWith({ db: true }, ITEM, 'PROBLEMA', 'AVARIADO', GESTOR);
-    await expect(trocarEstoqueAcao('DEV-000001', VAZIO, form({ item: ITEM, destino: 'BOM', motivo: 'AVARIADO' }))).rejects.toThrow('REDIRECT');
-    expect(mocks.trocar).toHaveBeenLastCalledWith({ db: true }, ITEM, 'BOM', null, GESTOR);
+    expect(mocks.trocar).toHaveBeenCalledWith({ db: true }, ID, ITEM, 'PROBLEMA', 'AVARIADO', GESTOR);
+    await expect(trocarEstoqueAcao(ID, 'DEV-000001', VAZIO, form({ item: ITEM, destino: 'BOM', motivo: 'AVARIADO' }))).rejects.toThrow('REDIRECT');
+    expect(mocks.trocar).toHaveBeenLastCalledWith({ db: true }, ID, ITEM, 'BOM', null, GESTOR);
     expect(mocks.revalidar).toHaveBeenCalledWith('/fluxo', 'layout');
   });
 
   it('trocar estoque: o motivo fora da lista vai vazio (o serviço recusa), e o destino é obrigatório', async () => {
     mocks.trocar.mockRejectedValue(new ErroDevolucao('Escolha o motivo do Estoque Problema.'));
-    expect(await trocarEstoqueAcao('DEV-000001', VAZIO, form({ item: ITEM, destino: 'PROBLEMA', motivo: 'XYZ' }))).toEqual({
+    expect(await trocarEstoqueAcao(ID, 'DEV-000001', VAZIO, form({ item: ITEM, destino: 'PROBLEMA', motivo: 'XYZ' }))).toEqual({
       erros: ['Escolha o motivo do Estoque Problema.'],
     });
-    expect(mocks.trocar).toHaveBeenCalledWith({ db: true }, ITEM, 'PROBLEMA', null, GESTOR);
-    expect(await trocarEstoqueAcao('DEV-000001', VAZIO, form({ item: ITEM }))).toEqual({ erros: ['Escolha Estoque Bom ou Estoque Problema.'] });
+    expect(mocks.trocar).toHaveBeenCalledWith({ db: true }, ID, ITEM, 'PROBLEMA', null, GESTOR);
+    expect(await trocarEstoqueAcao(ID, 'DEV-000001', VAZIO, form({ item: ITEM }))).toEqual({ erros: ['Escolha Estoque Bom ou Estoque Problema.'] });
   });
 
   it('o aviso do serviço vai pela chave na URL (nunca o texto)', async () => {
