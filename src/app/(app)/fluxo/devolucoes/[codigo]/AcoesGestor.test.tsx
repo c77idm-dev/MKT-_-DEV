@@ -46,12 +46,12 @@ describe('FormularioEncerrar (spec §5.2: Pendente de chegada → Cancelada ou E
     expect(screen.getByRole('heading', { name: 'Cancelar ou marcar como extraviada' })).toBeTruthy();
   });
 
-  it('avisa que não é a chegada e leva ao Receber pacote (extra)', () => {
+  it('avisa que não é a chegada e leva ao Receber pacote, que é a Bancada (extra, E29)', () => {
     montar();
     const aviso = screen.getByText(/Para registrar a chegada do pacote, use Receber pacote no Fluxo\./);
     expect(aviso.textContent).toContain('Isto não registra a chegada.');
     expect(aviso.textContent).toContain('(extra)');
-    expect(screen.getByRole('link', { name: 'Ir para Receber pacote' }).getAttribute('href')).toBe('/fluxo/recebimento');
+    expect(screen.getByRole('link', { name: 'Ir para Receber pacote' }).getAttribute('href')).toBe('/bancada');
   });
 
   it('(extra, E29) depois da chegada, a pergunta diz de onde a devolução sai, e o aviso da chegada some', () => {

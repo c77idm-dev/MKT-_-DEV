@@ -151,7 +151,8 @@ export function FormularioEncerrar({ acao, status }: { acao: Acao; status: Statu
       {status === 'PENDENTE_CHEGADA' && (
         <div className="flex flex-col rounded-lg bg-destaque-suave px-3 pt-2 text-sm">
           <p>Isto não registra a chegada. Para registrar a chegada do pacote, use Receber pacote no Fluxo. (extra)</p>
-          <Link href="/fluxo/recebimento" className={LINK_VOLTAR}>
+          {/* (E29) O "Receber pacote" é a Bancada. */}
+          <Link href="/bancada" className={LINK_VOLTAR}>
             Ir para Receber pacote
           </Link>
         </div>
