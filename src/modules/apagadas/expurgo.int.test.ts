@@ -15,7 +15,8 @@ import {
   retiradasFull,
 } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
-import { registrarEvento } from '@/modules/historico/eventos';
+import { restaurarDevolucao } from '@/modules/devolucoes/correcoes';
+import { listarEventos, registrarEvento } from '@/modules/historico/eventos';
 import { aplicarReclamacao } from '@/modules/mercado-livre/sincronizar';
 import { definirArmazenamentoParaTestes } from '@/modules/midia/armazenamento';
 import { ArmazenamentoMemoria } from '@/modules/midia/armazenamento-memoria';
@@ -207,5 +208,87 @@ describe('expurgarApagadas: a tarefa diária dos 90 dias (E29, spec §9)', () =>
     await apagarHa(dev.id, 91);
     await manipuladoresApagadas['apagadas.expurgo']!({}, { db, agora: AGORA } as never);
     expect(await db.select().from(devolucoes).where(eq(devolucoes.id, dev.id))).toEqual([]);
+  });
+});
+
+/**
+ * (revisão da E29) Corrida com a ordem certa: uma transação de fora segura a linha da devolução (FOR UPDATE), as duas
+ * operações começam (a primeira um pouco antes, para entrar antes na fila da trava) e só então a linha é solta.
+ */
+async function emCorrida<A, B>(devolucaoId: string, primeira: () => Promise<A>, segunda: () => Promise<B>) {
+  let soltar!: () => void;
+  const segurar = new Promise<void>((resolve) => (soltar = resolve));
+  let travou!: () => void;
+  const jaTravou = new Promise<void>((resolve) => (travou = resolve));
+  const externa = sql.begin(async (tx) => {
+    await tx`select id from devolucoes where id = ${devolucaoId} for update`;
+    travou();
+    await segurar;
+  });
+  await jaTravou;
+  const a = primeira();
+  a.catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const b = segunda();
+  b.catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  soltar();
+  await externa;
+  return Promise.allSettled([a, b]);
+}
+
+describe('(revisão da E29) restaurar ao mesmo tempo que a tarefa dos 90 dias', () => {
+  // O Gestor restaura com o relógio dele ainda dentro do prazo; a tarefa roda com o dela, já passado (o limite do dia).
+  const DENTRO_DO_PRAZO = atras(2);
+
+  it('restaurar entra antes: a tarefa não apaga a linha restaurada (a exclusão não tem volta)', async () => {
+    const dev = await devolucaoManualComFoto();
+    const caminho = await caminhoDa(dev.foto.id);
+    await apagarHa(dev.id, 91);
+    const [restaurar, expurgo] = await emCorrida(
+      dev.id,
+      () => restaurarDevolucao(db, dev.id, gestor, DENTRO_DO_PRAZO),
+      () => expurgarApagadas(db, AGORA),
+    );
+    expect(restaurar.status).toBe('fulfilled');
+    expect(expurgo).toEqual({ status: 'fulfilled', value: { devolucoes: 0, retiradas: 0 } });
+    expect(await db.select({ apagadaEm: devolucoes.apagadaEm, expurgadaEm: devolucoes.expurgadaEm }).from(devolucoes).where(eq(devolucoes.id, dev.id))).toEqual([
+      { apagadaEm: null, expurgadaEm: null },
+    ]);
+    expect(await db.select().from(itensDevolucao).where(eq(itensDevolucao.devolucaoId, dev.id))).toHaveLength(2);
+    expect(await db.select().from(evidencias).where(eq(evidencias.devolucaoId, dev.id))).toHaveLength(1);
+    expect(armazenamento.arquivos.has(caminho)).toBe(true);
+    expect((await listarEventos(db, 'devolucao', dev.id)).filter((e) => e.acao === 'devolucao_restaurada')).toHaveLength(1);
+  });
+
+  it('a tarefa entra antes: restaurar não acha mais a devolução (ou acha só a linha mínima, que não volta)', async () => {
+    const dev = await devolucaoManualComFoto();
+    await apagarHa(dev.id, 91);
+    const [expurgo, restaurar] = await emCorrida(
+      dev.id,
+      () => expurgarApagadas(db, AGORA),
+      () => restaurarDevolucao(db, dev.id, gestor, DENTRO_DO_PRAZO),
+    );
+    expect(expurgo).toEqual({ status: 'fulfilled', value: { devolucoes: 1, retiradas: 0 } });
+    expect(restaurar.status).toBe('rejected');
+    expect(String((restaurar as PromiseRejectedResult).reason)).toContain('Devolução não encontrada.');
+    expect(await db.select().from(devolucoes).where(eq(devolucoes.id, dev.id))).toEqual([]);
+
+    // A do ML (ou com NF) fica com a linha mínima: restaurar recusa pela marca do expurgo.
+    const comNota = await devolucaoManualComFoto();
+    await db.insert(notasFiscais).values({
+      tipo: 'DEVOLUCAO_VENDA',
+      devolucaoId: comNota.id,
+      ambiente: 'HOMOLOGACAO',
+      situacao: 'CANCELADA',
+      referenciaEmissor: randomUUID().replaceAll('-', ''),
+    });
+    await apagarHa(comNota.id, 91);
+    const [, recusada] = await emCorrida(
+      comNota.id,
+      () => expurgarApagadas(db, AGORA),
+      () => restaurarDevolucao(db, comNota.id, gestor, DENTRO_DO_PRAZO),
+    );
+    expect(String((recusada as PromiseRejectedResult).reason)).toContain('Esta devolução foi apagada de vez depois de 90 dias e não volta.');
   });
 });

@@ -774,3 +774,62 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     await expect(desfazerChegada(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.ok_enviado });
   });
 });
+
+/** (revisão da E29) Corrida com a ordem certa: a linha da devolução fica presa numa transação de fora até as duas começarem. */
+async function emCorrida<T>(devolucaoId: string, operacoes: (() => Promise<T>)[]) {
+  let soltar!: () => void;
+  const segurar = new Promise<void>((resolve) => (soltar = resolve));
+  let travou!: () => void;
+  const jaTravou = new Promise<void>((resolve) => (travou = resolve));
+  const externa = sql.begin(async (tx) => {
+    await tx`select id from devolucoes where id = ${devolucaoId} for update`;
+    travou();
+    await segurar;
+  });
+  await jaTravou;
+  const resultados = Promise.allSettled(operacoes.map((o) => o()));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  soltar();
+  await externa;
+  return resultados;
+}
+
+describe('(revisão da E29) correções ao mesmo tempo que outra gravação', () => {
+  it('desfazer a chegada × o Operador concluindo a conferência: o fim é sempre o desfeito, com um evento só', async () => {
+    const c = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'A', quantidade: 2 }] });
+    for (const id of c.itens) await salvarItem(db, c.id, id, BOM, operador);
+    await criarEvidenciasCompletas(db, c.id, c.itens);
+    const [desfazer, concluir] = await emCorrida<unknown>(c.id, [
+      () => desfazerChegada(db, c.id, gestor, AGORA),
+      () => concluirConferencia(db, c.id, operador, AGORA),
+    ]);
+    expect(desfazer.status).toBe('fulfilled');
+    if (concluir.status === 'rejected') expect(String(concluir.reason)).toContain('não está aberta por você');
+    expect(await linhaDevolucao(c.id)).toMatchObject({ status: 'PENDENTE_CHEGADA', conferenteId: null, conferidaEm: null, recebidaEm: null });
+    expect((await itensDe(c.id)).map((i) => [i.status, i.destino, i.motivo, i.produtoRecebidoId])).toEqual([
+      ['PENDENTE', null, null, null],
+      ['PENDENTE', null, null, null],
+    ]);
+    expect(await db.select().from(evidencias).where(eq(evidencias.devolucaoId, c.id))).toEqual([]);
+    expect((await listarEventos(db, 'devolucao', c.id)).filter((e) => e.acao === 'chegada_desfeita')).toHaveLength(1);
+  });
+
+  it('dois Gestores trocam a mesma unidade para o Problema depois da NF: uma vale, a outra é recusada; um evento e o lote certo', async () => {
+    const fornecedor = await criarFornecedorCompletoTeste(db);
+    const produto = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: fornecedor.cnpj });
+    const dev = await depoisDaNf([{ destino: 'BOM', produtoId: produto.id }]);
+    const outroGestor = await criarUsuarioTeste(db, 'GESTOR');
+    const resultados = await emCorrida(dev.id, [
+      () => trocarDestinoItem(db, dev.id, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA),
+      () => trocarDestinoItem(db, dev.id, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', outroGestor, AGORA),
+    ]);
+    expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const recusa = resultados.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(String(recusa?.reason)).toContain('A unidade 1 já está no Estoque Problema com este motivo.');
+    expect((await listarEventos(db, 'devolucao', dev.id)).filter((e) => e.acao === 'destino_trocado')).toHaveLength(1);
+    const item = await linhaItem(dev.itens[0].id);
+    const [aberto] = await db.select().from(lotes).where(and(eq(lotes.fornecedorId, fornecedor.id), eq(lotes.status, 'ABERTO')));
+    expect(item).toMatchObject({ status: 'EM_LOTE', loteId: aberto.id, destino: 'PROBLEMA', motivo: 'AVARIADO' });
+    expect(await db.select().from(lotes).where(eq(lotes.fornecedorId, fornecedor.id))).toHaveLength(1);
+  });
+});
