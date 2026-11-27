@@ -27,11 +27,17 @@ export function voltarPara(perfil: Perfil, padrao: { href: string; rotulo: strin
 }
 
 /**
- * (revisão da E29) Decisão do usuário de 27/11: o Operador vê na fila da Bancada só o selo "Urgente" (e o "Não
- * identificada", que explica a falta do "Conferir"). O prazo do ML, o Full e a reputação ficam no painel do Gestor.
+ * (revisão da E29) Decisão do usuário de 27/11: o Operador vê na fila da Bancada só o selo "Urgente", sem a data nem o
+ * prazo do ML (o selo do Gestor é "Urgente · até dd/mm"), e o "Não identificada", que explica a falta do "Conferir". O
+ * prazo do ML, o Full e a reputação ficam no painel do Gestor.
  */
 export function selosDaBancada(selos: DadosSelo[]): DadosSelo[] {
-  return selos.filter((s) => s.texto.startsWith(SELO_URGENTE) || s.texto === 'Não identificada');
+  const lista: DadosSelo[] = [];
+  for (const s of selos) {
+    if (s.texto.startsWith(SELO_URGENTE)) lista.push({ ...s, texto: SELO_URGENTE });
+    else if (s.texto === 'Não identificada') lista.push(s);
+  }
+  return lista;
 }
 
 /** O aviso curto da Bancada depois da conferência. */

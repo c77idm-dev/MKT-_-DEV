@@ -109,7 +109,17 @@ export function cartaoDescartado(descartado: EstadoRecebimento | null, estado: E
   return JSON.stringify(descartado) === JSON.stringify(estado);
 }
 
+/**
+ * (extra, revisão da E29) Quem é o cartão que fica diante de outro código da mesma etiqueta (ver acima): os códigos DEV
+ * dele, ou `null` quando não há esse cartão na tela. A câmera manda cada código da etiqueta uma vez só com o cartão na
+ * tela (cada ida devolveria o cartão como objeto novo e remontaria os botões), e o conjunto recomeça com um cartão novo.
+ */
+export function chaveDoCartaoNaTela(visivel: EstadoRecebimento): string | null {
+  const codigos = codigosDoCartaoQueFica(visivel);
+  return codigos.length > 0 ? codigos.join('|') : null;
+}
+
 /** (extra, revisão da E29) O cartão que fica diante de outro código da mesma etiqueta está na tela (ver acima). */
 export function cartaoQueFicaNaTela(visivel: EstadoRecebimento): boolean {
-  return codigosDoCartaoQueFica(visivel).length > 0;
+  return chaveDoCartaoNaTela(visivel) !== null;
 }

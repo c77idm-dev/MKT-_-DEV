@@ -3,6 +3,7 @@ import type { EstadoRecebimento } from './acoes';
 import {
   cartaoDescartado,
   cartaoQueFicaNaTela,
+  chaveDoCartaoNaTela,
   comAvisoDoPedido,
   desconhecidoDaMesmaEtiqueta,
   mesmaLeituraDaCamera,
@@ -212,5 +213,14 @@ describe('desconhecidoDaMesmaEtiqueta (extra, revisão da E29)', () => {
 
   it('cartaoQueFicaNaTela: o verde e o amarelo "já chegou"', () => {
     expect([VERDE_A, AMARELO_A, GESTOR_A, INICIAL, ESCOLHA].map(cartaoQueFicaNaTela)).toEqual([true, true, false, false, false]);
+  });
+});
+
+describe('chaveDoCartaoNaTela (revisão da E29)', () => {
+  it('os códigos do cartão que fica (verde ou amarelo "já chegou"); outras telas, nulo', () => {
+    expect(chaveDoCartaoNaTela(VERDE_A)).not.toBeNull();
+    expect(chaveDoCartaoNaTela(AMARELO_A)).not.toBeNull();
+    expect([GESTOR_A, INICIAL, ESCOLHA].map(chaveDoCartaoNaTela)).toEqual([null, null, null]);
+    expect(chaveDoCartaoNaTela(structuredClone(VERDE_A))).toBe(chaveDoCartaoNaTela(VERDE_A));
   });
 });

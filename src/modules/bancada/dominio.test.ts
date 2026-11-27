@@ -27,7 +27,7 @@ describe('aviso da Bancada depois da conferência', () => {
 });
 
 describe('(revisão da E29) a Bancada do Operador', () => {
-  it('a fila mostra só o selo "Urgente" (decisão de 27/11) e o "Não identificada"; o prazo, o Full e a reputação ficam com o Gestor', () => {
+  it('a fila mostra só o selo "Urgente", sem a data do prazo (decisão de 27/11), e o "Não identificada"; o prazo, o Full e a reputação ficam com o Gestor', () => {
     expect(
       selosDaBancada([
         { texto: 'Não identificada', tom: 'erro' },
@@ -38,7 +38,7 @@ describe('(revisão da E29) a Bancada do Operador', () => {
       ]),
     ).toEqual([
       { texto: 'Não identificada', tom: 'erro' },
-      { texto: 'Urgente · até 28/11', tom: 'erro' },
+      { texto: 'Urgente', tom: 'erro' },
     ]);
   });
 

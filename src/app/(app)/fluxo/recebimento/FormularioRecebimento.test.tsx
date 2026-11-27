@@ -441,3 +441,99 @@ describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) no c
     expect(screen.queryByTestId('de-onde-veio')).toBeNull();
   });
 });
+
+describe('(extra, revisão da E29) a câmera alternando os códigos da etiqueta', () => {
+  /** O servidor de verdade devolve cada resposta como objeto novo, mesmo igual ao anterior. */
+  function servidorDevolveCopia() {
+    mocks.registrar.mockImplementation(async (anterior: EstadoRecebimento) => (mocks.respostas.shift() as EstadoRecebimento | undefined) ?? structuredClone(anterior));
+  }
+
+  it('com o cartão verde na tela, dois códigos que alternam vão uma vez cada e "Conferir agora" e "Próximo pacote" continuam valendo', async () => {
+    servidorDevolveCopia();
+    mocks.respostas = [VERDE];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BR123');
+    passarTrava();
+    await act(async () => mocks.aoLer?.('2000018992531744'));
+    await act(async () => mocks.aoLer?.('48609944489'));
+    await act(async () => mocks.aoLer?.('2000018992531744'));
+    await act(async () => mocks.aoLer?.('48609944489'));
+    // O campo + um envio de cada código da etiqueta; as leituras repetidas não vão ao servidor.
+    expect(mocks.registrar).toHaveBeenCalledTimes(3);
+    // A trava não recomeçou: o toque vale agora, sem esperar de novo.
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Conferir agora' })));
+    expect(mocks.abrirConferencia).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo pacote' }));
+    expect(screen.queryByTestId('cartao-resultado')).toBeNull();
+  });
+
+  it('o mesmo vale para o amarelo "Este pacote já chegou" (o "Próximo pacote" é do verde)', async () => {
+    servidorDevolveCopia();
+    mocks.respostas = [AMARELO];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BR123');
+    await act(async () => mocks.aoLer?.('A1'));
+    await act(async () => mocks.aoLer?.('A2'));
+    await act(async () => mocks.aoLer?.('A1'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('cartao-resultado').textContent).toContain('Este pacote já chegou');
+  });
+
+  it('o aviso das que ainda esperam muda o cartão: aí a trava recomeça (o cartão empurra os botões)', async () => {
+    servidorDevolveCopia();
+    mocks.respostas = [VERDE, { ...VERDE, aindaEsperam: ['DEV-000002'] }];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BR123');
+    passarTrava();
+    await act(async () => mocks.aoLer?.('PEDIDO1'));
+    expect(screen.getByTestId('aviso-ainda-esperam')).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Conferir agora' })));
+    expect(mocks.abrirConferencia).not.toHaveBeenCalled();
+  });
+
+  it('uma etiqueta com dois códigos desconhecidos: depois de "Ler outro código" em cada um, nenhum traz a pergunta de volta', async () => {
+    servidorDevolveCopia();
+    mocks.respostas = [
+      { tipo: 'nao_encontrada', rastreio: 'EAN111' },
+      { tipo: 'nao_encontrada', rastreio: 'QR222' },
+    ];
+    render(<FormularioRecebimento />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Chegou um pacote' })));
+    await act(async () => mocks.aoLer?.('EAN111'));
+    passarTrava();
+    fireEvent.click(screen.getByRole('button', { name: 'Ler outro código (extra)' }));
+    await act(async () => mocks.aoLer?.('QR222'));
+    expect(screen.getByRole('region', { name: 'De onde veio este pacote?' })).toBeTruthy();
+    passarTrava();
+    fireEvent.click(screen.getByRole('button', { name: 'Ler outro código (extra)' }));
+    expect(mocks.registrar).toHaveBeenCalledTimes(2);
+    // A câmera alterna entre os dois: nada vai ao servidor, a pergunta não volta, e a tela diz por quê.
+    await act(async () => mocks.aoLer?.('EAN111'));
+    await act(async () => mocks.aoLer?.('QR222'));
+    await act(async () => mocks.aoLer?.('EAN111'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('region', { name: 'De onde veio este pacote?' })).toBeNull();
+    expect(screen.getByText(/que você pulou/).textContent).toBe('A câmera leu de novo EAN111, que você pulou, e não mandou. Para registrar este código, digite no campo.');
+    // Outro código ainda vai.
+    await act(async () => mocks.aoLer?.('BR777'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('(extra, revisão da E29) "Registrar chegada" enquanto a Retirada do Full é criada', () => {
+  it('o botão e o campo esperam a retirada; com erro, voltam', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
+    let resolver!: (valor: { erro: string | null }) => void;
+    mocks.criarRetirada.mockImplementation(() => new Promise((r) => (resolver = r)));
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('48609944489');
+    passarTrava();
+    expect((screen.getByRole('button', { name: 'Registrar chegada' }) as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })));
+    expect((screen.getByRole('button', { name: 'Registrar chegada' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Código de Rastreamento') as HTMLInputElement).readOnly).toBe(true);
+    await act(async () => resolver({ erro: 'Código da etiqueta longo demais.' }));
+    expect((screen.getByRole('button', { name: 'Registrar chegada' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Código de Rastreamento') as HTMLInputElement).readOnly).toBe(false);
+  });
+});

@@ -11,7 +11,7 @@ import { BotaoConferir } from '../conferencia/BotaoConferir';
 import { criarRetiradaAcao, type EstadoNovaRetirada } from '../retiradas-full/acoes';
 import { registrarChegadaAcao, type EstadoRecebimento } from './acoes';
 import { EscolhaDoPedido, instrucaoDaEscolha, TITULO_ESCOLHA } from './EscolhaDoPedido';
-import { cartaoDescartado, cartaoQueFicaNaTela, podeAceitarLeitura } from './guarda';
+import { cartaoDescartado, chaveDoCartaoNaTela, podeAceitarLeitura } from './guarda';
 import { avisoAindaEsperam, mensagemComNota } from './mensagens';
 
 const INICIAL: EstadoRecebimento = { tipo: 'inicial' };
@@ -114,11 +114,13 @@ function DeOndeVeio({
   acao,
   pendente,
   aoLerOutro,
+  aoEnviarRetirada,
 }: {
   rastreio: string;
   acao: (dados: FormData) => void;
   pendente: boolean;
   aoLerOutro: () => void;
+  aoEnviarRetirada: (enviando: boolean) => void;
 }) {
   const id = useId();
   // (extra, revisão da E29) Um pacote, uma resposta: enquanto uma das duas é enviada, nada mais vale (na rede lenta do
@@ -126,6 +128,12 @@ function DeOndeVeio({
   const [estadoFull, acaoFull, pendenteFull] = useActionState(criarRetiradaAcao, SEM_ERRO_RETIRADA);
   const ocupado = pendente || pendenteFull;
   const cedoDemais = useTravaToqueDuplo();
+  // (extra, revisão da E29) O "Registrar chegada" e o campo, lá embaixo, também esperam a retirada ser criada: o mesmo
+  // pacote não vira Retirada do Full e, ao mesmo tempo, outra chegada.
+  useEffect(() => {
+    aoEnviarRetirada(pendenteFull);
+    return () => aoEnviarRetirada(false);
+  }, [pendenteFull, aoEnviarRetirada]);
   return (
     <section aria-labelledby={id} data-testid="de-onde-veio" className="flex flex-col gap-3 rounded-2xl border-2 border-atencao bg-atencao-suave p-4">
       <div className="flex flex-col gap-1">
@@ -279,7 +287,12 @@ function textoAnunciado(estado: EstadoRecebimento): string {
   }
 }
 
-/** Cada resposta do servidor é um objeto novo: um número por resposta, para remontar os botões (a trava do toque duplo recomeça). */
+/**
+ * Cada resposta do servidor é um objeto novo: um número por resposta, para remontar os botões (a trava do toque duplo
+ * recomeça). Não vale para o cartão verde: a câmera alterna os códigos da etiqueta e o servidor devolve o mesmo cartão
+ * como objeto novo; remontar os botões a cada vez refaria a trava e o toque cairia em "cedo demais" (ver AcoesDaChegada,
+ * que usa o conteúdo do cartão como chave; um aviso novo das que ainda esperam muda o conteúdo e refaz a trava, como antes).
+ */
 const NUMEROS_DAS_RESPOSTAS = new WeakMap<EstadoRecebimento, number>();
 let ultimaResposta = 0;
 function numeroDaResposta(estado: EstadoRecebimento): number {
@@ -355,6 +368,7 @@ function Resultado({
   pendente,
   aoProximo,
   aoLerOutro,
+  aoEnviarRetirada,
   anuncio,
 }: {
   estado: EstadoRecebimento;
@@ -362,6 +376,7 @@ function Resultado({
   pendente: boolean;
   aoProximo: () => void;
   aoLerOutro: () => void;
+  aoEnviarRetirada: (enviando: boolean) => void;
   /** (extra, revisão da E29) O que o leitor de tela ouve quando a tela fica pronta para o próximo pacote. */
   anuncio: string | null;
 }) {
@@ -375,7 +390,7 @@ function Resultado({
           <LinksDevolucoes codigos={estado.codigos} />
           {estado.tipo === 'sucesso' && (
             <AcoesDaChegada
-              key={numeroDaResposta(estado)}
+              key={JSON.stringify(estado)}
               codigos={estado.codigos}
               naoIdentificada={Boolean(estado.naoIdentificada)}
               aoProximo={aoProximo}
@@ -387,7 +402,14 @@ function Resultado({
       {estado.tipo === 'escolher' && <EscolhaDoPedido key={estado.lidaEm} estado={estado} acao={acao} pendente={pendente} />}
       {/* (E29) Código desconhecido: "De onde veio este pacote?". Remonta a cada leitura (trava do toque duplo). */}
       {estado.tipo === 'nao_encontrada' && (
-        <DeOndeVeio key={numeroDaResposta(estado)} rastreio={estado.rastreio} acao={acao} pendente={pendente} aoLerOutro={aoLerOutro} />
+        <DeOndeVeio
+          key={numeroDaResposta(estado)}
+          rastreio={estado.rastreio}
+          acao={acao}
+          pendente={pendente}
+          aoLerOutro={aoLerOutro}
+          aoEnviarRetirada={aoEnviarRetirada}
+        />
       )}
       {estado.tipo === 'codigo_interno' && (
         <Cartao tom="aviso" titulo={estado.titulo} mensagem={estado.mensagem} nota={estado.nota}>
@@ -431,11 +453,18 @@ export function FormularioRecebimento() {
   const [anuncio, setAnuncio] = useState<{ de: EstadoRecebimento; texto: string } | null>(null);
   // (extra, revisão da E29) Os códigos que a câmera mandou com o cartão que fica na tela (a mesma etiqueta) e, depois do
   // "Próximo pacote", os que ela ignora: a etiqueta antiga diante da câmera não abre a pergunta do pacote seguinte.
-  const lidosComCartaoRef = useRef(new Set<string>());
+  // Com o cartão na tela, cada código da etiqueta vai ao servidor uma vez só: a câmera alterna entre eles, e cada ida
+  // devolveria o cartão como objeto novo. `chave` identifica o cartão (os códigos DEV dele): cartão novo, conjunto novo.
+  const lidosComCartaoRef = useRef<{ chave: string; codigos: Set<string> }>({ chave: '', codigos: new Set() });
   const ignoradosRef = useRef(new Set<string>());
+  // (extra, revisão da E29) Todos os códigos que "Ler outro código" tirou da tela (a etiqueta pode ter mais de um código
+  // desconhecido, e a câmera alterna entre eles): nenhum traz a pergunta de volta. Zerado a cada chegada nova.
+  const descartadosRef = useRef(new Set<string>());
   // (extra, revisão da E29) O último código ignorado assim: a tela diz por que nada aconteceu (se for mesmo outro pacote,
-  // que já tinha sido lido com o cartão na tela, a pessoa digita o código no campo).
-  const [ignorado, setIgnorado] = useState<{ de: EstadoRecebimento; codigo: string } | null>(null);
+  // a pessoa digita o código no campo).
+  const [ignorado, setIgnorado] = useState<{ de: EstadoRecebimento; codigo: string; motivo: 'anterior' | 'outro-codigo' } | null>(null);
+  // (extra, revisão da E29) A Retirada do Full está sendo criada (DeOndeVeio): o "Registrar chegada" e o campo esperam.
+  const [retiradaEnviando, setRetiradaEnviando] = useState(false);
   const formularioRef = useRef<HTMLFormElement>(null);
   const campoRef = useRef<HTMLInputElement>(null);
   // (extra, E25) Botão escondido que a câmera usa para mandar o formulário com `origem=camera` (ver mesmaLeituraDaCamera).
@@ -453,13 +482,20 @@ export function FormularioRecebimento() {
     const s = situacaoEnvioRef.current;
     if (!podeAceitarLeitura(s.pendente, s.visivel)) return;
     const lido = normalizarCodigo(codigo);
-    // (extra, revisão da E29) O código da pergunta descartada, que a câmera continua vendo, não a traz de volta.
-    if (s.estado.tipo === 'nao_encontrada' && s.visivel !== s.estado && s.estado.rastreio === lido) return;
-    if (ignoradosRef.current.has(lido)) {
-      setIgnorado((atual) => (atual && atual.de === s.estado && atual.codigo === lido ? atual : { de: s.estado, codigo: lido }));
+    // (extra, revisão da E29) Os códigos das perguntas descartadas (e os da etiqueta anterior), que a câmera continua
+    // vendo, não trazem a pergunta de volta; a tela diz por que nada aconteceu.
+    const motivo = descartadosRef.current.has(lido) ? 'outro-codigo' : ignoradosRef.current.has(lido) ? 'anterior' : null;
+    if (motivo) {
+      setIgnorado((atual) => (atual && atual.de === s.estado && atual.codigo === lido ? atual : { de: s.estado, codigo: lido, motivo }));
       return;
     }
-    if (cartaoQueFicaNaTela(s.visivel)) lidosComCartaoRef.current.add(lido);
+    const chave = chaveDoCartaoNaTela(s.visivel);
+    if (chave !== null) {
+      if (lidosComCartaoRef.current.chave !== chave) lidosComCartaoRef.current = { chave, codigos: new Set() };
+      // Já lido com este cartão na tela: não vai de novo (cada ida remontaria os botões do cartão e refaria a trava).
+      if (lidosComCartaoRef.current.codigos.has(lido)) return;
+      lidosComCartaoRef.current.codigos.add(lido);
+    }
     // Marca já como pendente: uma segunda leitura antes da próxima renderização também é ignorada.
     situacaoEnvioRef.current = { ...s, pendente: true };
     campo.value = codigo;
@@ -524,11 +560,21 @@ export function FormularioRecebimento() {
     comecar();
   };
   const proximoPacote = () => {
-    ignoradosRef.current = lidosComCartaoRef.current;
-    lidosComCartaoRef.current = new Set();
+    ignoradosRef.current = new Set(lidosComCartaoRef.current.codigos);
+    descartadosRef.current = new Set();
+    lidosComCartaoRef.current = { chave: '', codigos: new Set() };
     voltarALer('Pronto para o próximo pacote.');
   };
-  const lerOutroCodigo = () => voltarALer('Pronto para ler outro código.');
+  const lerOutroCodigo = () => {
+    if (estado.tipo === 'nao_encontrada') descartadosRef.current.add(estado.rastreio);
+    voltarALer('Pronto para ler outro código.');
+  };
+  // (extra, revisão da E29) Chegada nova (um cartão verde de outro pacote): os códigos ignorados e descartados eram de antes.
+  useEffect(() => {
+    if (estado.tipo !== 'sucesso' || chaveDoCartaoNaTela(estado) === chaveDoCartaoNaTela(descartado ?? INICIAL)) return;
+    ignoradosRef.current = new Set();
+    descartadosRef.current = new Set();
+  }, [estado, descartado]);
 
   // Com a câmera aberta o botão fica fixo no topo do painel (sticky), mesmo com um cartão alto; fechada, vai depois do formulário.
   const botaoCamera = (
@@ -598,6 +644,7 @@ export function FormularioRecebimento() {
             pendente={pendente}
             aoProximo={proximoPacote}
             aoLerOutro={lerOutroCodigo}
+            aoEnviarRetirada={setRetiradaEnviando}
             anuncio={anuncio && anuncio.de === estado ? anuncio.texto : null}
           />
         )}
@@ -605,7 +652,14 @@ export function FormularioRecebimento() {
           <FotosPacote key={visivel.naoIdentificada.id} devolucaoId={visivel.naoIdentificada.id} />
         )}
         {aberto && (
-          <form ref={formularioRef} action={acao} className="flex flex-col gap-3">
+          <form
+            ref={formularioRef}
+            action={acao}
+            onSubmit={(evento) => {
+              if (retiradaEnviando) evento.preventDefault();
+            }}
+            className="flex flex-col gap-3"
+          >
             <input type="hidden" name="intencao" value="receber" />
             {/* (extra, revisão da E29) Depois do "Próximo pacote", a câmera lê o pacote seguinte (guarda.ts, desconhecidoDaMesmaEtiqueta). */}
             {foiDescartado && <input type="hidden" name="proximo" value="1" />}
@@ -621,10 +675,11 @@ export function FormularioRecebimento() {
               autoCapitalize="characters"
               autoCorrect="off"
               spellCheck={false}
+              readOnly={retiradaEnviando}
               enterKeyHint="go"
               className={`${CAMPO} h-14 font-mono text-lg`}
             />
-            <button type="submit" disabled={pendente} className={`${BOTAO_PRIMARIO} min-h-14 text-lg`}>
+            <button type="submit" disabled={pendente || retiradaEnviando} className={`${BOTAO_PRIMARIO} min-h-14 text-lg`}>
               {pendente ? 'Registrando…' : 'Registrar chegada'}
             </button>
             {/* Depois do botão visível, que continua sendo o do Enter (leitor USB). */}
@@ -633,8 +688,17 @@ export function FormularioRecebimento() {
         )}
         {aberto && foiDescartado && ignorado && ignorado.de === estado && (
           <p className={ALERTA_ATENCAO}>
-            A câmera leu de novo <span className="break-all font-mono">{ignorado.codigo}</span>, da etiqueta do pacote anterior, e não mandou. Se este é outro
-            pacote, digite o código no campo. (extra)
+            {ignorado.motivo === 'anterior' ? (
+              <>
+                A câmera leu de novo <span className="break-all font-mono">{ignorado.codigo}</span>, da etiqueta do pacote anterior, e não mandou. Se este é
+                outro pacote, digite o código no campo. (extra)
+              </>
+            ) : (
+              <>
+                A câmera leu de novo <span className="break-all font-mono">{ignorado.codigo}</span>, que você pulou, e não mandou. Para registrar este
+                código, digite no campo.
+              </>
+            )}
           </p>
         )}
         {aberto && !cameraAberta && botaoCamera}
