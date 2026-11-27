@@ -275,10 +275,12 @@ test('(extra, revisão da E29) pela câmera, o código desconhecido da mesma eti
   const conferir = page.getByRole('button', { name: 'Conferir agora' });
   await expect(conferir).toBeVisible();
 
-  // A câmera lê o envio novo da mesma etiqueta (e, passados 3 s, de novo): o verde fica, com "Conferir agora".
+  // A câmera lê o envio novo da mesma etiqueta: vai ao servidor uma vez, e o verde fica, com "Conferir agora". Lido de novo
+  // (e, passados 3 s, mais uma vez), o cliente não o reenvia: o cartão já está na tela (cada ida remontaria os botões).
   await lerPelaCamera(page, envioNovo);
+  await lerPelaCameraSemEnviar(page, envioNovo);
   await page.waitForTimeout(3100);
-  await lerPelaCamera(page, envioNovo);
+  await lerPelaCameraSemEnviar(page, envioNovo);
   await expect(resultado).toContainText('Chegada registrada');
   await expect(conferir).toBeVisible();
   await expect(page.getByRole('region', { name: 'De onde veio este pacote?' })).toHaveCount(0);
