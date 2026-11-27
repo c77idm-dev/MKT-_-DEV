@@ -1,6 +1,7 @@
 import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { devolucoes, itensDevolucao, produtos } from '@/db/schema';
+import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { normalizarSku } from '@/modules/catalogo/documentos';
 import { alocarItensProblema, incluirNoLote } from './alocacao';
@@ -75,6 +76,8 @@ export type OpcoesAlocarPendentes = {
  * (b) unidades SEM_FORNECEDOR cujo produto recebido ganhou fornecedor no cadastro.
  * Um produto que ganha fornecedor no cadastro entra no lote na próxima subida do worker, ou na hora pelo "Associar produto".
  * Cada devolução tem a sua transação e o seu try/catch: o erro vai para o log estruturado (spec §11) e a varredura segue (decisão 12).
+ * (extra, E29) A devolução apagada fica de fora nos dois passos, e de novo com a trava (o Gestor pode ter apagado entre a
+ * varredura e a transação): as unidades dela não entram no lote nem mudam. Restaurada, entra na próxima subida do worker.
  */
 export async function alocarPendentes(
   db: Db,
@@ -87,12 +90,13 @@ export async function alocarPendentes(
     .selectDistinct({ id: itensDevolucao.devolucaoId })
     .from(itensDevolucao)
     .innerJoin(devolucoes, eq(devolucoes.id, itensDevolucao.devolucaoId))
-    .where(and(eq(devolucoes.status, 'CONCLUIDA'), eq(itensDevolucao.status, 'AGUARDANDO_NF'), eq(itensDevolucao.destino, 'PROBLEMA')));
+    .where(and(eq(devolucoes.status, 'CONCLUIDA'), eq(itensDevolucao.status, 'AGUARDANDO_NF'), eq(itensDevolucao.destino, 'PROBLEMA'), devolucaoVisivel));
   const doPassoB = await db
     .selectDistinct({ id: itensDevolucao.devolucaoId })
     .from(itensDevolucao)
     .innerJoin(produtos, eq(produtos.id, itensDevolucao.produtoRecebidoId))
-    .where(and(eq(itensDevolucao.status, 'SEM_FORNECEDOR'), isNotNull(produtos.fornecedorId)));
+    .innerJoin(devolucoes, eq(devolucoes.id, itensDevolucao.devolucaoId))
+    .where(and(eq(itensDevolucao.status, 'SEM_FORNECEDOR'), isNotNull(produtos.fornecedorId), devolucaoVisivel));
   const ids = [...new Set([...doPassoA, ...doPassoB].map((l) => l.id))].sort();
 
   const total = { alocadas: 0, semFornecedor: 0, falhas: 0 };
@@ -103,9 +107,10 @@ export async function alocarPendentes(
         const [devolucao] = await tx
           .select({ status: devolucoes.status })
           .from(devolucoes)
-          .where(eq(devolucoes.id, devolucaoId))
+          .where(and(eq(devolucoes.id, devolucaoId), devolucaoVisivel))
           .for('update');
         const parcial = { alocadas: 0, semFornecedor: 0 };
+        // Sumiu ou foi apagada depois da varredura: nada muda.
         if (!devolucao) return parcial;
         // (a) com a devolução travada, confere que continua CONCLUIDA.
         if (devolucao.status === 'CONCLUIDA') {

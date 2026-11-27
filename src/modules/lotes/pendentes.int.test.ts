@@ -89,6 +89,33 @@ describe('alocarPendentes (tarefa lotes.alocar-pendentes)', () => {
     expect(await alocarPendentes(db, AGORA)).toEqual({ alocadas: 0, semFornecedor: 0, falhas: 0 });
   });
 
+  it('(E29, Apagadas) ignora a devolução apagada nos dois passos: as unidades dela não entram no lote nem mudam', async () => {
+    const f = await criarFornecedorCompletoTeste(db);
+    const p = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: f.cnpj });
+    const marca = { apagadaEm: AGORA, apagadaPor: gestor.id };
+    // (a) concluída com PROBLEMA ainda em AGUARDANDO_NF: uma visível e uma apagada.
+    const visivelA = await criarDevolucaoComProblemasTeste(db, gestor, { unidades: [{ destino: 'PROBLEMA', produtoId: p.id }] });
+    const apagadaA = await criarDevolucaoComProblemasTeste(db, gestor, { unidades: [{ destino: 'PROBLEMA', produtoId: p.id }] });
+    await db.update(devolucoes).set({ status: 'CONCLUIDA', concluidaEm: AGORA }).where(eq(devolucoes.id, visivelA.id));
+    await db.update(devolucoes).set({ status: 'CONCLUIDA', concluidaEm: AGORA, ...marca }).where(eq(devolucoes.id, apagadaA.id));
+    // (b) SEM_FORNECEDOR cujo produto ganhou fornecedor: uma visível e uma apagada.
+    const orfao = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: null });
+    const visivelB = await semFornecedor(orfao.id);
+    const apagadaB = await semFornecedor(orfao.id);
+    const [{ devolucaoId: devolucaoApagadaB }] = await db.select({ devolucaoId: itensDevolucao.devolucaoId }).from(itensDevolucao).where(eq(itensDevolucao.id, apagadaB));
+    await db.update(devolucoes).set(marca).where(eq(devolucoes.id, devolucaoApagadaB));
+    await db.update(produtos).set({ fornecedorId: f.id }).where(eq(produtos.id, orfao.id));
+
+    expect(await alocarPendentes(db, AGORA)).toEqual({ alocadas: 2, semFornecedor: 0, falhas: 0 });
+    expect((await item(visivelA.itens[0].id)).status).toBe('EM_LOTE');
+    expect((await item(visivelB)).status).toBe('EM_LOTE');
+    expect(await item(apagadaA.itens[0].id)).toMatchObject({ status: 'AGUARDANDO_NF', loteId: null });
+    expect(await item(apagadaB)).toMatchObject({ status: 'SEM_FORNECEDOR', loteId: null });
+    // Restaurada, a próxima subida do worker aloca normalmente.
+    await db.update(devolucoes).set({ apagadaEm: null, apagadaPor: null });
+    expect(await alocarPendentes(db, AGORA)).toEqual({ alocadas: 2, semFornecedor: 0, falhas: 0 });
+  });
+
   it('erro numa devolução vai para o log e não impede as outras', async () => {
     const f = await criarFornecedorCompletoTeste(db);
     const p = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: f.cnpj });
