@@ -7,10 +7,12 @@ const ACOES = [
   { rotulo: 'Nova devolução', quando: 'Vai chegar uma devolução' },
   { rotulo: 'Retiradas do Full', quando: 'Voltou do armazém do ML' },
   { rotulo: 'Planilha Volta ao armazém', quando: 'Ver o que volta para venda' },
+  // (extra, E29) Só do Gestor: o que foi apagado, de onde ele restaura.
+  { rotulo: 'Apagadas', quando: 'Apagou algo por engano' },
 ];
 
-// (E29) O Operador não tem o Fluxo nem o menu (a Bancada é a tela dele): quem vê as 4 ações é o Gestor.
-test('Gestor: "O que você quer fazer?" mostra as 4 ações, fecha com Esc e "Receber pacote" leva à Bancada (opção C, E29)', async ({
+// (E29) O Operador não tem o Fluxo nem o menu (a Bancada é a tela dele): quem vê as 5 ações (com "Apagadas") é o Gestor.
+test('Gestor: "O que você quer fazer?" mostra as 5 ações, fecha com Esc e "Receber pacote" leva à Bancada (opção C, E29)', async ({
   page,
 }, testInfo) => {
   await entrarComo(page, USUARIOS_E2E.gestor);

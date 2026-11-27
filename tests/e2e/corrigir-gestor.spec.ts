@@ -212,8 +212,14 @@ test('Operador e Fiscal não veem o "Corrigir (Gestor)" nem a lista Apagadas', a
     await expect(page.getByRole('heading', { level: 1, name: retirada })).toBeVisible();
     await expect(page.getByText(NOME_BLOCO)).toHaveCount(0);
     await page.goto('/fluxo');
-    const menu = await abrirMenuAcoes(page);
-    await expect(menu.getByRole('link', { name: 'Apagadas' })).toHaveCount(0);
+    if (usuario === USUARIOS_E2E.operador) {
+      // (E29, Bancada) O Operador não tem o Fluxo nem o menu: o /fluxo leva à Bancada.
+      await expect(page).toHaveURL(/\/bancada$/);
+      await expect(page.getByRole('button', { name: 'O que você quer fazer?' })).toHaveCount(0);
+    } else {
+      const menu = await abrirMenuAcoes(page);
+      await expect(menu.getByRole('link', { name: 'Apagadas' })).toHaveCount(0);
+    }
     await paginaNaoEncontrada(page, '/fluxo/apagadas');
   }
 });
