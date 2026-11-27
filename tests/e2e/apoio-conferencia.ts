@@ -77,7 +77,8 @@ export type UnidadeE2e = 'BOM' | 'AUSENTE' | { problema: Exclude<MotivoItem, 'AU
  * Conferência inteira pela tela (contrato §7.3 e §10, E11). As integrações das Fases 3 e 4 usam esta função depois
  * do merge da Fase 2. Antes de chamar, a devolução já chegou (Aguardando conferência ou já em conferência com o
  * Operador) e a `page` está logada como Operador. O EAN não é lido: concluir confirma o produto esperado (decisão 9).
- * O Vídeo de Prova é sempre enviado (padrão SEMPRE). No fim, a página volta ao detalhe da devolução.
+ * O Vídeo de Prova é sempre enviado (padrão SEMPRE). (E29) No fim, o Operador volta à Bancada com o aviso "DEV-…
+ * conferida."; depois a função abre o detalhe da devolução, onde quem chamou continua.
  * `aoConferirUnidade` (melhoria 2): roda no passo de cada unidade presente, depois das Fotos 3 e 4.
  */
 export async function conferirDevolucao(
@@ -126,5 +127,8 @@ export async function conferirDevolucao(
   }
   await expect(page.getByText('Tudo pronto para concluir.')).toBeVisible();
   await page.getByRole('button', { name: 'Concluir conferência' }).click();
-  await expect(page).toHaveURL(new RegExp(`/fluxo/devolucoes/${codigo}$`));
+  await expect(page).toHaveURL(new RegExp(`/bancada[?]conferida=${codigo}$`));
+  await expect(page.getByRole('status').filter({ hasText: `${codigo} conferida.` })).toBeVisible();
+  await page.goto(`/fluxo/devolucoes/${codigo}`);
+  await expect(page.getByRole('heading', { level: 1, name: codigo })).toBeVisible();
 }

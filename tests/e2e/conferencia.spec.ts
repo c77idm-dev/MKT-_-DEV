@@ -53,7 +53,13 @@ test('conferência completa: fotos, EAN, unidade ausente, Vídeo de Prova, desti
   await semRolagemLateral(page);
   await page.getByRole('button', { name: 'Concluir conferência' }).click();
 
-  await expect(page).toHaveURL(new RegExp(`/fluxo/devolucoes/${d.codigo}$`));
+  // (E29, extra) O Operador volta à Bancada com o aviso curto, pronto para o próximo pacote; a conferida sai da fila.
+  await expect(page).toHaveURL(new RegExp(`/bancada[?]conferida=${d.codigo}$`));
+  await expect(page.getByRole('status').filter({ hasText: `${d.codigo} conferida.` })).toBeVisible();
+  await expect(page.getByRole('link', { name: `Continuar ${d.codigo}` })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: `Conferir ${d.codigo}` })).toHaveCount(0);
+  await semRolagemLateral(page);
+  await page.goto(`/fluxo/devolucoes/${d.codigo}`);
   await expect(page.getByText('Aguardando NF').first()).toBeVisible();
   const itens = await comBanco((db) =>
     db

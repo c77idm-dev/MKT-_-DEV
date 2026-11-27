@@ -5,6 +5,7 @@ import type { RespostaAcao } from '@/components/conferencia/tipos';
 import { obterDb } from '@/db';
 import { ehUuid } from '@/lib/uuid';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { destinoDepoisDaConferencia } from '@/modules/bancada/dominio';
 import { concluirConferencia } from '@/modules/conferencia/concluir';
 import { ErroConclusao } from '@/modules/conferencia/erros';
 import { registrarEan, salvarItem, type ResultadoEan } from '@/modules/conferencia/itens';
@@ -54,14 +55,18 @@ export async function registrarEanAcao(devolucaoId: string, itemId: string, lido
   }));
 }
 
-/** Não redireciona: devolve o destino e a tela navega (a chamada vem de um botão, não de um formulário). */
+/**
+ * Não redireciona: devolve o destino e a tela navega (a chamada vem de um botão, não de um formulário). (E29, extra) O
+ * Operador volta à Bancada com o aviso "DEV-… conferida."; o Gestor continua indo ao detalhe.
+ */
 export async function concluirAcao(devolucaoId: string, codigo: string): Promise<RespostaAcao<{ destino: string }>> {
   const usuario = await exigirPermissao('operar_devolucoes');
   if (!ehUuid(String(devolucaoId)) || !CODIGO_VALIDO.test(String(codigo))) return NAO_ENCONTRADA;
   return comTratamento(async () => {
     await concluirConferencia(obterDb(), devolucaoId, usuario);
     revalidatePath('/fluxo', 'layout');
-    return { ok: true, destino: `/fluxo/devolucoes/${codigo}` };
+    revalidatePath('/bancada');
+    return { ok: true, destino: destinoDepoisDaConferencia(usuario.perfil, codigo) };
   });
 }
 
