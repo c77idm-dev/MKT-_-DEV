@@ -9,7 +9,7 @@ import { RegistrarServiceWorker } from '@/components/pwa/RegistrarServiceWorker'
 import { Selo } from '@/components/Selo';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
-import { primeiroValor } from '@/lib/parametros';
+import { primeiroValor, valorDaChave } from '@/lib/parametros';
 import { diasParaSumir, textoSomeEm } from '@/modules/apagadas/dominio';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
@@ -78,7 +78,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   const r = (await obterRetirada(db, codigo)) ?? (ehGestor ? await obterRetirada(db, codigo, { incluirApagada: true }) : null);
   if (!r) notFound();
   const apagada = r.apagadaEm !== null;
-  const ok = MENSAGEM_OK[primeiroValor((await searchParams).ok)];
+  const ok = valorDaChave(MENSAGEM_OK, primeiroValor((await searchParams).ok));
   const links = await linksDasEvidencias(r.evidencias);
   const podeOperar = pode(usuario.perfil, 'operar_devolucoes');
   const aberta = r.situacao === 'ABERTA' && !apagada;

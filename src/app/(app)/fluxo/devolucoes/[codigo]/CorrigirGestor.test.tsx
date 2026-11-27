@@ -176,6 +176,8 @@ describe('as outras correções', () => {
   it('reabrir a conferência: um toque, sem apagar nada', async () => {
     const { a } = montar(dados());
     expect(screen.getByText(/Tudo o que foi preenchido fica/)).toBeTruthy();
+    // (extra, revisão da E29) A data na planilha muda: lance só a diferença.
+    expect(screen.getByText(/voltam à planilha Volta ao armazém na data da nova conferência e saem da data antiga: lance só a diferença/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reabrir a conferência' }));
     await vi.waitFor(() => expect(a.reabrir).toHaveBeenCalledTimes(1));
   });
@@ -185,7 +187,7 @@ describe('as outras correções', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Desfazer a chegada' }));
     expect(
       screen.getByText(
-        'Tem certeza? A DEV-000437 volta para Pendente de chegada (ou No CD do marketplace, se a chegada veio de lá). Some a chegada (quem e quando), e são descartadas as fotos do pacote, a conferência feita e a contestação que ainda espera o Gestor.',
+        'Tem certeza? A DEV-000437 volta para Pendente de chegada (ou No CD do marketplace, se a chegada veio de lá). Some a chegada (quem e quando), e são descartadas as fotos do pacote, a conferência feita e a contestação que ainda espera o Gestor. Ao conferir de novo, as unidades do Estoque Bom voltam à planilha Volta ao armazém na data da nova conferência e saem da data antiga: lance só a diferença no AnyMarket e no ERP. (extra)',
       ),
     ).toBeTruthy();
     vi.advanceTimersByTime(TRAVA_TOQUE_DUPLO_MS);

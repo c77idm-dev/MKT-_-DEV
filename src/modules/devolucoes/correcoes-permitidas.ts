@@ -64,6 +64,22 @@ export function mensagemUnidadeEmLote(u: { unidade: number; loteCodigo: string |
   return `A unidade ${u.unidade} está no lote ${u.loteCodigo}${status}: ${oQue} enquanto ela estiver num lote.`;
 }
 
+/**
+ * (extra, revisão da E29) Reabrir (ou desfazer) e concluir de novo em outro dia muda a data na planilha Volta ao armazém:
+ * a nova conclusão traz tudo de novo, na data dela, e a data antiga fica sem nada. Quem lança no AnyMarket e no ERP
+ * precisa saber, para não lançar duas vezes.
+ */
+export const AVISO_PLANILHA_DEVOLUCAO =
+  'Ao conferir de novo, as unidades do Estoque Bom voltam à planilha Volta ao armazém na data da nova conferência e saem da data antiga: lance só a diferença no AnyMarket e no ERP. (extra)';
+export const AVISO_PLANILHA_RETIRADA =
+  'Ao concluir de novo, os itens voltam à planilha Volta ao armazém na data da nova conclusão e saem da data antiga: lance só a diferença no AnyMarket e no ERP. (extra)';
+
+/** (extra, revisão da E29) Cancelar ou extraviar em Aguardando NF: a unidade do Estoque Problema fica sem NF e sem lote. */
+export function unidadesProblemaSemNf(d: Pick<DadosCorrecao, 'status' | 'unidades'>): number {
+  if (d.status !== 'AGUARDANDO_NF') return 0;
+  return d.unidades.filter((u) => u.destino === 'PROBLEMA' && u.status === 'AGUARDANDO_NF').length;
+}
+
 export type DadosCorrecao = {
   status: StatusDevolucao;
   naoIdentificada: boolean;

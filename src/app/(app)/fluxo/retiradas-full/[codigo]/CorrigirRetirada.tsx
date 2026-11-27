@@ -7,6 +7,7 @@ import { useEnvioFormulario } from '@/components/useEnvioFormulario';
 import { PRAZO_APAGADAS_DIAS } from '@/modules/apagadas/dominio';
 import type { Perfil } from '@/modules/auth/perfis';
 import { pode } from '@/modules/auth/permissoes';
+import { AVISO_PLANILHA_RETIRADA } from '@/modules/devolucoes/correcoes-permitidas';
 import type { SituacaoRetirada } from '@/modules/retiradas/dominio';
 import type { EstadoCorrigirRetirada } from './acoes';
 
@@ -20,6 +21,7 @@ function FormularioReabrirRetirada({ acao }: { acao: Acao }) {
         Reabrir
       </h3>
       <p className="text-sm text-texto-2">Volta para Aberta, para corrigir os itens e as quantidades. Depois, conclua a retirada de novo.</p>
+      <p className="text-sm font-semibold text-atencao">{AVISO_PLANILHA_RETIRADA}</p>
       <ListaErros erros={estado.erros} id="erros-reabrir-retirada" />
       <button type="submit" disabled={pendente} className={BOTAO_SECUNDARIO}>
         {pendente ? 'Reabrindo…' : 'Reabrir a retirada'}

@@ -9,7 +9,14 @@ import { useEnvioFormulario } from '@/components/useEnvioFormulario';
 import { PRAZO_APAGADAS_DIAS } from '@/modules/apagadas/dominio';
 import type { Perfil } from '@/modules/auth/perfis';
 import { pode } from '@/modules/auth/permissoes';
-import { correcoesPermitidas, motivoSemTroca, type DadosCorrecao, type UnidadeCorrecao } from '@/modules/devolucoes/correcoes-permitidas';
+import {
+  AVISO_PLANILHA_DEVOLUCAO,
+  correcoesPermitidas,
+  motivoSemTroca,
+  unidadesProblemaSemNf,
+  type DadosCorrecao,
+  type UnidadeCorrecao,
+} from '@/modules/devolucoes/correcoes-permitidas';
 import { MOTIVOS_ITEM, ROTULO_DESTINO, ROTULO_MOTIVO, ROTULO_STATUS_ITEM, type DestinoItem } from '@/modules/devolucoes/dominio';
 import type { EstadoAcaoGestor } from './acoes';
 import { FormularioEncerrar } from './AcoesGestor';
@@ -140,6 +147,7 @@ export function FormularioReabrir({ acao }: { acao: Acao }) {
         Volta para Aguardando conferência. Tudo o que foi preenchido fica, e quem abrir a conferência continua de onde estava. A contestação que ainda
         espera o Gestor é descartada e volta no fim da nova conferência.
       </p>
+      <p className="text-sm font-semibold text-atencao">{AVISO_PLANILHA_DEVOLUCAO}</p>
       <ListaErros erros={estado.erros} id="erros-reabrir" />
       <button type="submit" disabled={pendente} className={BOTAO_SECUNDARIO}>
         {pendente ? 'Reabrindo…' : 'Reabrir a conferência'}
@@ -281,7 +289,7 @@ export function PainelCorrigir({ codigo, perfil, dados, acoes }: { codigo: strin
             titulo="Desfazer a chegada"
             descricao="Para a chegada registrada por engano. A trava da conferência é solta. Não vale para o pacote não identificado: nele, apague."
             botao="Desfazer a chegada"
-            pergunta={`Tem certeza? A ${codigo} volta para Pendente de chegada (ou No CD do marketplace, se a chegada veio de lá). Some a chegada (quem e quando), e são descartadas as fotos do pacote, a conferência feita e a contestação que ainda espera o Gestor.`}
+            pergunta={`Tem certeza? A ${codigo} volta para Pendente de chegada (ou No CD do marketplace, se a chegada veio de lá). Some a chegada (quem e quando), e são descartadas as fotos do pacote, a conferência feita e a contestação que ainda espera o Gestor. ${AVISO_PLANILHA_DEVOLUCAO}`}
             confirmar="Sim, desfazer a chegada"
             enviando="Desfazendo…"
           />
@@ -299,7 +307,7 @@ export function PainelCorrigir({ codigo, perfil, dados, acoes }: { codigo: strin
             enviando="Apagando…"
           />
         )}
-        {p.encerrar && <FormularioEncerrar acao={acoes.encerrar} status={dados.status} />}
+        {p.encerrar && <FormularioEncerrar acao={acoes.encerrar} status={dados.status} unidadesProblema={unidadesProblemaSemNf(dados)} />}
       </div>
     </details>
   );

@@ -51,6 +51,8 @@ describe('CorrigirRetirada: "Corrigir (Gestor) (extra)" na Retirada do Full (E29
 
   it('reabrir: um toque', async () => {
     const { acoes } = montar('CONFERIDA');
+    // (extra, revisão da E29) A data na planilha muda: lance só a diferença.
+    expect(screen.getByText(/os itens voltam à planilha Volta ao armazém na data da nova conclusão e saem da data antiga/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reabrir a retirada' }));
     await vi.waitFor(() => expect(acoes.reabrir).toHaveBeenCalledTimes(1));
   });

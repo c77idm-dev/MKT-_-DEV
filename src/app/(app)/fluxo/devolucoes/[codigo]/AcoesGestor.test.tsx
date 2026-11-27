@@ -25,8 +25,8 @@ afterEach(() => {
 
 const PERGUNTA = 'Tem certeza? A DEV-000437 sai da espera de chegada e isso não se desfaz pela tela.';
 
-function montar(acao = vi.fn(async (): Promise<EstadoAcaoGestor> => ({ erros: [] })), status: StatusDevolucao = 'PENDENTE_CHEGADA') {
-  const tela = render(<FormularioEncerrar acao={acao} status={status} />);
+function montar(acao = vi.fn(async (): Promise<EstadoAcaoGestor> => ({ erros: [] })), status: StatusDevolucao = 'PENDENTE_CHEGADA', unidadesProblema = 0) {
+  const tela = render(<FormularioEncerrar acao={acao} status={status} unidadesProblema={unidadesProblema} />);
   return { acao, ...tela };
 }
 
@@ -72,6 +72,18 @@ describe('FormularioEncerrar (spec §5.2: Pendente de chegada → Cancelada ou E
       expect(screen.getByText(texto)).toBeTruthy();
       unmount();
     }
+  });
+
+  it('(extra, revisão da E29) em Aguardando NF com unidade do Estoque Problema, a pergunta avisa que ela fica sem lote', () => {
+    montar(undefined, 'AGUARDANDO_NF', 1);
+    fireEvent.click(screen.getByRole('radio', { name: 'Cancelada' }));
+    escreverMotivo();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar devolução' }));
+    expect(
+      screen.getByText(
+        'Tem certeza? A DEV-000437 sai da etapa Aguardando NF sem NF de devolução e isso não se desfaz pela tela. As unidades do Estoque Bom continuam na planilha Volta ao armazém. As unidades do Estoque Problema não vão para o lote do fornecedor e saem da etapa Destinação Fiscal e Estoque. (extra)',
+      ),
+    ).toBeTruthy();
   });
 
   it('nenhuma opção vem marcada e o botão é neutro até a escolha', () => {

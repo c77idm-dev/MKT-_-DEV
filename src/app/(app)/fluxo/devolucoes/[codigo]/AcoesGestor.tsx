@@ -36,6 +36,9 @@ const DE_ONDE_SAI: Partial<Record<StatusDevolucao, string>> = {
     'sai da etapa Aguardando NF sem NF de devolução e isso não se desfaz pela tela. As unidades do Estoque Bom continuam na planilha Volta ao armazém.',
 };
 
+export const PROBLEMA_SEM_LOTE =
+  'As unidades do Estoque Problema não vão para o lote do fornecedor e saem da etapa Destinação Fiscal e Estoque. (extra)';
+
 /** O novo status escolhido e os textos dos botões de cada escolha. */
 type NovoStatus = 'CANCELADA' | 'EXTRAVIADA';
 const TEXTOS: Record<NovoStatus, { botao: string; confirmar: string }> = {
@@ -60,7 +63,7 @@ export const TRAVA_CONFIRMACAO_MS = 700;
  * o Enter numa opção não envia (o "Sim" é o botão padrão do formulário). O código vem da rota (useParams): o
  * `[codigo]/page.tsx` é congelado (§3).
  */
-export function FormularioEncerrar({ acao, status }: { acao: Acao; status: StatusDevolucao }) {
+export function FormularioEncerrar({ acao, status, unidadesProblema = 0 }: { acao: Acao; status: StatusDevolucao; unidadesProblema?: number }) {
   const { codigo } = useParams<{ codigo?: string }>();
   const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, ID_ERROS_ENCERRAR);
   const [para, setPara] = useState<NovoStatus | null>(null);
@@ -136,7 +139,9 @@ export function FormularioEncerrar({ acao, status }: { acao: Acao; status: Statu
   // Normaliza como o detalhe (obterDetalhe): /fluxo/devolucoes/dev-000437 mostra a DEV-000437, igual ao título.
   const codigoNormalizado = codigo?.trim().toUpperCase();
   const quem = codigoNormalizado ? `A ${codigoNormalizado}` : 'A devolução';
-  const textoPergunta = `Tem certeza? ${quem} ${DE_ONDE_SAI[status] ?? DE_ONDE_SAI.PENDENTE_CHEGADA}`;
+  // (extra, revisão da E29) Em Aguardando NF, a unidade do Estoque Problema fica sem NF de devolução e sem lote.
+  const problema = status === 'AGUARDANDO_NF' && unidadesProblema > 0 ? ` ${PROBLEMA_SEM_LOTE}` : '';
+  const textoPergunta = `Tem certeza? ${quem} ${DE_ONDE_SAI[status] ?? DE_ONDE_SAI.PENDENTE_CHEGADA}${problema}`;
 
   return (
     <form

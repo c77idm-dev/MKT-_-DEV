@@ -8,7 +8,7 @@ import { Selo } from '@/components/Selo';
 import { ALERTA_ATENCAO, CARTAO, LINK_VOLTAR, ROTULO, VAZIO } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { formatarDataHora, formatarDataIso } from '@/lib/formatar';
-import { primeiroValor } from '@/lib/parametros';
+import { primeiroValor, valorDaChave } from '@/lib/parametros';
 import { diasParaSumir, textoSomeEm } from '@/modules/apagadas/dominio';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
@@ -73,7 +73,7 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
   const usuario = await exigirPermissao('ver_listas');
   const { codigo } = await params;
   const parametros = await searchParams;
-  const ok = MENSAGEM_OK[primeiroValor(parametros.ok)];
+  const ok = valorDaChave(MENSAGEM_OK, primeiroValor(parametros.ok));
   // A chave do aviso vem da URL; o texto, de uma lista fixa (um link não põe texto qualquer na página).
   const aviso = ok ? textoDoAviso(primeiroValor(parametros.aviso)) : null;
   const ehGestor = pode(usuario.perfil, 'administrar');

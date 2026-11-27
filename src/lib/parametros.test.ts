@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerPagina } from './parametros';
+import { lerPagina, valorDaChave } from './parametros';
 
 describe('lerPagina', () => {
   it('lê inteiros de 1 a 10000 e usa 1 para o resto', () => {
@@ -16,5 +16,13 @@ describe('lerPagina', () => {
     expect(lerPagina({ pagina: '10001' })).toBe(10_000);
     expect(lerPagina({ pagina: '1e20' })).toBe(10_000);
     expect(lerPagina({ pagina: '99999999999999999999' })).toBe(10_000);
+  });
+});
+
+describe('valorDaChave (a chave da URL num mapa fixo)', () => {
+  const MAPA: Record<string, string> = { reaberta: 'Retirada reaberta.' };
+  it('acha só as chaves próprias; as do protótipo não', () => {
+    expect(valorDaChave(MAPA, 'reaberta')).toBe('Retirada reaberta.');
+    for (const chave of ['constructor', 'toString', '__proto__', 'hasOwnProperty', '']) expect(valorDaChave(MAPA, chave)).toBeUndefined();
   });
 });
