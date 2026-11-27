@@ -25,7 +25,7 @@ export function FotosPacote({ devolucaoId }: { devolucaoId: string }) {
 
   return (
     <section aria-labelledby="titulo-fotos-pacote" className="flex flex-col gap-3">
-      <h2 id="titulo-fotos-pacote" className="text-base font-bold">
+      <h2 id="titulo-fotos-pacote" tabIndex={-1} className="text-base font-bold">
         Fotos do pacote
       </h2>
       <p className="text-sm text-texto-2">Tire agora a Foto 1 e a Foto 2: elas ajudam o Gestor a identificar o pedido.</p>

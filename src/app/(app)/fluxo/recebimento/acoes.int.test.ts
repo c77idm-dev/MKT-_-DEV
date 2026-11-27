@@ -3,6 +3,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { devolucoes } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../../../tests/helpers/db';
+import { criarDevolucaoChegada } from '../../../../../tests/helpers/fabricas-conferencia';
+import { criarRetiradaTeste } from '../../../../../tests/helpers/fabricas-retiradas';
 import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../../../tests/helpers/fabricas';
 
 const estado = vi.hoisted(() => ({ db: null as unknown, usuario: null as unknown }));
@@ -11,6 +13,8 @@ vi.mock('@/db', () => ({ obterDb: () => estado.db }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => estado.usuario) }));
 
 const { registrarChegadaAcao } = await import('./acoes');
+const { criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
+const { criarRetirada } = await import('@/modules/retiradas/retiradas');
 
 const { db, sql } = criarDbTeste();
 estado.db = db;
@@ -63,5 +67,36 @@ describe('Bancada: a leitura do rastreio de uma devolução apagada (E29, Apagad
     if (r.tipo !== 'sucesso') throw new Error('esperava o cartão verde');
     expect(r.codigos).not.toContain(apagada.codigo);
     expect(await linha(apagada.id)).toEqual({ status: 'PENDENTE_CHEGADA', recebidaEm: null, apagadaEm: AGORA });
+  });
+});
+
+describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) no "Código de Rastreamento"', () => {
+  const ler = (codigo: string) => registrarChegadaAcao({ tipo: 'inicial' }, form({ intencao: 'receber', rastreio: codigo }));
+
+  it('a devolução que espera o pacote, a que espera a conferência, a que não existe e a apagada: nada é registrado', async () => {
+    const esperando = await criarDevolucaoTeste(db, operador, { rastreio: 'BRESPERA0001' });
+    expect(await ler(esperando.codigo)).toMatchObject({ tipo: 'codigo_interno', titulo: 'Ainda espera o pacote', codigos: [esperando.codigo] });
+    expect(await linha(esperando.id)).toMatchObject({ status: 'PENDENTE_CHEGADA', recebidaEm: null });
+
+    const chegou = await criarDevolucaoChegada(db, operador);
+    expect(await ler(chegou.codigo.toLowerCase())).toMatchObject({ tipo: 'codigo_interno', conferir: chegou.codigo });
+
+    expect(await ler('DEV-999999')).toEqual({ tipo: 'erro', mensagem: 'Devolução DEV-999999 não encontrada.' });
+    await db.update(devolucoes).set({ apagadaEm: AGORA, apagadaPor: gestor.id }).where(eq(devolucoes.id, chegou.id));
+    expect(await ler(chegou.codigo)).toEqual({ tipo: 'erro', mensagem: `Devolução ${chegou.codigo} não encontrada.` });
+  });
+
+  it('a Retirada do Full aberta: "Esta é a retirada", com "Continuar"', async () => {
+    const r = await criarRetiradaTeste(db, operador, { itens: [] });
+    expect(await ler(r.codigo)).toMatchObject({ tipo: 'codigo_interno', titulo: `Esta é a retirada ${r.codigo}`, retirada: { codigo: r.codigo, rotulo: 'Continuar' } });
+  });
+
+  it('o servidor também recusa criar a Retirada do Full e a não identificada com esses códigos (o formulário escondido)', async () => {
+    const mensagem = 'Este é um código do sistema (DEV-… ou RF-…), não da etiqueta do pacote: leia o rastreio ou o número do pedido da etiqueta.';
+    for (const codigo of ['DEV-000123', 'rf-000012']) {
+      await expect(criarRetirada(db, codigo, operador, AGORA)).rejects.toThrow(mensagem);
+      await expect(criarNaoIdentificada(db, codigo, operador, AGORA)).rejects.toThrow(mensagem);
+    }
+    expect(await db.select().from(devolucoes)).toEqual([]);
   });
 });

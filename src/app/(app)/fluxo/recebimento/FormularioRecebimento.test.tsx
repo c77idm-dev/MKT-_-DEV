@@ -283,3 +283,153 @@ describe('as proteções da câmera da E27 continuam (guarda.ts)', () => {
     expect(screen.getByTestId('aviso-ainda-esperam').textContent).toContain('DEV-000002');
   });
 });
+
+describe('(extra, revisão da E29) a câmera com o cartão na tela e depois do "Próximo pacote"', () => {
+  it('antes do "Próximo pacote" a leitura da câmera não manda proximo; depois, manda proximo=1', async () => {
+    mocks.respostas = [VERDE];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BR123');
+    await act(async () => mocks.aoLer?.('48609944489'));
+    expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).not.toHaveProperty('proximo');
+    passarTrava();
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo pacote' }));
+    await act(async () => mocks.aoLer?.('BR999'));
+    expect(campos(mocks.registrar.mock.calls[2][1] as FormData)).toMatchObject({ rastreio: 'BR999', origem: 'camera', proximo: '1' });
+  });
+
+  it('depois do "Próximo pacote", o código que a câmera leu com o cartão na tela (a etiqueta antiga) é ignorado', async () => {
+    mocks.respostas = [VERDE];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BR123');
+    await act(async () => mocks.aoLer?.('48609944489'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(2);
+    passarTrava();
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo pacote' }));
+    await act(async () => mocks.aoLer?.('48609944489'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(2);
+    await act(async () => mocks.aoLer?.('48515208229'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(3);
+  });
+
+  it('no toque, "Próximo pacote" leva o foco ao botão da câmera e anuncia que está pronto', async () => {
+    mocks.pontoFino = false;
+    mocks.respostas = [VERDE];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BR123');
+    passarTrava();
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo pacote' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ler com a câmera' }));
+    expect(screen.getByRole('status').textContent).toBe('Pronto para o próximo pacote.');
+  });
+});
+
+describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
+  it('com "Do armazém do ML (Full)" sendo enviado, "De cliente, sem cadastro" fica travado (e o inverso)', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
+    // A promessa fica pendente até o fim do teste e então é resolvida: uma ação assíncrona pendente prende as transições
+    // seguintes do React (os outros testes do arquivo).
+    let resolver!: (valor: { erro: string | null }) => void;
+    mocks.criarRetirada.mockImplementation(() => new Promise((r) => (resolver = r)));
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('48609944489');
+    passarTrava();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })));
+    expect(mocks.criarRetirada).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole('button', { name: 'De cliente, sem cadastro' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Ler outro código (extra)' }) as HTMLButtonElement).disabled).toBe(true);
+    // Com erro, a retirada libera de novo a outra escolha.
+    await act(async () => resolver({ erro: 'Código da etiqueta longo demais.' }));
+    expect((screen.getByRole('button', { name: 'De cliente, sem cadastro' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('o inverso: com "De cliente, sem cadastro" sendo enviado, "Do armazém do ML (Full)" fica travado', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BRXYZ' }];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BRXYZ');
+    passarTrava();
+    let resolver!: (valor: EstadoRecebimento) => void;
+    mocks.registrar.mockImplementation(() => new Promise((r) => (resolver = r)));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'De cliente, sem cadastro' })));
+    expect((screen.getByRole('button', { name: 'Do armazém do ML (Full)' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => resolver({ tipo: 'erro', mensagem: 'x' }));
+  });
+
+  it('"Ler outro código" tira a pergunta, limpa o campo e volta a aceitar a câmera; o código descartado que ela continua vendo é ignorado', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '7891234567895' }];
+    render(<FormularioRecebimento />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Chegou um pacote' })));
+    await act(async () => mocks.aoLer?.('7891234567895'));
+    expect(screen.getByRole('region', { name: 'De onde veio este pacote?' })).toBeTruthy();
+    // Com a pergunta na tela, a câmera não manda nada.
+    await act(async () => mocks.aoLer?.('BR555'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(1);
+    const lerOutro = screen.getByRole('button', { name: 'Ler outro código (extra)' });
+    expect(lerOutro.className).toContain('min-h-11');
+    fireEvent.click(lerOutro);
+    expect(screen.getByRole('region', { name: 'De onde veio este pacote?' })).toBeTruthy(); // toque duplo
+    passarTrava();
+    fireEvent.click(lerOutro);
+    expect(screen.queryByRole('region', { name: 'De onde veio este pacote?' })).toBeNull();
+    expect((screen.getByLabelText('Código de Rastreamento') as HTMLInputElement).value).toBe('');
+    // O código de produto que a câmera continua vendo não traz a pergunta de volta.
+    await act(async () => mocks.aoLer?.('7891234567895'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(1);
+    // Outro código vai, pela câmera.
+    await act(async () => mocks.aoLer?.('BR555'));
+    expect(mocks.registrar).toHaveBeenCalledTimes(2);
+    expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toMatchObject({ rastreio: 'BR555', origem: 'camera' });
+  });
+
+  it('a não identificada com a câmera aberta: a câmera fecha e as Fotos 1 e 2 aparecem embaixo do cartão', async () => {
+    mocks.pontoFino = false;
+    mocks.situacao = 'lendo';
+    mocks.respostas = [
+      { tipo: 'nao_encontrada', rastreio: 'XYZ' },
+      { tipo: 'sucesso', titulo: 'Pacote não identificado registrado', mensagem: 'DEV-000009 foi…', codigos: ['DEV-000009'], naoIdentificada: { id: 'n', codigo: 'DEV-000009' } },
+    ];
+    const { rerender } = render(<FormularioRecebimento />);
+    await lerPeloCampo('XYZ');
+    passarTrava();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'De cliente, sem cadastro' })));
+    expect(mocks.fechar).toHaveBeenCalledTimes(1);
+    mocks.situacao = 'parada';
+    rerender(<FormularioRecebimento />);
+    expect(screen.getByText('Fotos do pacote')).toBeTruthy();
+    expect(mocks.fechar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) no campo', () => {
+  it('a devolução que espera a conferência: o cartão com "Conferir agora", sem "De onde veio"', async () => {
+    mocks.respostas = [
+      {
+        tipo: 'codigo_interno',
+        titulo: 'Esta é a devolução DEV-000123',
+        mensagem: 'Já chegou e espera a conferência.',
+        nota: 'Código do sistema, não da etiqueta: a chegada se registra pelo rastreio ou pelo número do pedido (extra).',
+        codigos: ['DEV-000123'],
+        conferir: 'DEV-000123',
+      },
+    ];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('DEV-000123');
+    const cartao = screen.getByTestId('cartao-resultado');
+    expect(cartao.textContent).toContain('Esta é a devolução DEV-000123');
+    expect(cartao.textContent).toContain('(extra)');
+    expect(within(cartao).getByRole('link', { name: 'DEV-000123' })).toBeTruthy();
+    passarTrava();
+    await act(async () => fireEvent.click(within(cartao).getByRole('button', { name: 'Conferir agora' })));
+    expect(campos(mocks.abrirConferencia.mock.calls[0][1] as FormData)).toEqual({ codigo: 'DEV-000123' });
+    expect(screen.queryByTestId('de-onde-veio')).toBeNull();
+  });
+
+  it('a retirada aberta: "Continuar" leva a ela', async () => {
+    mocks.respostas = [
+      { tipo: 'codigo_interno', titulo: 'Esta é a retirada RF-000012', mensagem: 'A Retirada do Full está aberta.', nota: 'n', codigos: [], retirada: { codigo: 'RF-000012', rotulo: 'Continuar' } },
+    ];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('RF-000012');
+    expect(screen.getByRole('link', { name: 'Continuar' }).getAttribute('href')).toBe('/fluxo/retiradas-full/RF-000012');
+    expect(screen.queryByTestId('de-onde-veio')).toBeNull();
+  });
+});

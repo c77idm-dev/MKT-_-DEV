@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { eq } from 'drizzle-orm';
-import { devolucoes } from '../../src/db/schema';
+import { devolucoes, retiradasFull } from '../../src/db/schema';
 import { criarDevolucaoTeste } from '../helpers/fabricas';
 import { abrirReceberPacote, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { devolucoesDoPedido, pedidoML, statusDas } from './apoio-pedido-ml';
@@ -253,4 +253,44 @@ test('(extra, E27; 24/11) pela câmera, o amarelo "Este pacote já chegou" fica 
   await campo.press('Enter');
   await expect(escolha).toContainText(b.codigo);
   await expect(escolha).not.toContainText(a.codigo);
+});
+
+test('(extra, revisão da E29) pela câmera, o código desconhecido da mesma etiqueta não troca o cartão verde; depois do "Próximo pacote", o do pacote seguinte pergunta', async ({ page }) => {
+  // Caso real da E25: o pacote volta do armazém do ML num envio novo, que não está em nenhum rastreio. Depois de "Dar
+  // chegada", a etiqueta continua diante da câmera: o envio novo não pode virar "De onde veio este pacote?".
+  const pedido = pedidoML();
+  const [d] = await devolucoesDoPedido(pedido, ['NO_CD_MARKETPLACE']);
+  const envioNovo = `${String(Date.now() % 1e9).padStart(9, '0')}${digitos(2)}`;
+  const outroPacote = `${String((Date.now() + 7) % 1e9).padStart(9, '0')}${digitos(2)}`;
+  await instalarDetectorFalso(page);
+  await entrarComo(page, USUARIOS_E2E.operador);
+  await abrirReceberPacote(page, { camera: true });
+
+  await lerPelaCamera(page, pedido.slice(1));
+  const escolha = page.getByRole('region', { name: 'Confira antes de dar a chegada' });
+  await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
+  await escolha.getByRole('button', { name: `Dar chegada na ${d.codigo}` }).click();
+  const resultado = page.getByRole('status');
+  await expect(resultado).toContainText('Chegada registrada');
+  const conferir = page.getByRole('button', { name: 'Conferir agora' });
+  await expect(conferir).toBeVisible();
+
+  // A câmera lê o envio novo da mesma etiqueta (e, passados 3 s, de novo): o verde fica, com "Conferir agora".
+  await lerPelaCamera(page, envioNovo);
+  await page.waitForTimeout(3100);
+  await lerPelaCamera(page, envioNovo);
+  await expect(resultado).toContainText('Chegada registrada');
+  await expect(conferir).toBeVisible();
+  await expect(page.getByRole('region', { name: 'De onde veio este pacote?' })).toHaveCount(0);
+  const comEsseCodigo = await comBanco(async (db) => [
+    ...(await db.select({ id: devolucoes.id }).from(devolucoes).where(eq(devolucoes.rastreio, envioNovo))),
+    ...(await db.select({ id: retiradasFull.id }).from(retiradasFull).where(eq(retiradasFull.codigoEtiqueta, envioNovo))),
+  ]);
+  expect(comEsseCodigo).toHaveLength(0);
+
+  // "Próximo pacote": o código desconhecido do pacote seguinte mostra a pergunta.
+  await page.getByRole('button', { name: 'Próximo pacote' }).click();
+  await lerPelaCamera(page, outroPacote);
+  await expect(page.getByRole('region', { name: 'De onde veio este pacote?' })).toContainText(outroPacote);
+  await semRolagemLateral(page);
 });

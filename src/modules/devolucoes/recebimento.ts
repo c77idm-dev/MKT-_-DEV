@@ -5,6 +5,7 @@ import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { registrarEvento } from '@/modules/historico/eventos';
+import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from './codigo-interno';
 import type { StatusDevolucao } from './dominio';
 import { ErroDevolucao } from './erros';
 import { padraoRastreioDoEnvioML, pedidosDoCodigo } from './etiqueta-ml';
@@ -330,7 +331,23 @@ export async function darChegadaPeloPedido(
   });
 }
 
-/** Rastreio sem cadastro (spec §6.2): nasce em "Aguardando conferência", marcada como não identificada, sem canal. */
+/**
+ * (extra, revisão da E29) A devolução pelo código DEV (o do sistema, que não está na etiqueta): o Recebimento diz onde ela
+ * está, sem registrar nada. A apagada não é achada.
+ */
+export async function devolucaoPeloCodigo(db: DbOuTx, codigo: string) {
+  const [d] = await db
+    .select({ codigo: devolucoes.codigo, status: devolucoes.status, naoIdentificada: devolucoes.naoIdentificada, conferenteId: devolucoes.conferenteId })
+    .from(devolucoes)
+    .where(and(eq(devolucoes.codigo, codigo), devolucaoVisivel))
+    .limit(1);
+  return d ?? null;
+}
+
+/**
+ * Rastreio sem cadastro (spec §6.2): nasce em "Aguardando conferência", marcada como não identificada, sem canal.
+ * (extra, revisão da E29) O código do sistema (DEV-… ou RF-…) não vira não identificada.
+ */
 export async function criarNaoIdentificada(
   db: DbOuTx,
   rastreioBruto: string,
@@ -342,6 +359,7 @@ export async function criarNaoIdentificada(
     'Seu perfil não pode registrar um pacote não identificado.',
   );
   const rastreio = rastreioOuErro(rastreioBruto);
+  if (codigoInterno(rastreio)) throw new ErroDevolucao(MENSAGEM_CODIGO_INTERNO);
   return db.transaction(async (tx) => {
     // Trava por rastreio, espaço 1 (a gestão de usuários usa o 2); sem índice único: várias devoluções podem dividir um rastreio). Serializa duas leituras
     // simultâneas de um código novo: a segunda enxerga a linha da primeira e recusa.

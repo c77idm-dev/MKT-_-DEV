@@ -4,11 +4,22 @@ import { revalidatePath } from 'next/cache';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { codigoInterno, type CodigoInterno } from '@/modules/devolucoes/codigo-interno';
 import { rotuloStatus } from '@/modules/devolucoes/dominio';
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
-import { criarNaoIdentificada, darChegadaPeloPedido, receberPorRastreio, type ResultadoRecebimento } from '@/modules/devolucoes/recebimento';
+import { normalizarRastreio } from '@/modules/devolucoes/rastreio';
+import {
+  criarNaoIdentificada,
+  darChegadaPeloPedido,
+  devolucaoPeloCodigo,
+  receberPorRastreio,
+  type ResultadoRecebimento,
+} from '@/modules/devolucoes/recebimento';
 import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/ficha-venda';
-import { comAvisoDoPedido, mesmaLeituraDaCamera, mesmoPedidoDaCamera } from './guarda';
+import { obterRetirada } from '@/modules/retiradas/consultas';
+import { ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
+import { comAvisoDoPedido, desconhecidoDaMesmaEtiqueta, mesmaLeituraDaCamera, mesmoPedidoDaCamera } from './guarda';
 import { mensagemChegada, notaAchada } from './mensagens';
 
 /**
@@ -34,9 +45,59 @@ export type EstadoRecebimento =
   | { tipo: 'aviso'; titulo: string; mensagem: string; codigos: string[]; nota?: string; jaChegou?: true; aindaEsperam?: string[] }
   | { tipo: 'escolher'; codigoLido: string; lidaEm: number; fichas: FichaVenda[]; nota: string }
   | { tipo: 'nao_encontrada'; rastreio: string }
+  /**
+   * (extra, revisão da E29) O código do sistema (DEV-… ou RF-…) digitado no campo: diz onde a devolução (ou a retirada)
+   * está, sem registrar nada e sem a pergunta "De onde veio este pacote?". `conferir`: a devolução que espera a
+   * conferência (ou está em conferência com quem leu); `retirada`: o link da Retirada do Full.
+   */
+  | { tipo: 'codigo_interno'; titulo: string; mensagem: string; nota: string; codigos: string[]; conferir?: string; retirada?: { codigo: string; rotulo: string } }
   | { tipo: 'erro'; mensagem: string };
 
 const MENSAGEM_MUDOU = 'A situação desta devolução mudou agora. Leia o pacote de novo.';
+/** O mesmo limite do rastreio (`rastreioOuErro`). */
+const LIMITE_RASTREIO = 60;
+const NOTA_CODIGO_INTERNO = 'Código do sistema, não da etiqueta: a chegada se registra pelo rastreio ou pelo número do pedido (extra).';
+
+/** (extra, revisão da E29) Onde está a devolução (DEV-…) ou a retirada (RF-…) do código do sistema. Nada é registrado. */
+async function estadoDoCodigoInterno(db: ReturnType<typeof obterDb>, interno: CodigoInterno, usuario: UsuarioSessao): Promise<EstadoRecebimento> {
+  const base = { tipo: 'codigo_interno' as const, nota: NOTA_CODIGO_INTERNO };
+  if (interno.tipo === 'RF') {
+    const r = await obterRetirada(db, interno.codigo);
+    if (!r) return { tipo: 'erro', mensagem: `Retirada ${interno.codigo} não encontrada.` };
+    if (r.situacao === 'ABERTA') {
+      return { ...base, titulo: `Esta é a retirada ${r.codigo}`, mensagem: 'A Retirada do Full está aberta: continue a conferência dela.', codigos: [], retirada: { codigo: r.codigo, rotulo: 'Continuar' } };
+    }
+    return {
+      ...base,
+      titulo: `Retirada ${r.codigo}`,
+      mensagem: `Esta Retirada do Full está ${ROTULO_SITUACAO_RETIRADA[r.situacao].toLowerCase()}.`,
+      codigos: [],
+      retirada: { codigo: r.codigo, rotulo: 'Ver a retirada' },
+    };
+  }
+  const d = await devolucaoPeloCodigo(db, interno.codigo);
+  if (!d) return { tipo: 'erro', mensagem: `Devolução ${interno.codigo} não encontrada.` };
+  const status = rotuloStatus(d.status);
+  switch (d.status) {
+    case 'PENDENTE_CHEGADA':
+    case 'NO_CD_MARKETPLACE':
+      return { ...base, titulo: 'Ainda espera o pacote', mensagem: `${d.codigo} ainda espera o pacote. Leia a etiqueta do pacote (rastreio ou número do pedido).`, codigos: [d.codigo] };
+    case 'CANCELADA':
+    case 'EXTRAVIADA':
+      return { ...base, titulo: 'Fale com o Gestor', mensagem: `${d.codigo} está ${status.toLowerCase()}. Separe o pacote e avise o Gestor.`, codigos: [d.codigo] };
+    case 'AGUARDANDO_CONFERENCIA':
+      if (d.naoIdentificada) {
+        return { ...base, titulo: `Esta é a devolução ${d.codigo}`, mensagem: 'Pacote não identificado: o Gestor liga ao pedido antes da conferência.', codigos: [d.codigo] };
+      }
+      return { ...base, titulo: `Esta é a devolução ${d.codigo}`, mensagem: 'Já chegou e espera a conferência.', codigos: [d.codigo], conferir: d.codigo };
+    case 'EM_CONFERENCIA':
+      return d.conferenteId === usuario.id
+        ? { ...base, titulo: `Esta é a devolução ${d.codigo}`, mensagem: 'Está em conferência com você.', codigos: [d.codigo], conferir: d.codigo }
+        : { ...base, titulo: `Esta é a devolução ${d.codigo}`, mensagem: 'Está em conferência com outra pessoa.', codigos: [d.codigo] };
+    default:
+      return { ...base, titulo: `Devolução ${d.codigo}`, mensagem: `Status: ${status}.`, codigos: [d.codigo] };
+  }
+}
 
 /** Só põe a nota no estado quando há uma (o estado da leitura pelo rastreio fica como sempre foi). */
 function comNota(nota: string | undefined): { nota?: string } {
@@ -102,11 +163,13 @@ function estadoDaResposta(r: Exclude<ResultadoRecebimento, { tipo: 'escolher' }>
 /**
  * `origem=camera` (extra, E25): a leitura veio da câmera, que manda pelo botão escondido do formulário.
  * `intencao=dar_chegada` (extra, E27): o toque em "Dar chegada" na ficha, com a devolução escolhida e o pedido lido.
+ * `proximo=1` (extra, revisão da E29): a leitura veio depois do "Próximo pacote" (desliga `desconhecidoDaMesmaEtiqueta`).
  */
 export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: FormData): Promise<EstadoRecebimento> {
   const usuario = await exigirPermissao('operar_devolucoes');
   const rastreio = String(dados.get('rastreio') ?? '');
   const daCamera = dados.get('origem') === 'camera';
+  const proximo = dados.get('proximo') === '1';
   const intencao = dados.get('intencao');
   const db = obterDb();
   try {
@@ -129,7 +192,15 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
       if (r.tipo === 'escolher') return { tipo: 'erro', mensagem: MENSAGEM_MUDOU }; // não acontece: a chegada não procura
       return estadoDaResposta(r, anterior, false);
     }
+    // (extra, revisão da E29) O código do sistema (DEV-… ou RF-…) não é um pacote desconhecido.
+    const interno = codigoInterno(rastreio);
+    if (interno) return await estadoDoCodigoInterno(db, interno, usuario);
+    // (extra, revisão da E29) Pela câmera, com o cartão que fica na tela, o código desconhecido (ou longo demais) é a
+    // mesma etiqueta: o cartão fica (guarda.ts).
+    const mesmaEtiquetaDesconhecida = desconhecidoDaMesmaEtiqueta(anterior, daCamera, proximo);
+    if (mesmaEtiquetaDesconhecida && normalizarRastreio(rastreio).length > LIMITE_RASTREIO) return anterior;
     const r = await receberPorRastreio(db, rastreio, usuario);
+    if (r.tipo === 'nao_encontrada' && mesmaEtiquetaDesconhecida) return anterior;
     if (r.tipo !== 'escolher') return estadoDaResposta(r, anterior, daCamera);
     // (E27) A câmera continua lendo a mesma etiqueta: outro código do mesmo pedido não troca a ficha aberta, o cartão
     // verde de uma chegada desse pedido nem (24/11) o amarelo "Este pacote já chegou" de uma devolução dele; o cartão

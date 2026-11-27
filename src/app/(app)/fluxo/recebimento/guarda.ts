@@ -42,6 +42,21 @@ export function mesmaLeituraDaCamera(anterior: EstadoRecebimento, daCamera: bool
 }
 
 /**
+ * (extra, revisão da E29) A etiqueta real tem códigos que o sistema não conhece (o número do envio novo do armazém, o
+ * rastreio novo, o QR). Com o cartão que fica na tela (o verde ou o amarelo "Este pacote já chegou"), a câmera continua
+ * lendo a mesma etiqueta: um desses códigos daria "De onde veio este pacote?" no lugar do cartão, e a resposta criaria
+ * uma Retirada do Full ou uma não identificada com o código de uma devolução que acabou de chegar. Pela câmera, com esse
+ * cartão, o código desconhecido (ou longo demais) é a mesma etiqueta: o cartão fica.
+ *
+ * Depois do "Próximo pacote" (`proximo`), a câmera lê o pacote seguinte: o desconhecido mostra a pergunta. Pelo campo
+ * (digitação ou leitor USB), nada muda. As proteções dos códigos conhecidos (acima) continuam valendo depois do "Próximo
+ * pacote".
+ */
+export function desconhecidoDaMesmaEtiqueta(anterior: EstadoRecebimento, daCamera: boolean, proximo: boolean): boolean {
+  return daCamera && !proximo && codigosDoCartaoQueFica(anterior).length > 0;
+}
+
+/**
  * (extra, E27) Pelo número do pedido a tela mostra a ficha (ou a lista) e espera o toque em "Dar chegada".
  * `codigosDoPedido`: todas as devoluções do pedido lido, em qualquer status. Pela câmera, a leitura é da mesma etiqueta:
  * - com o cartão verde de uma devolução do pedido, qualquer que tenha sido a chegada (pelo rastreio, pelo número do
@@ -83,8 +98,18 @@ export function comAvisoDoPedido(anterior: EstadoRecebimento, aindaEsperam: read
  * da câmera ainda). Quando a câmera relê essa etiqueta e o servidor devolve o mesmo cartão, igual (um objeto novo a cada
  * resposta: vale o conteúdo), ele continua fora da tela. Com o aviso das devoluções do pedido que ainda esperam o pacote
  * (comAvisoDoPedido), o cartão volta: o aviso é novo. Qualquer outra resposta aparece.
+ *
+ * (extra, revisão da E29) "Ler outro código" tira a pergunta "De onde veio este pacote?" da tela: só a mesma resposta
+ * (o mesmo objeto) fica fora. Uma resposta nova, mesmo igual (o código digitado de novo no campo), aparece.
  */
 export function cartaoDescartado(descartado: EstadoRecebimento | null, estado: EstadoRecebimento): boolean {
-  if (!descartado || descartado.tipo !== 'sucesso' || estado.tipo !== 'sucesso') return false;
-  return descartado === estado || JSON.stringify(descartado) === JSON.stringify(estado);
+  if (!descartado) return false;
+  if (descartado === estado) return descartado.tipo === 'sucesso' || descartado.tipo === 'nao_encontrada';
+  if (descartado.tipo !== 'sucesso' || estado.tipo !== 'sucesso') return false;
+  return JSON.stringify(descartado) === JSON.stringify(estado);
+}
+
+/** (extra, revisão da E29) O cartão que fica diante de outro código da mesma etiqueta está na tela (ver acima). */
+export function cartaoQueFicaNaTela(visivel: EstadoRecebimento): boolean {
+  return codigosDoCartaoQueFica(visivel).length > 0;
 }

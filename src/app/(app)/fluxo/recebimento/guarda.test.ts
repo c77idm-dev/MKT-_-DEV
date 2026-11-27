@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { EstadoRecebimento } from './acoes';
-import { cartaoDescartado, comAvisoDoPedido, mesmaLeituraDaCamera, mesmoPedidoDaCamera, podeAceitarLeitura } from './guarda';
+import {
+  cartaoDescartado,
+  cartaoQueFicaNaTela,
+  comAvisoDoPedido,
+  desconhecidoDaMesmaEtiqueta,
+  mesmaLeituraDaCamera,
+  mesmoPedidoDaCamera,
+  podeAceitarLeitura,
+} from './guarda';
 
 const INICIAL: EstadoRecebimento = { tipo: 'inicial' };
 
@@ -175,5 +183,34 @@ describe('cartaoDescartado (E29: "Próximo pacote" na Bancada)', () => {
   it('sem nada descartado, nada some', () => {
     expect(cartaoDescartado(null, VERDE_A)).toBe(false);
     expect(cartaoDescartado(null, INICIAL)).toBe(false);
+  });
+
+  it('(revisão da E29) "Ler outro código" tira a pergunta "De onde veio": só a mesma resposta fica fora; uma nova, mesmo igual, aparece', () => {
+    const pergunta: EstadoRecebimento = { tipo: 'nao_encontrada', rastreio: '7891234567895' };
+    expect(cartaoDescartado(pergunta, pergunta)).toBe(true);
+    expect(cartaoDescartado(pergunta, structuredClone(pergunta))).toBe(false);
+    expect(cartaoDescartado(pergunta, VERDE_A)).toBe(false);
+    // A ficha e o amarelo não se descartam.
+    expect(cartaoDescartado(ESCOLHA, ESCOLHA)).toBe(false);
+    expect(cartaoDescartado(AMARELO_A, AMARELO_A)).toBe(false);
+  });
+});
+
+describe('desconhecidoDaMesmaEtiqueta (extra, revisão da E29)', () => {
+  it('pela câmera, com o cartão verde ou o amarelo "já chegou" na tela, o código desconhecido é a mesma etiqueta', () => {
+    expect(desconhecidoDaMesmaEtiqueta(VERDE_A, true, false)).toBe(true);
+    expect(desconhecidoDaMesmaEtiqueta(AMARELO_A, true, false)).toBe(true);
+  });
+
+  it('pelo campo, depois do "Próximo pacote", sem cartão ou com o "Fale com o Gestor": não', () => {
+    expect(desconhecidoDaMesmaEtiqueta(VERDE_A, false, false)).toBe(false);
+    expect(desconhecidoDaMesmaEtiqueta(VERDE_A, true, true)).toBe(false);
+    expect(desconhecidoDaMesmaEtiqueta(INICIAL, true, false)).toBe(false);
+    expect(desconhecidoDaMesmaEtiqueta(GESTOR_A, true, false)).toBe(false);
+    expect(desconhecidoDaMesmaEtiqueta({ tipo: 'nao_encontrada', rastreio: 'X' }, true, false)).toBe(false);
+  });
+
+  it('cartaoQueFicaNaTela: o verde e o amarelo "já chegou"', () => {
+    expect([VERDE_A, AMARELO_A, GESTOR_A, INICIAL, ESCOLHA].map(cartaoQueFicaNaTela)).toEqual([true, true, false, false, false]);
   });
 });

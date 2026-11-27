@@ -3,6 +3,8 @@ import type { FichaVenda } from '@/modules/mercado-livre/ficha-venda';
 
 const mocks = vi.hoisted(() => ({
   receber: vi.fn(),
+  devolucaoPeloCodigo: vi.fn(),
+  obterRetirada: vi.fn(),
   darChegada: vi.fn(),
   fichas: vi.fn(),
   revalidar: vi.fn(),
@@ -14,7 +16,9 @@ vi.mock('@/modules/devolucoes/recebimento', () => ({
   receberPorRastreio: mocks.receber,
   darChegadaPeloPedido: mocks.darChegada,
   criarNaoIdentificada: vi.fn(),
+  devolucaoPeloCodigo: mocks.devolucaoPeloCodigo,
 }));
+vi.mock('@/modules/retiradas/consultas', () => ({ obterRetirada: mocks.obterRetirada }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: mocks.fichas }));
 
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
@@ -336,5 +340,92 @@ describe('registrarChegadaAcao na Bancada (E29)', () => {
     vi.mocked(criarNaoIdentificada).mockResolvedValue({ id: 'n', codigo: 'DEV-000009' });
     await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ' }));
     expect(mocks.revalidar).toHaveBeenCalledWith('/bancada');
+  });
+});
+
+describe('(extra, revisão da E29) o código desconhecido pela câmera com o cartão que fica na tela', () => {
+  const VERDE: EstadoRecebimento = { tipo: 'sucesso', titulo: 'Chegada registrada', mensagem: 'DEV-000001 · 27/11/2026 10:30', codigos: ['DEV-000001'] };
+  const AMARELO: EstadoRecebimento = {
+    tipo: 'aviso',
+    titulo: 'Este pacote já chegou',
+    mensagem: 'DEV-000001 já tinha chegado. Status: Aguardando conferência.',
+    codigos: ['DEV-000001'],
+    jaChegou: true,
+  };
+  const GESTOR: EstadoRecebimento = { tipo: 'aviso', titulo: 'Fale com o Gestor', mensagem: 'DEV-000001 está cancelada.', codigos: ['DEV-000001'] };
+  const ENVIO_NOVO = '48609944489';
+
+  it('o verde e o amarelo "já chegou" ficam (o mesmo estado): o envio novo do armazém é a mesma etiqueta', async () => {
+    mocks.receber.mockResolvedValue({ tipo: 'nao_encontrada', rastreio: ENVIO_NOVO });
+    for (const cartao of [VERDE, AMARELO]) {
+      expect(await registrarChegadaAcao(cartao, form({ intencao: 'receber', rastreio: ENVIO_NOVO, origem: 'camera' }))).toBe(cartao);
+    }
+  });
+
+  it('pelo campo, depois do "Próximo pacote" (proximo=1), sem cartão ou com o "Fale com o Gestor": a pergunta aparece', async () => {
+    mocks.receber.mockResolvedValue({ tipo: 'nao_encontrada', rastreio: ENVIO_NOVO });
+    const pergunta = { tipo: 'nao_encontrada', rastreio: ENVIO_NOVO };
+    expect(await registrarChegadaAcao(VERDE, form({ intencao: 'receber', rastreio: ENVIO_NOVO }))).toEqual(pergunta);
+    expect(await registrarChegadaAcao(VERDE, form({ intencao: 'receber', rastreio: ENVIO_NOVO, origem: 'camera', proximo: '1' }))).toEqual(pergunta);
+    expect(await registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: ENVIO_NOVO, origem: 'camera' }))).toEqual(pergunta);
+    expect(await registrarChegadaAcao(GESTOR, form({ intencao: 'receber', rastreio: ENVIO_NOVO, origem: 'camera' }))).toEqual(pergunta);
+  });
+
+  it('o QR longo demais pela câmera com o cartão: o cartão fica (nada é procurado); pelo campo, o erro aparece', async () => {
+    const qr = 'X'.repeat(61);
+    expect(await registrarChegadaAcao(VERDE, form({ intencao: 'receber', rastreio: qr, origem: 'camera' }))).toBe(VERDE);
+    expect(mocks.receber).not.toHaveBeenCalled();
+    mocks.receber.mockRejectedValue(new ErroDevolucao('Código de rastreamento longo demais.'));
+    expect(await registrarChegadaAcao(VERDE, form({ intencao: 'receber', rastreio: qr }))).toEqual({ tipo: 'erro', mensagem: 'Código de rastreamento longo demais.' });
+  });
+
+  it('a outra devolução achada pela câmera continua trocando o cartão (uma chegada nova)', async () => {
+    mocks.receber.mockResolvedValue({ tipo: 'recebidas', codigos: ['DEV-000002'], em: new Date('2026-11-27T10:31:00-03:00') });
+    expect(await registrarChegadaAcao(VERDE, form({ intencao: 'receber', rastreio: 'BR2', origem: 'camera' }))).toMatchObject({ tipo: 'sucesso', codigos: ['DEV-000002'] });
+  });
+});
+
+describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) digitado no campo', () => {
+  it('nunca vira "De onde veio este pacote?": nada é procurado nem registrado', async () => {
+    mocks.devolucaoPeloCodigo.mockResolvedValue({ codigo: 'DEV-000123', status: 'AGUARDANDO_CONFERENCIA', naoIdentificada: false, conferenteId: null });
+    const estado = await registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: ' dev-000123 ' }));
+    expect(estado).toMatchObject({ tipo: 'codigo_interno', titulo: 'Esta é a devolução DEV-000123', conferir: 'DEV-000123', codigos: ['DEV-000123'] });
+    expect(mocks.devolucaoPeloCodigo).toHaveBeenCalledWith({ db: true }, 'DEV-000123');
+    expect(mocks.receber).not.toHaveBeenCalled();
+  });
+
+  it('cada situação da devolução: espera o pacote, em conferência (de quem leu ou de outro), cancelada, outra etapa e não encontrada', async () => {
+    const ler = async (status: string, extra: Record<string, unknown> = {}) => {
+      mocks.devolucaoPeloCodigo.mockResolvedValue({ codigo: 'DEV-000123', status, naoIdentificada: false, conferenteId: null, ...extra });
+      return registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: 'DEV-000123' }));
+    };
+    expect(await ler('PENDENTE_CHEGADA')).toMatchObject({
+      titulo: 'Ainda espera o pacote',
+      mensagem: 'DEV-000123 ainda espera o pacote. Leia a etiqueta do pacote (rastreio ou número do pedido).',
+    });
+    expect(await ler('EM_CONFERENCIA', { conferenteId: 'u1' })).toMatchObject({ mensagem: 'Está em conferência com você.', conferir: 'DEV-000123' });
+    expect(await ler('EM_CONFERENCIA', { conferenteId: 'outro' })).not.toHaveProperty('conferir');
+    expect(await ler('AGUARDANDO_CONFERENCIA', { naoIdentificada: true })).not.toHaveProperty('conferir');
+    expect(await ler('CANCELADA')).toMatchObject({ titulo: 'Fale com o Gestor', mensagem: 'DEV-000123 está cancelada. Separe o pacote e avise o Gestor.' });
+    expect(await ler('AGUARDANDO_NF')).toMatchObject({ titulo: 'Devolução DEV-000123', mensagem: 'Status: Aguardando NF.' });
+    mocks.devolucaoPeloCodigo.mockResolvedValue(null);
+    expect(await registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: 'DEV-000999' }))).toEqual({ tipo: 'erro', mensagem: 'Devolução DEV-000999 não encontrada.' });
+  });
+
+  it('a retirada: a Aberta tem "Continuar"; a Conferida, "Ver a retirada"; a que não existe, não encontrada', async () => {
+    mocks.obterRetirada.mockResolvedValue({ codigo: 'RF-000012', situacao: 'ABERTA' });
+    expect(await registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: 'RF-000012' }))).toMatchObject({
+      tipo: 'codigo_interno',
+      titulo: 'Esta é a retirada RF-000012',
+      retirada: { codigo: 'RF-000012', rotulo: 'Continuar' },
+    });
+    mocks.obterRetirada.mockResolvedValue({ codigo: 'RF-000012', situacao: 'CONFERIDA' });
+    expect(await registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: 'RF-000012' }))).toMatchObject({
+      mensagem: 'Esta Retirada do Full está conferida.',
+      retirada: { codigo: 'RF-000012', rotulo: 'Ver a retirada' },
+    });
+    mocks.obterRetirada.mockResolvedValue(null);
+    expect(await registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: 'RF-000013' }))).toEqual({ tipo: 'erro', mensagem: 'Retirada RF-000013 não encontrada.' });
+    expect(mocks.receber).not.toHaveBeenCalled();
   });
 });

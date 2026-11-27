@@ -11,7 +11,7 @@ import { BotaoConferir } from '../conferencia/BotaoConferir';
 import { criarRetiradaAcao, type EstadoNovaRetirada } from '../retiradas-full/acoes';
 import { registrarChegadaAcao, type EstadoRecebimento } from './acoes';
 import { EscolhaDoPedido, instrucaoDaEscolha, TITULO_ESCOLHA } from './EscolhaDoPedido';
-import { cartaoDescartado, podeAceitarLeitura } from './guarda';
+import { cartaoDescartado, cartaoQueFicaNaTela, podeAceitarLeitura } from './guarda';
 import { avisoAindaEsperam, mensagemComNota } from './mensagens';
 
 const INICIAL: EstadoRecebimento = { tipo: 'inicial' };
@@ -40,10 +40,20 @@ function useConteudoOrigem({ rotulo, dica }: { rotulo: string; dica: string }) {
 
 /**
  * Melhoria 3 e (E29) "Do armazém do ML (Full)": o pacote é uma retirada do Full (mercadoria da empresa voltando do
- * armazém do ML). Abre a retirada com o código lido como etiqueta, sem criar devolução.
+ * armazém do ML). Abre a retirada com o código lido como etiqueta, sem criar devolução. (extra, revisão da E29) O estado
+ * da ação vem do DeOndeVeio: enquanto ela é enviada, os outros botões da pergunta ficam travados.
  */
-function BotaoRetiradaFull({ rastreio, desabilitado }: { rastreio: string; desabilitado: boolean }) {
-  const [estado, acao, pendente] = useActionState(criarRetiradaAcao, SEM_ERRO_RETIRADA);
+function BotaoRetiradaFull({
+  rastreio,
+  estado,
+  acao,
+  desabilitado,
+}: {
+  rastreio: string;
+  estado: EstadoNovaRetirada;
+  acao: (dados: FormData) => void;
+  desabilitado: boolean;
+}) {
   const cedoDemais = useTravaToqueDuplo();
   const erroRef = useRef<HTMLParagraphElement>(null);
   const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: 'Do armazém do ML (Full)', dica: "remetente MELI e 'Ret. ID' na etiqueta" });
@@ -59,7 +69,7 @@ function BotaoRetiradaFull({ rastreio, desabilitado }: { rastreio: string; desab
       className="flex flex-col gap-2"
     >
       <input type="hidden" name="codigoEtiqueta" value={rastreio} />
-      <button type="submit" disabled={desabilitado || pendente} aria-labelledby={rotulo} aria-describedby={dica} className={BOTAO_ORIGEM}>
+      <button type="submit" disabled={desabilitado} aria-labelledby={rotulo} aria-describedby={dica} className={BOTAO_ORIGEM}>
         {conteudo}
       </button>
       {estado.erro && (
@@ -99,8 +109,23 @@ export const TITULO_DE_ONDE_VEIO = 'De onde veio este pacote?';
  * e o código tem o mesmo formato de um envio de devolução; como toda devolução do ML está no sistema, quase sempre é
  * Full. Os dois botões só valem 0,7 s depois de a pergunta aparecer: ela empurra o "Registrar chegada" para baixo.
  */
-function DeOndeVeio({ rastreio, acao, pendente }: { rastreio: string; acao: (dados: FormData) => void; pendente: boolean }) {
+function DeOndeVeio({
+  rastreio,
+  acao,
+  pendente,
+  aoLerOutro,
+}: {
+  rastreio: string;
+  acao: (dados: FormData) => void;
+  pendente: boolean;
+  aoLerOutro: () => void;
+}) {
   const id = useId();
+  // (extra, revisão da E29) Um pacote, uma resposta: enquanto uma das duas é enviada, nada mais vale (na rede lenta do
+  // galpão, o mesmo pacote viraria Retirada do Full e não identificada). Se a retirada voltar com erro, libera de novo.
+  const [estadoFull, acaoFull, pendenteFull] = useActionState(criarRetiradaAcao, SEM_ERRO_RETIRADA);
+  const ocupado = pendente || pendenteFull;
+  const cedoDemais = useTravaToqueDuplo();
   return (
     <section aria-labelledby={id} data-testid="de-onde-veio" className="flex flex-col gap-3 rounded-2xl border-2 border-atencao bg-atencao-suave p-4">
       <div className="flex flex-col gap-1">
@@ -113,9 +138,21 @@ function DeOndeVeio({ rastreio, acao, pendente }: { rastreio: string; acao: (dad
         </p>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <BotaoRetiradaFull rastreio={rastreio} desabilitado={pendente} />
-        <BotaoNaoIdentificada rastreio={rastreio} acao={acao} pendente={pendente} />
+        <BotaoRetiradaFull rastreio={rastreio} estado={estadoFull} acao={acaoFull} desabilitado={ocupado} />
+        <BotaoNaoIdentificada rastreio={rastreio} acao={acao} pendente={ocupado} />
       </div>
+      {/* (extra, revisão da E29) A câmera leu outro código (o EAN do produto, por exemplo): a pessoa volta a ler, sem
+          responder. Com a pergunta na tela a câmera não manda nada; sem esta saída, só o teclado do celular. */}
+      <button
+        type="button"
+        disabled={ocupado}
+        onClick={() => {
+          if (!cedoDemais()) aoLerOutro();
+        }}
+        className={`${BOTAO_SECUNDARIO} min-h-11 w-full`}
+      >
+        Ler outro código (extra)
+      </button>
     </section>
   );
 }
@@ -233,6 +270,8 @@ function textoAnunciado(estado: EstadoRecebimento): string {
       return `${TITULO_ESCOLHA}. ${estado.nota} ${instrucaoDaEscolha(estado.fichas.length)}`;
     case 'nao_encontrada':
       return `${TITULO_DE_ONDE_VEIO} Nenhuma devolução com o código ${estado.rastreio}.`;
+    case 'codigo_interno':
+      return `${estado.titulo}. ${mensagemComNota(estado.mensagem, estado.nota)}`;
     case 'erro':
       return estado.mensagem;
     default:
@@ -289,21 +328,47 @@ function AcoesDaChegada({ codigos, naoIdentificada, aoProximo }: { codigos: stri
  * Resposta grande e clara depois de cada leitura. A região aria-live fica sempre no DOM e leva só o título e a
  * mensagem; links e botões ficam fora dela, para o leitor de tela não repetir controles.
  */
+/**
+ * (extra, revisão da E29) O código do sistema (DEV-… ou RF-…) digitado no campo: onde a devolução (ou a retirada) está,
+ * sem registrar nada. "Conferir agora" só na que espera a conferência; "Continuar" na Retirada do Full aberta.
+ */
+function AcoesDoCodigoInterno({ conferir, retirada }: { conferir?: string; retirada?: { codigo: string; rotulo: string } }) {
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      {conferir && (
+        <BotaoConferir codigo={conferir} className={BOTAO_CONFERIR}>
+          Conferir agora
+        </BotaoConferir>
+      )}
+      {retirada && (
+        <Link href={`/fluxo/retiradas-full/${retirada.codigo}`} className={`${BOTAO_SECUNDARIO} min-h-14 w-full text-lg`}>
+          {retirada.rotulo}
+        </Link>
+      )}
+    </div>
+  );
+}
+
 function Resultado({
   estado,
   acao,
   pendente,
   aoProximo,
+  aoLerOutro,
+  anuncio,
 }: {
   estado: EstadoRecebimento;
   acao: (dados: FormData) => void;
   pendente: boolean;
   aoProximo: () => void;
+  aoLerOutro: () => void;
+  /** (extra, revisão da E29) O que o leitor de tela ouve quando a tela fica pronta para o próximo pacote. */
+  anuncio: string | null;
 }) {
   return (
     <>
       <div role="status" aria-live="polite" className="sr-only">
-        {textoAnunciado(estado)}
+        {textoAnunciado(estado) || anuncio}
       </div>
       {(estado.tipo === 'sucesso' || estado.tipo === 'aviso') && (
         <Cartao tom={estado.tipo} titulo={estado.titulo} mensagem={estado.mensagem} nota={estado.nota} aviso={avisoDoCartao(estado)}>
@@ -321,10 +386,23 @@ function Resultado({
       {/* (extra, E27) Pelo número do pedido: a ficha (ou a lista) e "Dar chegada". Remonta a cada leitura (trava do toque duplo). */}
       {estado.tipo === 'escolher' && <EscolhaDoPedido key={estado.lidaEm} estado={estado} acao={acao} pendente={pendente} />}
       {/* (E29) Código desconhecido: "De onde veio este pacote?". Remonta a cada leitura (trava do toque duplo). */}
-      {estado.tipo === 'nao_encontrada' && <DeOndeVeio key={numeroDaResposta(estado)} rastreio={estado.rastreio} acao={acao} pendente={pendente} />}
+      {estado.tipo === 'nao_encontrada' && (
+        <DeOndeVeio key={numeroDaResposta(estado)} rastreio={estado.rastreio} acao={acao} pendente={pendente} aoLerOutro={aoLerOutro} />
+      )}
+      {estado.tipo === 'codigo_interno' && (
+        <Cartao tom="aviso" titulo={estado.titulo} mensagem={estado.mensagem} nota={estado.nota}>
+          <LinksDevolucoes codigos={estado.codigos} />
+          <AcoesDoCodigoInterno key={numeroDaResposta(estado)} conferir={estado.conferir} retirada={estado.retirada} />
+        </Cartao>
+      )}
       {estado.tipo === 'erro' && <Cartao tom="erro" titulo="Não foi possível registrar" mensagem={estado.mensagem} />}
     </>
   );
+}
+
+/** Como o servidor compara os códigos (normalizarRastreio): sem espaços e em maiúsculas. */
+function normalizarCodigo(codigo: string): string {
+  return codigo.replace(/\s+/g, '').toUpperCase();
 }
 
 /** Teclado físico ou leitor USB (ponteiro "fine"): o campo recebe o foco. No toque, a câmera vem primeiro. */
@@ -344,25 +422,40 @@ export function FormularioRecebimento() {
   // (E29) O botão grande "Chegou um pacote" abre o Recebimento; depois ele fica aberto.
   const [aberto, setAberto] = useState(false);
   // (E29) O cartão verde que o "Próximo pacote" tirou da tela. O estado da ação continua com ele: o servidor ainda compara
-  // a próxima leitura da câmera com ele (cartaoDescartado, em guarda.ts).
+  // a próxima leitura da câmera com ele (cartaoDescartado, em guarda.ts). (extra, revisão da E29) Também a pergunta "De
+  // onde veio este pacote?" que o "Ler outro código" tirou.
   const [descartado, setDescartado] = useState<EstadoRecebimento | null>(null);
-  const visivel = cartaoDescartado(descartado, estado) ? INICIAL : estado;
+  const foiDescartado = cartaoDescartado(descartado, estado);
+  const visivel = foiDescartado ? INICIAL : estado;
+  // (extra, revisão da E29) O anúncio do leitor de tela, só enquanto a resposta a que ele se refere é a atual.
+  const [anuncio, setAnuncio] = useState<{ de: EstadoRecebimento; texto: string } | null>(null);
+  // (extra, revisão da E29) Os códigos que a câmera mandou com o cartão que fica na tela (a mesma etiqueta) e, depois do
+  // "Próximo pacote", os que ela ignora: a etiqueta antiga diante da câmera não abre a pergunta do pacote seguinte.
+  const lidosComCartaoRef = useRef(new Set<string>());
+  const ignoradosRef = useRef(new Set<string>());
   const formularioRef = useRef<HTMLFormElement>(null);
   const campoRef = useRef<HTMLInputElement>(null);
   // (extra, E25) Botão escondido que a câmera usa para mandar o formulário com `origem=camera` (ver mesmaLeituraDaCamera).
   const envioCameraRef = useRef<HTMLButtonElement>(null);
-  // Última situação do envio, lida pelo callback da câmera (que não é recriado a cada renderização).
-  const situacaoEnvioRef = useRef({ pendente, estado });
+  // Última situação do envio, lida pelo callback da câmera (que não é recriado a cada renderização). A guarda olha o que
+  // está na tela (`visivel`): a pergunta descartada pelo "Ler outro código" não segura mais a câmera.
+  const situacaoEnvioRef = useRef({ pendente, estado, visivel });
   useEffect(() => {
-    situacaoEnvioRef.current = { pendente, estado };
-  }, [pendente, estado]);
+    situacaoEnvioRef.current = { pendente, estado, visivel };
+  }, [pendente, estado, visivel]);
   const aoLer = useCallback((codigo: string) => {
     const campo = campoRef.current;
     const formulario = formularioRef.current;
     if (!campo || !formulario) return;
-    if (!podeAceitarLeitura(situacaoEnvioRef.current.pendente, situacaoEnvioRef.current.estado)) return;
+    const s = situacaoEnvioRef.current;
+    if (!podeAceitarLeitura(s.pendente, s.visivel)) return;
+    const lido = normalizarCodigo(codigo);
+    // (extra, revisão da E29) O código da pergunta descartada, que a câmera continua vendo, não a traz de volta.
+    if (s.estado.tipo === 'nao_encontrada' && s.visivel !== s.estado && s.estado.rastreio === lido) return;
+    if (ignoradosRef.current.has(lido)) return;
+    if (cartaoQueFicaNaTela(s.visivel)) lidosComCartaoRef.current.add(lido);
     // Marca já como pendente: uma segunda leitura antes da próxima renderização também é ignorada.
-    situacaoEnvioRef.current = { pendente: true, estado: situacaoEnvioRef.current.estado };
+    situacaoEnvioRef.current = { ...s, pendente: true };
     campo.value = codigo;
     formulario.requestSubmit(envioCameraRef.current);
   }, []);
@@ -370,14 +463,31 @@ export function FormularioRecebimento() {
   const cameraAberta = situacao !== 'parada';
   const botaoCameraRef = useRef<HTMLButtonElement>(null);
   const primeiraRenderRef = useRef(true);
+  // (extra, revisão da E29) A câmera fechada para as Fotos 1 e 2 da não identificada: o foco vai para as fotos.
+  const focarFotosRef = useRef(false);
   // Foco: ao abrir a câmera vai para "Fechar câmera"; ao fechar, volta para "Ler com a câmera" (o botão é remontado em outro lugar).
   useEffect(() => {
     if (primeiraRenderRef.current) {
       primeiraRenderRef.current = false;
       return;
     }
+    if (!cameraAberta && focarFotosRef.current) {
+      focarFotosRef.current = false;
+      document.getElementById('titulo-fotos-pacote')?.focus();
+      return;
+    }
     botaoCameraRef.current?.focus();
   }, [cameraAberta]);
+  // (extra, revisão da E29) Spec §6.2: a não identificada nasce com a Foto 1 e a Foto 2. Com a câmera aberta (no toque ela
+  // abre sozinha), as fotos ficavam escondidas e o "Próximo pacote" as descartava: a câmera fecha (e para de ler), e as
+  // fotos aparecem embaixo do cartão. Uma vez por resposta: reabrir a câmera depois não a fecha de novo.
+  const fechadaParaFotosRef = useRef<EstadoRecebimento | null>(null);
+  useEffect(() => {
+    if (estado.tipo !== 'sucesso' || !estado.naoIdentificada || !cameraAberta || fechadaParaFotosRef.current === estado) return;
+    fechadaParaFotosRef.current = estado;
+    focarFotosRef.current = true;
+    fechar();
+  }, [estado, cameraAberta, fechar]);
 
   // Foco automático só onde há teclado físico ou leitor USB (ponteiro "fine"), quando o campo aparece. No celular a câmera
   // vem primeiro e o teclado não pode subir por cima dela. Feito em efeito (e não com autoFocus) para não divergir na hidratação.
@@ -397,13 +507,22 @@ export function FormularioRecebimento() {
     setAberto(true);
     comecar();
   };
-  const proximoPacote = () => {
+  /** Tira a resposta da tela e volta a ler: o campo vazio e, no toque, o foco no botão da câmera (que reabre). */
+  const voltarALer = (texto: string) => {
     setDescartado(estado);
+    setAnuncio({ de: estado, texto });
     const campo = campoRef.current;
     if (campo) campo.value = '';
     if (temPonteiroFino()) campo?.focus();
+    else botaoCameraRef.current?.focus();
     comecar();
   };
+  const proximoPacote = () => {
+    ignoradosRef.current = lidosComCartaoRef.current;
+    lidosComCartaoRef.current = new Set();
+    voltarALer('Pronto para o próximo pacote.');
+  };
+  const lerOutroCodigo = () => voltarALer('Pronto para ler outro código.');
 
   // Com a câmera aberta o botão fica fixo no topo do painel (sticky), mesmo com um cartão alto; fechada, vai depois do formulário.
   const botaoCamera = (
@@ -466,13 +585,24 @@ export function FormularioRecebimento() {
             Chegou um pacote
           </button>
         )}
-        {aberto && <Resultado estado={visivel} acao={acao} pendente={pendente} aoProximo={proximoPacote} />}
+        {aberto && (
+          <Resultado
+            estado={visivel}
+            acao={acao}
+            pendente={pendente}
+            aoProximo={proximoPacote}
+            aoLerOutro={lerOutroCodigo}
+            anuncio={anuncio && anuncio.de === estado ? anuncio.texto : null}
+          />
+        )}
         {visivel.tipo === 'sucesso' && visivel.naoIdentificada && !cameraAberta && (
           <FotosPacote key={visivel.naoIdentificada.id} devolucaoId={visivel.naoIdentificada.id} />
         )}
         {aberto && (
           <form ref={formularioRef} action={acao} className="flex flex-col gap-3">
             <input type="hidden" name="intencao" value="receber" />
+            {/* (extra, revisão da E29) Depois do "Próximo pacote", a câmera lê o pacote seguinte (guarda.ts, desconhecidoDaMesmaEtiqueta). */}
+            {foiDescartado && <input type="hidden" name="proximo" value="1" />}
             <label htmlFor="rastreio" className={ROTULO}>
               Código de Rastreamento
             </label>

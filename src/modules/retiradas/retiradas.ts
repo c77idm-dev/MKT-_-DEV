@@ -5,6 +5,7 @@ import { ehUuid } from '@/lib/uuid';
 import { pode } from '@/modules/auth/permissoes';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from '@/modules/devolucoes/codigo-interno';
 import { darChegadaPeloPedido, procurarPeloPedidoML, type ResultadoRecebimento } from '@/modules/devolucoes/recebimento';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
@@ -30,6 +31,8 @@ function etiquetaOuErro(bruta: string): string {
   const etiqueta = bruta.replace(/\s+/g, '').toUpperCase();
   if (!etiqueta) throw new ErroRetirada('Leia ou digite o código da etiqueta.');
   if (etiqueta.length > TAMANHO_ETIQUETA) throw new ErroRetirada('Código da etiqueta longo demais.');
+  // (extra, revisão da E29) O código do sistema (DEV-… ou RF-…) não é a etiqueta do armazém do ML.
+  if (codigoInterno(etiqueta)) throw new ErroRetirada(MENSAGEM_CODIGO_INTERNO);
   return etiqueta;
 }
 
