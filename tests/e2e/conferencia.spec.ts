@@ -54,7 +54,8 @@ test('conferência completa: fotos, EAN, unidade ausente, Vídeo de Prova, desti
   await page.getByRole('button', { name: 'Concluir conferência' }).click();
 
   // (E29, extra) O Operador volta à Bancada com o aviso curto, pronto para o próximo pacote; a conferida sai da fila.
-  await expect(page).toHaveURL(new RegExp(`/bancada[?]conferida=${d.codigo}$`));
+  // (revisão da E29) O ?conferida= sai da URL depois de mostrado; o aviso fica na tela.
+  await expect(page).toHaveURL(/\/bancada$/);
   await expect(page.getByRole('status').filter({ hasText: `${d.codigo} conferida.` })).toBeVisible();
   await expect(page.getByRole('link', { name: `Continuar ${d.codigo}` })).toHaveCount(0);
   await expect(page.getByRole('link', { name: `Conferir ${d.codigo}` })).toHaveCount(0);

@@ -127,7 +127,8 @@ export async function conferirDevolucao(
   }
   await expect(page.getByText('Tudo pronto para concluir.')).toBeVisible();
   await page.getByRole('button', { name: 'Concluir conferência' }).click();
-  await expect(page).toHaveURL(new RegExp(`/bancada[?]conferida=${codigo}$`));
+  // (revisão da E29) O ?conferida= sai da URL depois de mostrado; o aviso fica na tela.
+  await expect(page).toHaveURL(/\/bancada$/);
   await expect(page.getByRole('status').filter({ hasText: `${codigo} conferida.` })).toBeVisible();
   await page.goto(`/fluxo/devolucoes/${codigo}`);
   await expect(page.getByRole('heading', { level: 1, name: codigo })).toBeVisible();
