@@ -76,6 +76,29 @@ describe('listarFilaBancada (E29)', () => {
     expect(fila.esperando).toEqual([expect.objectContaining({ codigo: ni.codigo, naoIdentificada: true, titulo: 'Pacote não identificado' })]);
   });
 
+  it('a apagada não aparece (E29, Apagadas): nem a devolução, em nenhuma lista, nem a retirada aberta', async () => {
+    const eu = await criarUsuarioTeste(db, 'OPERADOR');
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const marca = { apagadaEm: new Date('2026-11-27T13:00:00Z'), apagadaPor: gestor.id };
+
+    const visivel = await emStatus(eu, 'AGUARDANDO_CONFERENCIA');
+    const apagada = await emStatus(eu, 'AGUARDANDO_CONFERENCIA');
+    const minhaVisivel = await emStatus(eu, 'EM_CONFERENCIA', { conferenteId: eu.id });
+    const minhaApagada = await emStatus(eu, 'EM_CONFERENCIA', { conferenteId: eu.id });
+    await db.update(devolucoes).set(marca).where(eq(devolucoes.id, apagada.id));
+    await db.update(devolucoes).set(marca).where(eq(devolucoes.id, minhaApagada.id));
+
+    const aberta = await criarRetiradaTeste(db, eu, { itens: [], etiqueta: 'FULL-ABERTA' });
+    const apagadaRetirada = await criarRetiradaTeste(db, eu, { itens: [], etiqueta: 'FULL-APAGADA' });
+    await db.update(retiradasFull).set(marca).where(eq(retiradasFull.id, apagadaRetirada.id));
+
+    const fila = await listarFilaBancada(db, eu.id);
+    expect(fila.esperando.map((c) => c.codigo)).toEqual([visivel.codigo]);
+    expect(fila.totalEsperando).toBe(1);
+    expect(fila.continuar.map((c) => c.codigo)).toEqual([minhaVisivel.codigo]);
+    expect(fila.retiradas.map((r) => r.codigo)).toEqual([aberta.codigo]);
+  });
+
   it('vazia: as três listas vazias', async () => {
     const eu = await criarUsuarioTeste(db, 'OPERADOR');
     expect(await listarFilaBancada(db, eu.id)).toEqual({ esperando: [], totalEsperando: 0, continuar: [], retiradas: [] });

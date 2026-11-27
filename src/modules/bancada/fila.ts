@@ -1,6 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, retiradasFull } from '@/db/schema';
+import { devolucaoVisivel, retiradaVisivel } from '@/modules/apagadas/filtro';
 import { buscarDevolucoes, type ResumoDevolucao } from '@/modules/devolucoes/busca';
 import type { DadosSelo } from '@/modules/devolucoes/selos';
 import { ordemDaEtapa } from '@/modules/devolucoes/quadro';
@@ -50,19 +51,21 @@ function cartao(d: ResumoDevolucao): CartaoFila {
  * - `esperando`: AGUARDANDO_CONFERENCIA, na ordem da etapa 2 do quadro (as urgentes do ML primeiro, depois quem chegou antes);
  * - `continuar`: EM_CONFERENCIA travadas com a pessoa (a do colega não aparece), todas: são poucas, e nenhuma pode sumir;
  * - `retiradas`: as retiradas do Full ABERTAS, as mais antigas primeiro.
+ * Nenhuma lista traz o que o Gestor apagou (E29, Apagadas): `buscarDevolucoes` já ignora a devolução apagada, e as consultas
+ * daqui usam `devolucaoVisivel` e `retiradaVisivel`.
  */
 export async function listarFilaBancada(db: DbOuTx, usuarioId: string, agora: Date = new Date()): Promise<FilaBancada> {
   const minhas = await db
     .select({ id: devolucoes.id })
     .from(devolucoes)
-    .where(and(eq(devolucoes.status, 'EM_CONFERENCIA'), eq(devolucoes.conferenteId, usuarioId)));
+    .where(and(eq(devolucoes.status, 'EM_CONFERENCIA'), eq(devolucoes.conferenteId, usuarioId), devolucaoVisivel));
   const [esperando, continuar, retiradas] = await Promise.all([
     buscarDevolucoes(db, {}, { status: ['AGUARDANDO_CONFERENCIA'], ...ordemDaEtapa(2), porPagina: LIMITE_ESPERANDO, agora }),
     buscarDevolucoes(db, {}, { status: ['EM_CONFERENCIA'], ids: minhas.map((m) => m.id), ...ordemDaEtapa(2), porPagina: Math.max(1, minhas.length), agora }),
     db
       .select({ id: retiradasFull.id, codigo: retiradasFull.codigo, codigoEtiqueta: retiradasFull.codigoEtiqueta, abertaEm: retiradasFull.recebidaEm })
       .from(retiradasFull)
-      .where(eq(retiradasFull.situacao, 'ABERTA'))
+      .where(and(eq(retiradasFull.situacao, 'ABERTA'), retiradaVisivel))
       .orderBy(asc(retiradasFull.recebidaEm), asc(retiradasFull.numero)),
   ]);
   return {
