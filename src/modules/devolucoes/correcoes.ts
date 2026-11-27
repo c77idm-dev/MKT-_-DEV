@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
-import { contestacoesCanal, devolucoes, eventosHistorico, evidencias, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
+import { devolucoes, eventosHistorico, evidencias, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
@@ -10,11 +10,11 @@ import { obterFila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { alocarUnidadeProblema, incluirNoLote } from '@/modules/lotes/alocacao';
 import { ROTULO_STATUS_LOTE } from '@/modules/lotes/dominio';
-import type { StatusContestacao } from '@/modules/mercado-livre/dominio';
-import { decidirResultado, descartarOkPendente, okJaDadoNoML, processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
+import { decidirResultado, descartarOkPendente, okJaDadoNoML, processarResultadoConferencia, travaDoResultado } from '@/modules/mercado-livre/resultado';
 import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
 import { apagarTemporario } from '@/modules/midia/temporarios';
 import { AVISO_NADA_MUDOU, AVISOS_CORRECAO } from './avisos-correcao';
+import { contestacaoDa, descartarContestacao } from './contestacao-correcao';
 import {
   comoMudarAusente,
   MENSAGEM_NAO_ALOCADA,
@@ -127,19 +127,6 @@ function exigirSemUnidadeEmLote(unidades: Awaited<ReturnType<typeof unidadesDe>>
   if (presa) throw new ErroDevolucao(mensagemUnidadeEmLote(presa, `não dá para ${oQue}`));
 }
 
-// --- Contestação do ML (spec §6.6): a que ainda espera o Gestor é descartada; a enviada (ou pedida) fica. ---
-
-type Contestacao = { id: string; status: StatusContestacao; revisadoPor: string | null };
-
-async function contestacaoDa(tx: DbOuTx, devolucaoId: string, opcoes: { travar?: boolean } = {}): Promise<Contestacao | null> {
-  const consulta = tx
-    .select({ id: contestacoesCanal.id, status: contestacoesCanal.status, revisadoPor: contestacoesCanal.revisadoPor })
-    .from(contestacoesCanal)
-    .where(eq(contestacoesCanal.devolucaoId, devolucaoId));
-  const [c] = opcoes.travar ? await consulta.for('update') : await consulta;
-  return c ?? null;
-}
-
 /**
  * (extra, E29) Reabrir e desfazer leem a contestação travada: o pedido de envio (`revisarEEnviar`, um UPDATE condicional)
  * espera esta transação e, depois dela, não acha mais a descartada.
@@ -150,27 +137,13 @@ async function exigirContestacaoPermite(tx: DbOuTx, dev: Travada, correcao: 'rea
   if (motivo) throw new ErroDevolucao(motivo);
 }
 
-function avisoDaContestacao(c: Contestacao): string {
-  if (c.status === 'ENVIADA') return AVISOS_CORRECAO.contestacao_enviada;
-  if (c.status === 'FALHOU') return AVISOS_CORRECAO.contestacao_falhou;
-  return AVISOS_CORRECAO.contestacao_pedida;
-}
-
 /**
- * Descarta a contestação que ainda espera o Gestor (AGUARDANDO_GESTOR sem envio pedido). O DELETE é condicional: se o
- * Gestor pediu o envio no mesmo instante, ela fica e volta o aviso.
+ * (extra, E29, revisão) Reabrir e desfazer esperam a tarefa `ml.enviar-resultado` que está no meio do envio: com a linha
+ * já travada, tomam a mesma trava de aviso do resultado (a tarefa trava a linha e depois o aviso, nesta ordem). Sem isso o
+ * "OK" de uma conferência que acabou de ser reaberta chegaria ao ML.
  */
-async function descartarContestacao(tx: DbOuTx, devolucaoId: string): Promise<{ descartada: string | null; aviso: string | null }> {
-  const c = await contestacaoDa(tx, devolucaoId);
-  if (!c) return { descartada: null, aviso: null };
-  if (c.status !== 'AGUARDANDO_GESTOR' || c.revisadoPor !== null) return { descartada: null, aviso: avisoDaContestacao(c) };
-  const [apagada] = await tx
-    .delete(contestacoesCanal)
-    .where(and(eq(contestacoesCanal.id, c.id), eq(contestacoesCanal.status, 'AGUARDANDO_GESTOR'), isNull(contestacoesCanal.revisadoPor)))
-    .returning({ id: contestacoesCanal.id });
-  if (apagada) return { descartada: apagada.id, aviso: null };
-  const atual = await contestacaoDa(tx, devolucaoId);
-  return { descartada: null, aviso: atual ? avisoDaContestacao(atual) : null };
+async function esperarResultadoEmVoo(tx: DbOuTx, dev: Travada): Promise<void> {
+  if (dev.canal === 'MERCADO_LIVRE') await travaDoResultado(tx, dev.id);
 }
 
 /**
@@ -386,6 +359,7 @@ export async function reabrirConferencia(db: Db, devolucaoId: string, usuario: U
   exigirGestor(usuario, 'Só o Gestor reabre a conferência.');
   return db.transaction(async (tx) => {
     const dev = await travar(tx, devolucaoId);
+    await esperarResultadoEmVoo(tx, dev);
     // A NF primeiro: na concluída com NF autorizada, o caminho é o Fiscal cancelar a NF (ela volta a Aguardando NF).
     await exigirSemNotaAtiva(tx, dev.id);
     if (dev.status !== 'AGUARDANDO_NF') throw new ErroDevolucao('Só dá para reabrir a conferência de uma devolução Aguardando NF.');
@@ -445,6 +419,7 @@ export async function desfazerChegada(db: Db, devolucaoId: string, usuario: Usua
   exigirGestor(usuario, 'Só o Gestor desfaz a chegada.');
   const { resultado, arquivos } = await db.transaction(async (tx) => {
     const dev = await travar(tx, devolucaoId);
+    await esperarResultadoEmVoo(tx, dev);
     if (dev.naoIdentificada) throw new ErroDevolucao('O pacote não identificado não tem para onde voltar. Para tirá-lo da lista, apague-o.');
     await exigirSemNotaAtiva(tx, dev.id);
     if (!ANTES_DA_NF.includes(dev.status)) {

@@ -8,6 +8,7 @@ import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { rotuloStatus, type StatusDevolucao } from '@/modules/devolucoes/dominio';
 import type { DadosSelo } from '@/modules/devolucoes/selos';
 import type { Fila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
@@ -252,6 +253,13 @@ export function validarRevisao(e: EntradaRevisao, fotosPermitidas: ReadonlySet<s
   return { dados: { motivo, mensagem, evidencias: fotos }, erros: [] };
 }
 
+/** (revisão da E29) A devolução cancelada ou extraviada saiu do fluxo: a contestação dela não vai ao ML. */
+function exigirDevolucaoNoFluxo(status: StatusDevolucao): void {
+  if (status === 'CANCELADA' || status === 'EXTRAVIADA') {
+    throw new ErroContestacao([`A devolução está ${rotuloStatus(status).toLowerCase()}: a contestação dela não vai ao Mercado Livre.`]);
+  }
+}
+
 /**
  * O Gestor revisa (motivo, mensagem e fotos, D8) e pede o envio (spec §6.6). Vale de AGUARDANDO_GESTOR sem envio pedido
  * e de FALHOU. Na mesma transação: grava, registra e enfileira ml.enviar-contestacao.
@@ -266,18 +274,27 @@ export async function revisarEEnviar(db: DbOuTx, fila: Fila, id: string, e: Entr
   }
   if (!ehUuid(id)) throw new ErroContestacao(['Contestação não encontrada.']);
   const [c] = await db
-    .select({ status: contestacoesCanal.status, revisadoPor: contestacoesCanal.revisadoPor, devolucaoId: contestacoesCanal.devolucaoId })
+    .select({
+      status: contestacoesCanal.status,
+      revisadoPor: contestacoesCanal.revisadoPor,
+      devolucaoId: contestacoesCanal.devolucaoId,
+      statusDevolucao: devolucoes.status,
+    })
     .from(contestacoesCanal)
     .innerJoin(devolucoes, eq(devolucoes.id, contestacoesCanal.devolucaoId))
     // (extra, E29) A contestação da devolução apagada não vai ao ML.
     .where(and(eq(contestacoesCanal.id, id), devolucaoVisivel));
   if (!c) throw new ErroContestacao(['Contestação não encontrada.']);
+  exigirDevolucaoNoFluxo(c.statusDevolucao);
   if (c.status === 'ENVIADA') throw new ErroContestacao(['Esta contestação já foi enviada ao Mercado Livre.']);
   if (c.status === 'AGUARDANDO_GESTOR' && c.revisadoPor) throw new ErroContestacao(['O envio já foi pedido. Aguarde o resultado.']);
   const permitidas = new Set((await fotosDaDevolucao(db, c.devolucaoId)).map((f) => f.id));
   const { dados, erros } = validarRevisao(e, permitidas);
   if (!dados) throw new ErroContestacao(erros);
   await db.transaction(async (tx) => {
+    // (revisão da E29) De novo, com a devolução travada: o Gestor que cancelou ao mesmo tempo comita antes ou espera aqui.
+    const [atual] = await tx.select({ status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.id, c.devolucaoId)).for('update');
+    if (atual) exigirDevolucaoNoFluxo(atual.status);
     const [mudou] = await tx
       .update(contestacoesCanal)
       .set({

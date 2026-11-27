@@ -5,7 +5,7 @@ import { Paginacao } from '@/components/Paginacao';
 import { ALERTA_ATENCAO, ALERTA_ERRO, LINK_VOLTAR, VAZIO } from '@/components/estilos';
 import { FormularioXmls } from '@/components/fiscal/FormularioXmls';
 import { obterDb } from '@/db';
-import { lerPagina, primeiroValor, type ParametrosBusca } from '@/lib/parametros';
+import { lerPagina, primeiroValor, valorDaChave, type ParametrosBusca } from '@/lib/parametros';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirOuBancada } from '@/modules/auth/servidor';
 import { buscarDevolucoes } from '@/modules/devolucoes/busca';
@@ -37,7 +37,7 @@ export async function PaginaEstoque({ aba, searchParams }: { aba: DestinoEstoque
   ]);
   const totais = { BOM: contagem.bom, PROBLEMA: contagem.problema };
   const selecionaveis = devolucoes.filter((d) => !d.situacaoNota).map((d) => d.id);
-  const erroXmls = MENSAGEM_ERRO_XMLS[primeiroValor(parametros.xmls)];
+  const erroXmls = valorDaChave(MENSAGEM_ERRO_XMLS, primeiroValor(parametros.xmls));
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">

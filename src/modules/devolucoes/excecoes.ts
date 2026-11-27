@@ -7,6 +7,8 @@ import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { idsDosProdutos } from '@/modules/catalogo/produtos';
 import { registrarEvento } from '@/modules/historico/eventos';
+import { descartarOkPendente } from '@/modules/mercado-livre/resultado';
+import { descartarContestacao } from './contestacao-correcao';
 import {
   chavePedido,
   codigosAtivosPorPedido,
@@ -48,6 +50,8 @@ const MENSAGEM_SO_GESTOR = 'Só o Gestor cancela ou marca como extraviada uma de
  * Spec §5.2: Pendente de chegada → Cancelada ou Extraviada, por ação manual do Gestor, com motivo no histórico.
  * (extra, emenda E29) Vale também em Aguardando conferência, Em conferência e Aguardando NF (sem NF em processamento ou
  * autorizada), só para o Gestor, e solta a trava da conferência. O nome continua o da E24.
+ * (revisão da E29) As pendências do ML saem junto: a contestação que ainda espera o Gestor é descartada (a enviada, ou já
+ * pedida, fica) e o "OK" só pendente (modo bitbrain) sai de "Respostas para dar no ML", cada um com o seu evento.
  * A devolução é lida com trava (FOR UPDATE): se dois Gestores agem ao mesmo tempo, só um vence e só um evento é gravado.
  */
 export async function encerrarPendente(
@@ -82,6 +86,8 @@ export async function encerrarPendente(
       .update(devolucoes)
       .set({ status: para, atualizadaEm: agora, ...(soltarTrava ? { conferenteId: null, conferenciaIniciadaEm: null } : {}) })
       .where(eq(devolucoes.id, id));
+    const { descartada } = await descartarContestacao(tx, id);
+    await descartarOkPendente(tx, id, agora, usuario.id, `Devolução ${para === 'CANCELADA' ? 'cancelada' : 'marcada como extraviada'} pelo Gestor.`);
     await registrarEvento(tx, {
       entidade: 'devolucao',
       entidadeId: id,
@@ -93,6 +99,7 @@ export async function encerrarPendente(
         motivo,
         antes: { status: d.status, ...(soltarTrava ? { conferenteId: d.conferenteId } : {}) },
         depois: { status: para, ...(soltarTrava ? { conferenteId: null } : {}) },
+        ...(descartada ? { contestacaoDescartada: descartada } : {}),
       },
       em: agora,
     });

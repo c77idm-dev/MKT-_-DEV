@@ -113,6 +113,9 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
   readonly enviados: { devolucaoExternaId: string; resultado: ResultadoConferencia }[] = [];
   readonly buscas: Date[] = [];
   falhaNoEnvio: unknown = null;
+  /** Testes de corrida: avisa que o envio do resultado começou e o segura até a promessa resolver. */
+  aoComecarEnvio: (() => void) | null = null;
+  esperarEnvio: Promise<void> | null = null;
   /** Textos dos motivos da reclamação (reason_id → texto), as consultas feitas e a falha a lançar nelas. */
   readonly motivos = new Map<string, string>();
   readonly consultasMotivo: string[] = [];
@@ -154,6 +157,8 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
   }
 
   async enviarResultadoConferencia(devolucaoExternaId: string, resultado: ResultadoConferencia): Promise<void> {
+    this.aoComecarEnvio?.();
+    if (this.esperarEnvio) await this.esperarEnvio;
     if (this.falhaNoEnvio) throw this.falhaNoEnvio;
     this.enviados.push({ devolucaoExternaId, resultado });
   }

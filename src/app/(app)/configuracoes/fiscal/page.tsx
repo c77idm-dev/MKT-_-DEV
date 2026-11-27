@@ -5,7 +5,7 @@ import { MensagemSucesso } from '@/components/MensagemSucesso';
 import { Selo } from '@/components/Selo';
 import { ALERTA_ATENCAO, CARTAO, ITEM_LISTA, LINK_VOLTAR, ROTULO } from '@/components/estilos';
 import { obterDb } from '@/db';
-import { primeiroValor, type ParametrosBusca } from '@/lib/parametros';
+import { primeiroValor, valorDaChave, type ParametrosBusca } from '@/lib/parametros';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { formatarCnpj } from '@/modules/catalogo/documentos';
@@ -41,7 +41,7 @@ export default async function PaginaConfiguracaoFiscal({ searchParams }: { searc
   const podeEditar = pode(usuario.perfil, 'administrar');
   const db = obterDb();
   const [config, { regime, regras }, pendencias] = await Promise.all([lerConfiguracao(db), listarRegras(db), pendenciasFiscais(db)]);
-  const ok = MENSAGEM_OK[primeiroValor((await searchParams).ok)];
+  const ok = valorDaChave(MENSAGEM_OK, primeiroValor((await searchParams).ok));
   const emissor = situacaoDoEmissor();
   const endereco = [config.logradouro, config.numero, config.complemento, config.bairro, config.cidade, config.uf, config.cep]
     .filter(Boolean)

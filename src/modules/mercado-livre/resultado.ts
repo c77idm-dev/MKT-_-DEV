@@ -156,6 +156,38 @@ export type ResultadoProcessamento =
   | 'contestacao_criada_apos_ok';
 
 /**
+ * (extra, E29, revisão) A devolução travada e o resultado dela: primeiro a linha (`for update`, a mesma trava das
+ * correções do Gestor), depois a trava de aviso do resultado. A ordem é sempre esta (linha, depois aviso): quem trava a
+ * linha primeiro (reabrir, desfazer, trocar o estoque) nunca espera quem já tem o aviso, e o contrário também não.
+ * Devolve o que a tarefa precisa, lido já com a trava: a tarefa que esperava vê o resultado da correção que comitou.
+ */
+async function travarResultado(tx: DbOuTx, devolucaoId: string) {
+  const [d] = await tx
+    .select({
+      id: devolucoes.id,
+      codigo: devolucoes.codigo,
+      devolucaoExternaId: devolucoes.devolucaoExternaId,
+      reclamacaoId: devolucoes.reclamacaoId,
+      prazo: devolucoes.prazoConferenciaCanal,
+      status: devolucoes.status,
+      conferidaEm: devolucoes.conferidaEm,
+    })
+    .from(devolucoes)
+    .where(eq(devolucoes.id, devolucaoId))
+    .for('update');
+  await travaDoResultado(tx, devolucaoId);
+  return d ?? null;
+}
+
+/**
+ * (extra, E29, revisão) A trava de aviso do resultado (a mesma chave do envio do "OK" e da contestação). Reabrir e
+ * desfazer a tomam depois de travar a linha, para esperar a tarefa que está no meio do envio.
+ */
+export async function travaDoResultado(tx: DbOuTx, devolucaoId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(3, hashtext(${`resultado:${devolucaoId}`}))`);
+}
+
+/**
  * Tarefa ml.enviar-resultado (contrato §5.4), enviada pela Fase 2 ao concluir a conferência. Idempotente:
  * - o "OK" vai uma vez (trava por devolução e o evento ml_resultado_ok_enviado);
  * - a contestação é uma por devolução (índice único).
@@ -166,6 +198,8 @@ export type ResultadoProcessamento =
  * - com a contestação já enviada, pedida ou que falhou, o "OK" não vai (nem fica pendente): divergência no histórico;
  * - a contestação nova tira o "OK" só pendente da lista e, depois do "OK" já dado no ML, fica registrada como divergência
  *   (a E29 manda abrir a contestação; quem chama avisa o Gestor).
+ * (revisão da E29) A decisão é tomada com a devolução travada: a etapa, a conferência, as unidades e a contestação são
+ * lidas dentro da transação (a correção do Gestor que comitou antes é vista; a que chega depois espera a tarefa).
  */
 export async function processarResultadoConferencia(
   db: DbOuTx,
@@ -174,53 +208,48 @@ export async function processarResultadoConferencia(
   config: ConfigML = configML(),
 ): Promise<ResultadoProcessamento> {
   if (!ehUuid(devolucaoId)) return 'sem_devolucao';
-  const [dev] = await db
-    .select({
-      id: devolucoes.id,
-      codigo: devolucoes.codigo,
-      canal: devolucoes.canal,
-      devolucaoExternaId: devolucoes.devolucaoExternaId,
-      reclamacaoId: devolucoes.reclamacaoId,
-      prazo: devolucoes.prazoConferenciaCanal,
-      status: devolucoes.status,
-      conferidaEm: devolucoes.conferidaEm,
-    })
+  // Leitura sem trava, só do que não muda com as correções: de quem é a devolução e se ela tem o vínculo com o ML.
+  const [previa] = await db
+    .select({ id: devolucoes.id, canal: devolucoes.canal, devolucaoExternaId: devolucoes.devolucaoExternaId })
     .from(devolucoes)
     .where(eq(devolucoes.id, devolucaoId));
-  if (!dev) return 'sem_devolucao';
-  if (dev.canal !== 'MERCADO_LIVRE') return 'outro_canal';
-  const devolucaoExternaId = dev.devolucaoExternaId;
-  if (!devolucaoExternaId) {
-    if (!(await jaTemEvento(db, dev.id, 'ml_resultado_sem_vinculo'))) {
-      await registrarEvento(db, { entidade: 'devolucao', entidadeId: dev.id, acao: 'ml_resultado_sem_vinculo', usuarioId: null, em: agora });
+  if (!previa) return 'sem_devolucao';
+  if (previa.canal !== 'MERCADO_LIVRE') return 'outro_canal';
+  if (!previa.devolucaoExternaId) {
+    if (!(await jaTemEvento(db, previa.id, 'ml_resultado_sem_vinculo'))) {
+      await registrarEvento(db, { entidade: 'devolucao', entidadeId: previa.id, acao: 'ml_resultado_sem_vinculo', usuarioId: null, em: agora });
     }
     return 'sem_vinculo';
   }
-  if (!ETAPAS_DO_RESULTADO.includes(dev.status) || !dev.conferidaEm) return 'fora_da_etapa';
 
-  const itens = await db
-    .select({
-      id: itensDevolucao.id,
-      unidade: itensDevolucao.unidade,
-      sku: itensDevolucao.sku,
-      status: itensDevolucao.status,
-      destino: itensDevolucao.destino,
-      motivo: itensDevolucao.motivo,
-      observacao: itensDevolucao.observacao,
-    })
-    .from(itensDevolucao)
-    .where(eq(itensDevolucao.devolucaoId, dev.id))
-    .orderBy(asc(itensDevolucao.unidade));
-  const decisao = decidirResultado(itens);
+  return db.transaction(async (tx): Promise<ResultadoProcessamento> => {
+    const dev = await travarResultado(tx, previa.id);
+    if (!dev) return 'sem_devolucao';
+    const devolucaoExternaId = dev.devolucaoExternaId;
+    if (!devolucaoExternaId) return 'sem_vinculo';
+    if (!ETAPAS_DO_RESULTADO.includes(dev.status) || !dev.conferidaEm) return 'fora_da_etapa';
 
-  if (decisao.tipo === 'CONTESTAR') {
-    const fotos = await fotosParaContestacao(
-      db,
-      dev.id,
-      decisao.itensProblema.map((i) => i.id),
-    );
-    return db.transaction(async (tx): Promise<ResultadoProcessamento> => {
-      await tx.execute(sql`select pg_advisory_xact_lock(3, hashtext(${`resultado:${dev.id}`}))`);
+    const itens = await tx
+      .select({
+        id: itensDevolucao.id,
+        unidade: itensDevolucao.unidade,
+        sku: itensDevolucao.sku,
+        status: itensDevolucao.status,
+        destino: itensDevolucao.destino,
+        motivo: itensDevolucao.motivo,
+        observacao: itensDevolucao.observacao,
+      })
+      .from(itensDevolucao)
+      .where(eq(itensDevolucao.devolucaoId, dev.id))
+      .orderBy(asc(itensDevolucao.unidade));
+    const decisao = decidirResultado(itens);
+
+    if (decisao.tipo === 'CONTESTAR') {
+      const fotos = await fotosParaContestacao(
+        tx,
+        dev.id,
+        decisao.itensProblema.map((i) => i.id),
+      );
       await descartarOkPendente(tx, dev.id, agora, null, 'A conferência tem unidade com problema: a contestação fica no lugar do "OK".');
       const okDado = await okJaDadoNoML(tx, dev.id);
       const [nova] = await tx
@@ -248,24 +277,21 @@ export async function processarResultadoConferencia(
       if (!okDado) return 'contestacao_criada';
       await registrarDivergencia(tx, dev.id, 'contestacao_depois_do_ok', agora);
       return 'contestacao_criada_apos_ok';
-    });
-  }
+    }
 
-  // (extra, E29) O que já foi mandado ao ML não volta: com a contestação enviada, pedida ou que falhou, o "OK" não vai.
-  const [contestacao] = await db
-    .select({ status: contestacoesCanal.status, revisadoPor: contestacoesCanal.revisadoPor })
-    .from(contestacoesCanal)
-    .where(eq(contestacoesCanal.devolucaoId, dev.id));
-  if (contestacao && (contestacao.status !== 'AGUARDANDO_GESTOR' || contestacao.revisadoPor !== null)) {
-    await registrarDivergencia(db, dev.id, 'ok_com_contestacao', agora);
-    return 'ok_bloqueado_contestacao';
-  }
+    // (extra, E29) O que já foi mandado ao ML não volta: com a contestação enviada, pedida ou que falhou, o "OK" não vai.
+    const [contestacao] = await tx
+      .select({ status: contestacoesCanal.status, revisadoPor: contestacoesCanal.revisadoPor })
+      .from(contestacoesCanal)
+      .where(eq(contestacoesCanal.devolucaoId, dev.id));
+    if (contestacao && (contestacao.status !== 'AGUARDANDO_GESTOR' || contestacao.revisadoPor !== null)) {
+      await registrarDivergencia(tx, dev.id, 'ok_com_contestacao', agora);
+      return 'ok_bloqueado_contestacao';
+    }
 
-  // §4.6: no modo bitbrain o sistema não escreve no ML; o "OK" fica pendente para o Gestor responder à mão.
-  if (config.modo === 'bitbrain') return registrarOkPendente(db, { id: dev.id, reclamacaoId: dev.reclamacaoId }, agora);
+    // §4.6: no modo bitbrain o sistema não escreve no ML; o "OK" fica pendente para o Gestor responder à mão.
+    if (config.modo === 'bitbrain') return registrarOkPendente(tx, { id: dev.id, reclamacaoId: dev.reclamacaoId }, agora);
 
-  return db.transaction(async (tx): Promise<ResultadoProcessamento> => {
-    await tx.execute(sql`select pg_advisory_xact_lock(3, hashtext(${`resultado:${dev.id}`}))`);
     if (await jaTemEvento(tx, dev.id, 'ml_resultado_ok_enviado')) return 'ok_ja_enviado';
     const conector = await obterConectorML(db);
     if (!conector) throw new ErroContaML('A conta do Mercado Livre não está conectada: o "OK" vai quando ela voltar.');
@@ -302,7 +328,7 @@ export async function registrarOkPendente(
   const reclamacaoId = dev.reclamacaoId;
   if (!reclamacaoId) return 'sem_vinculo';
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(3, hashtext(${`resultado:${dev.id}`}))`);
+    await travaDoResultado(tx, dev.id);
     if (await jaTemEvento(tx, dev.id, 'ml_ok_respondido_a_mao')) return 'ok_pendente_ja_registrado';
     const [atual] = await tx.select({ resposta: reclamacoesMl.respostaPendente }).from(reclamacoesMl).where(eq(reclamacoesMl.claimId, reclamacaoId));
     if (atual?.resposta === 'OK') return 'ok_pendente_ja_registrado';

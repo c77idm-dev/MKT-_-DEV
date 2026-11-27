@@ -10,7 +10,7 @@ import type { EntradaItem } from '@/modules/conferencia/regras';
 import { iniciarConferencia } from '@/modules/conferencia/trava';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
-import { listarContestacoes } from '@/modules/mercado-livre/contestacoes';
+import { listarContestacoes, revisarEEnviar } from '@/modules/mercado-livre/contestacoes';
 import { listarOkPendentes, marcarOkRespondido } from '@/modules/mercado-livre/respostas-manuais';
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { obterArmazenamento } from '@/modules/midia/armazenamento';
@@ -773,10 +773,141 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     await expect(reabrirConferencia(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.ok_enviado });
     await expect(desfazerChegada(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.ok_enviado });
   });
+
+  describe('cancelar ou marcar como extraviada em Aguardando NF leva as pendências do ML junto', () => {
+    it('a contestação que espera o Gestor é descartada, com o id no histórico; "Contestações" fica sem ela', async () => {
+      const dev = await conferidaML(['BOM', 'PROBLEMA']);
+      expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('contestacao_criada');
+      const aberta = await contestacaoDe(dev.id);
+      await encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA);
+      expect(await contestacaoDe(dev.id)).toBeNull();
+      expect((await ultimoEvento(dev.id, 'cancelada'))?.dados).toMatchObject({ contestacaoDescartada: aberta?.id });
+      expect(await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
+    });
+
+    it('bitbrain: o "OK" só pendente sai de "Respostas para dar no ML", com o evento', async () => {
+      usarModoBitbrain();
+      const dev = await conferidaML(['BOM']);
+      expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
+      expect(await pendente(dev.id)).toBe('OK');
+      await encerrarPendente(db, dev.id, 'EXTRAVIADA', 'Perdido pela transportadora', gestor, AGORA);
+      expect(await pendente(dev.id)).toBeNull();
+      expect(await listarOkPendentes(db)).toEqual([]);
+      expect(await ultimoEvento(dev.id, 'ml_ok_pendente_descartado')).toMatchObject({ dados: { motivo: 'Devolução marcada como extraviada pelo Gestor.' } });
+    });
+
+    it('a contestação já enviada ao ML fica', async () => {
+      const dev = await conferidaML(['BOM', 'PROBLEMA']);
+      await processarResultadoConferencia(db, dev.id, AGORA);
+      await db.update(contestacoesCanal).set({ status: 'ENVIADA', revisadoPor: gestor.id, enviadaEm: AGORA }).where(eq(contestacoesCanal.devolucaoId, dev.id));
+      await encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA);
+      expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'ENVIADA' });
+    });
+
+    it('"Enviar ao ML" recusa a contestação de uma devolução cancelada ou extraviada (inclusive a que sobrou de antes)', async () => {
+      const dev = await conferidaML(['BOM', 'PROBLEMA']);
+      await processarResultadoConferencia(db, dev.id, AGORA);
+      const aberta = await contestacaoDe(dev.id);
+      const revisao = { motivo: 'SRF2', mensagem: 'Chegou quebrado, veja as fotos.', evidencias: [] };
+      for (const status of ['CANCELADA', 'EXTRAVIADA'] as const) {
+        await db.update(devolucoes).set({ status }).where(eq(devolucoes.id, dev.id));
+        await expect(revisarEEnviar(db, fila, aberta!.id, revisao, gestor, AGORA)).rejects.toThrow(
+          `A devolução está ${status === 'CANCELADA' ? 'cancelada' : 'extraviada'}: a contestação dela não vai ao Mercado Livre.`,
+        );
+      }
+      expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR', revisadoPor: null });
+      expect(fila.enviadas.filter((e) => e.nome === 'ml.enviar-contestacao')).toEqual([]);
+    });
+  });
+
+  // (revisão da E29) A tarefa decide com a devolução travada: a correção que comitou antes é vista, a que chega depois espera.
+  describe('a tarefa do resultado × as correções do Gestor', () => {
+    const eventosDoOk = async (id: string) => (await listarEventos(db, 'devolucao', id)).filter((e) => e.acao === 'ml_resultado_ok_enviado');
+
+    it('o "OK" no meio do envio: reabrir e desfazer esperam a tarefa terminar e depois avisam que o "OK" foi dado', async () => {
+      for (const corrigir of [reabrirConferencia, desfazerChegada]) {
+        const dev = await conferidaML(['BOM']);
+        let liberar!: () => void;
+        const entrou = new Promise<void>((resolve) => (conector.aoComecarEnvio = resolve));
+        conector.esperarEnvio = new Promise<void>((resolve) => (liberar = resolve));
+        const tarefa = processarResultadoConferencia(db, dev.id, AGORA);
+        await entrou;
+        let terminou = false;
+        const correcao = corrigir(db, dev.id, gestor, AGORA).then((r) => {
+          terminou = true;
+          return r;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        expect(terminou).toBe(false);
+        expect((await linhaDevolucao(dev.id)).status).toBe('AGUARDANDO_NF');
+        liberar();
+        expect(await tarefa).toBe('ok_enviado');
+        await expect(correcao).resolves.toEqual({ aviso: AVISOS_CORRECAO.ok_enviado });
+        expect(await eventosDoOk(dev.id)).toHaveLength(1);
+        conector.aoComecarEnvio = null;
+        conector.esperarEnvio = null;
+      }
+    });
+
+    it('a tarefa que chega depois de reabrir (ou de desfazer) já comitado não manda o "OK" de uma conferência reaberta', async () => {
+      for (const corrigir of [reabrirConferencia, desfazerChegada]) {
+        const dev = await conferidaML(['BOM']);
+        const [correcao, tarefa] = await emCorrida<unknown>(
+          dev.id,
+          [() => corrigir(db, dev.id, gestor, AGORA), () => processarResultadoConferencia(db, dev.id, AGORA)],
+          150,
+        );
+        expect(correcao.status).toBe('fulfilled');
+        expect(tarefa).toEqual({ status: 'fulfilled', value: 'fora_da_etapa' });
+        expect(await eventosDoOk(dev.id)).toHaveLength(0);
+      }
+      expect(conector.enviados).toEqual([]);
+    });
+
+    it('bitbrain: a tarefa que chega depois de reabrir não põe o "OK" pendente em "Respostas para dar no ML"', async () => {
+      usarModoBitbrain();
+      const dev = await conferidaML(['BOM']);
+      const [correcao, tarefa] = await emCorrida<unknown>(
+        dev.id,
+        [() => reabrirConferencia(db, dev.id, gestor, AGORA), () => processarResultadoConferencia(db, dev.id, AGORA)],
+        150,
+      );
+      expect(correcao.status).toBe('fulfilled');
+      expect(tarefa).toEqual({ status: 'fulfilled', value: 'fora_da_etapa' });
+      expect(await pendente(dev.id)).toBeNull();
+    });
+
+    it('a tarefa que chega depois de a unidade ir para o Estoque Problema vê a contestação e não manda o "OK"', async () => {
+      const dev = await conferidaML(['BOM', 'BOM']);
+      const [troca, tarefa] = await emCorrida<unknown>(
+        dev.id,
+        [() => trocarDestinoItem(db, dev.id, dev.itens[0], 'PROBLEMA', 'AVARIADO', gestor, AGORA), () => processarResultadoConferencia(db, dev.id, AGORA)],
+        150,
+      );
+      expect(troca.status).toBe('fulfilled');
+      expect(tarefa).toEqual({ status: 'fulfilled', value: 'contestacao_existente' });
+      expect(conector.enviados).toEqual([]);
+      expect(await eventosDoOk(dev.id)).toHaveLength(0);
+      expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
+    });
+
+    it('bitbrain: o mesmo com a troca de estoque: nenhum "OK" pendente', async () => {
+      usarModoBitbrain();
+      const dev = await conferidaML(['BOM', 'BOM']);
+      const [troca, tarefa] = await emCorrida<unknown>(
+        dev.id,
+        [() => trocarDestinoItem(db, dev.id, dev.itens[0], 'PROBLEMA', 'AVARIADO', gestor, AGORA), () => processarResultadoConferencia(db, dev.id, AGORA)],
+        150,
+      );
+      expect(troca.status).toBe('fulfilled');
+      expect(tarefa).toEqual({ status: 'fulfilled', value: 'contestacao_existente' });
+      expect(await pendente(dev.id)).toBeNull();
+    });
+  });
 });
 
 /** (revisão da E29) Corrida com a ordem certa: a linha da devolução fica presa numa transação de fora até as duas começarem. */
-async function emCorrida<T>(devolucaoId: string, operacoes: (() => Promise<T>)[]) {
+async function emCorrida<T>(devolucaoId: string, operacoes: (() => Promise<T>)[], intervaloMs = 0) {
   let soltar!: () => void;
   const segurar = new Promise<void>((resolve) => (soltar = resolve));
   let travou!: () => void;
@@ -787,7 +918,13 @@ async function emCorrida<T>(devolucaoId: string, operacoes: (() => Promise<T>)[]
     await segurar;
   });
   await jaTravou;
-  const resultados = Promise.allSettled(operacoes.map((o) => o()));
+  // Com `intervaloMs`, cada uma começa depois da anterior (a fila de espera da linha é por ordem de chegada).
+  const iniciadas: Promise<T>[] = [];
+  for (const o of operacoes) {
+    iniciadas.push(o());
+    if (intervaloMs > 0) await new Promise((resolve) => setTimeout(resolve, intervaloMs));
+  }
+  const resultados = Promise.allSettled(iniciadas);
   await new Promise((resolve) => setTimeout(resolve, 400));
   soltar();
   await externa;
