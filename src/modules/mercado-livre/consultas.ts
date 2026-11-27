@@ -31,7 +31,15 @@ export type ResumoMLDevolucao = {
   resultado: ResultadoNoML | null;
 };
 
-const ACOES_RESULTADO = ['ml_resultado_ok_enviado', 'ml_resultado_ok_recusado', 'ml_resultado_sem_vinculo', 'ml_resposta_manual_pendente', 'ml_ok_respondido_a_mao'];
+// (extra, E29) 'ml_ok_pendente_descartado': a correção do Gestor tirou o "OK" pendente; a seção fica sem resultado até a nova conclusão.
+const ACOES_RESULTADO = [
+  'ml_resultado_ok_enviado',
+  'ml_resultado_ok_recusado',
+  'ml_resultado_sem_vinculo',
+  'ml_resposta_manual_pendente',
+  'ml_ok_respondido_a_mao',
+  'ml_ok_pendente_descartado',
+];
 
 /** O que a seção "Mercado Livre" do detalhe mostra. Null quando a devolução não é do ML. */
 export async function resumoMLDaDevolucao(db: DbOuTx, devolucaoId: string): Promise<ResumoMLDevolucao | null> {

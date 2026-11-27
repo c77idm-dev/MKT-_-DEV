@@ -1,15 +1,16 @@
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { contestacoesCanal, devolucoes, eventosHistorico, evidencias, itensDevolucao, lotes, produtos } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { obterFila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { alocarUnidadeProblema } from '@/modules/lotes/alocacao';
 import { ROTULO_STATUS_LOTE } from '@/modules/lotes/dominio';
 import type { StatusContestacao } from '@/modules/mercado-livre/dominio';
-import { decidirResultado, processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
+import { decidirResultado, descartarOkPendente, okJaDadoNoML, processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
 import { apagarTemporario } from '@/modules/midia/temporarios';
 import { AVISO_NADA_MUDOU, AVISOS_CORRECAO } from './avisos-correcao';
@@ -166,16 +167,42 @@ async function descartarContestacao(tx: DbOuTx, devolucaoId: string): Promise<{ 
 
 /**
  * Depois da troca de estoque numa devolução do ML: a contestação que espera o Gestor é refeita como o fim da conferência
- * faria (a mesma decisão e o mesmo texto de `processarResultadoConferencia`). Sem unidade com problema, ela só é
- * descartada. O "OK" ao ML nunca é mandado daqui.
+ * faria (a mesma decisão e o mesmo texto de `processarResultadoConferencia`, que também tira o "OK" só pendente e
+ * registra a divergência com o "OK" já dado; aí volta o aviso). Sem unidade com problema, ela é descartada e o resultado
+ * vai de novo pela fila, como no fim da conferência (o modo bitbrain põe o "OK" de volta em "Respostas para dar no ML").
+ * A API do ML nunca é chamada dentro desta transação.
  */
 async function refazerContestacao(tx: DbOuTx, dev: Travada, agora: Date): Promise<{ descartada: string | null; aviso: string | null }> {
   if (dev.canal !== 'MERCADO_LIVRE') return { descartada: null, aviso: null };
   const r = await descartarContestacao(tx, dev.id);
   if (r.aviso) return r;
   const unidades = await unidadesDe(tx, dev.id);
-  if (decidirResultado(unidades).tipo === 'CONTESTAR') await processarResultadoConferencia(tx, dev.id, agora);
+  if (decidirResultado(unidades).tipo === 'CONTESTAR') {
+    const resultado = await processarResultadoConferencia(tx, dev.id, agora);
+    return { ...r, aviso: resultado === 'contestacao_criada_apos_ok' ? AVISOS_CORRECAO.ok_enviado : null };
+  }
+  if (r.descartada) {
+    const [{ trocas }] = await tx
+      .select({ trocas: count() })
+      .from(eventosHistorico)
+      .where(and(eq(eventosHistorico.entidade, 'devolucao'), eq(eventosHistorico.entidadeId, dev.id), eq(eventosHistorico.acao, 'destino_trocado')));
+    await obterFila().enviar('ml.enviar-resultado', { devolucaoId: dev.id }, { tx, chaveUnica: `${dev.id}:troca:${trocas + 1}` });
+  }
   return r;
+}
+
+/**
+ * (extra, E29) Reabrir e desfazer mudam a conferência que deu o resultado ao ML: o "OK" só pendente sai da lista (a nova
+ * conclusão decide de novo) e, se o "OK" já chegou ao ML, a tela avisa (ele não volta).
+ */
+async function okDaCorrecao(tx: DbOuTx, dev: Travada, agora: Date, usuario: UsuarioSessao, motivo: string): Promise<{ okPendenteDescartado: boolean; aviso: string | null }> {
+  if (dev.canal !== 'MERCADO_LIVRE') return { okPendenteDescartado: false, aviso: null };
+  const okPendenteDescartado = await descartarOkPendente(tx, dev.id, agora, usuario.id, motivo);
+  return { okPendenteDescartado, aviso: (await okJaDadoNoML(tx, dev.id)) ? AVISOS_CORRECAO.ok_enviado : null };
+}
+
+function comOkPendente<T extends Record<string, unknown>>(dados: T, descartado: boolean, valor: 'OK' | null): T {
+  return descartado ? { ...dados, respostaPendente: valor } : dados;
 }
 
 // --- 1. Trocar o estoque da unidade (Bom ↔ Problema). ---
@@ -345,6 +372,7 @@ export async function reabrirConferencia(db: Db, devolucaoId: string, usuario: U
       .set({ status: 'AGUARDANDO_CONFERENCIA', conferenteId: null, conferenciaIniciadaEm: null, conferidaEm: null, atualizadaEm: agora })
       .where(eq(devolucoes.id, dev.id));
     const { descartada, aviso } = await descartarContestacao(tx, dev.id);
+    const ok = await okDaCorrecao(tx, dev, agora, usuario, 'Conferência reaberta pelo Gestor.');
     await registrarEvento(tx, {
       entidade: 'devolucao',
       entidadeId: dev.id,
@@ -354,13 +382,13 @@ export async function reabrirConferencia(db: Db, devolucaoId: string, usuario: U
       usuarioId: usuario.id,
       em: agora,
       dados: {
-        antes: { status: 'AGUARDANDO_NF', conferenteId: dev.conferenteId, conferidaEm: iso(dev.conferidaEm) },
-        depois: { status: 'AGUARDANDO_CONFERENCIA', conferenteId: null, conferidaEm: null },
+        antes: comOkPendente({ status: 'AGUARDANDO_NF', conferenteId: dev.conferenteId, conferidaEm: iso(dev.conferidaEm) }, ok.okPendenteDescartado, 'OK'),
+        depois: comOkPendente({ status: 'AGUARDANDO_CONFERENCIA', conferenteId: null, conferidaEm: null }, ok.okPendenteDescartado, null),
         unidades: unidades.length,
         ...(descartada ? { contestacaoDescartada: descartada } : {}),
       },
     });
-    return { aviso };
+    return { aviso: aviso ?? ok.aviso };
   });
 }
 
@@ -421,6 +449,7 @@ export async function desfazerChegada(db: Db, devolucaoId: string, usuario: Usua
       .set({ status: para, recebidaEm: null, recebidaPor: null, conferenteId: null, conferenciaIniciadaEm: null, conferidaEm: null, atualizadaEm: agora })
       .where(eq(devolucoes.id, dev.id));
     const { descartada, aviso } = await descartarContestacao(tx, dev.id);
+    const ok = await okDaCorrecao(tx, dev, agora, usuario, 'Chegada desfeita pelo Gestor.');
     await registrarEvento(tx, {
       entidade: 'devolucao',
       entidadeId: dev.id,
@@ -430,8 +459,12 @@ export async function desfazerChegada(db: Db, devolucaoId: string, usuario: Usua
       usuarioId: usuario.id,
       em: agora,
       dados: {
-        antes: { status: dev.status, recebidaEm: iso(dev.recebidaEm), recebidaPor: dev.recebidaPor, conferenteId: dev.conferenteId },
-        depois: { status: para, recebidaEm: null, recebidaPor: null, conferenteId: null },
+        antes: comOkPendente(
+          { status: dev.status, recebidaEm: iso(dev.recebidaEm), recebidaPor: dev.recebidaPor, conferenteId: dev.conferenteId },
+          ok.okPendenteDescartado,
+          'OK',
+        ),
+        depois: comOkPendente({ status: para, recebidaEm: null, recebidaPor: null, conferenteId: null }, ok.okPendenteDescartado, null),
         unidades: unidades.length,
         evidenciasDescartadas: apagadas.length,
         // O histórico guarda o que existiu (como na remoção da foto da avaria): id, tipo e hashes.
@@ -439,7 +472,7 @@ export async function desfazerChegada(db: Db, devolucaoId: string, usuario: Usua
         ...(descartada ? { contestacaoDescartada: descartada } : {}),
       },
     });
-    return { resultado: { aviso }, arquivos: apagadas };
+    return { resultado: { aviso: aviso ?? ok.aviso }, arquivos: apagadas };
   });
   // Os arquivos saem depois da transação: se ela voltar, nada se perde. Falha ao apagar um arquivo não desfaz a correção.
   for (const a of arquivos) {

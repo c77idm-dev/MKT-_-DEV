@@ -6,6 +6,7 @@ export const AVISOS_CORRECAO = {
   contestacao_enviada: 'A contestação desta devolução já foi enviada ao Mercado Livre e continua lá.',
   contestacao_falhou: 'A contestação desta devolução falhou no envio e continua em Contestações: revise-a antes de enviar de novo.',
   contestacao_pedida: 'O envio da contestação desta devolução ao Mercado Livre já foi pedido: ela continua lá.',
+  ok_enviado: 'O "OK" desta devolução já foi dado ao Mercado Livre e não volta: uma contestação aberta agora pode ser recusada lá.',
 } as const;
 
 export type ChaveAviso = keyof typeof AVISOS_CORRECAO;

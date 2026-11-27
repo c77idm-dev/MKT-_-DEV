@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { contestacoesCanal, devolucoes, evidencias, itensDevolucao, lotes, notasFiscais } from '@/db/schema';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { definirConectorParaTestes } from '@/conectores/marketplace/registro';
+import { contestacoesCanal, devolucoes, evidencias, itensDevolucao, lotes, notasFiscais, reclamacoesMl } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { concluirConferencia } from '@/modules/conferencia/concluir';
 import { salvarItem } from '@/modules/conferencia/itens';
@@ -10,6 +11,7 @@ import { iniciarConferencia } from '@/modules/conferencia/trava';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
 import { listarContestacoes } from '@/modules/mercado-livre/contestacoes';
+import { listarOkPendentes, marcarOkRespondido } from '@/modules/mercado-livre/respostas-manuais';
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { obterArmazenamento } from '@/modules/midia/armazenamento';
 import type { ArmazenamentoMemoria } from '@/modules/midia/armazenamento-memoria';
@@ -22,7 +24,9 @@ import {
   criarLoteTeste,
   criarProdutoDoFornecedorTeste,
 } from '../../../tests/helpers/fabricas-lotes';
-import { devolucaoMLConferidaTeste, fotoTeste } from '../../../tests/helpers/fabricas-ml';
+import { ConectorMLMemoria, devolucaoMLConferidaTeste, fotoTeste } from '../../../tests/helpers/fabricas-ml';
+import { usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
+import { AVISOS_CORRECAO } from './avisos-correcao';
 import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import {
   apagarDevolucao,
@@ -564,5 +568,140 @@ describe('7. perfil: só o Gestor corrige', () => {
     }
     expect(await linhaDevolucao(dev.id)).toMatchObject({ status: 'AGUARDANDO_NF', apagadaEm: null });
     expect(await linhaDevolucao(chegou.id)).toMatchObject({ status: 'AGUARDANDO_CONFERENCIA' });
+  });
+});
+
+describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
+  let conector: ConectorMLMemoria;
+  beforeEach(() => {
+    conector = new ConectorMLMemoria();
+    definirConectorParaTestes('MERCADO_LIVRE', conector);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    definirConectorParaTestes('MERCADO_LIVRE', null);
+  });
+
+  const pendente = async (id: string) =>
+    (await db.select({ r: reclamacoesMl.respostaPendente }).from(reclamacoesMl).where(eq(reclamacoesMl.devolucaoId, id)))[0]?.r ?? null;
+  const tarefasResultado = () => fila.enviadas.filter((e) => e.nome === 'ml.enviar-resultado');
+  const PROBLEMA: EntradaItem = { ...BOM, decisao: 'PROBLEMA', motivo: 'AVARIADO' };
+
+  /** Conferida na bancada, com o vínculo do ML: a conclusão enfileira o resultado. */
+  async function conferidaML(decisoes: ('BOM' | 'PROBLEMA')[]) {
+    const c = await criarDevolucaoEmConferencia(db, operador, { canal: 'MERCADO_LIVRE', itens: [{ sku: 'A', quantidade: decisoes.length }] });
+    const marca = randomUUID().slice(0, 8);
+    await db.update(devolucoes).set({ devolucaoExternaId: `RET-${marca}`, reclamacaoId: `CLM-${marca}` }).where(eq(devolucoes.id, c.id));
+    for (const [i, id] of c.itens.entries()) await salvarItem(db, c.id, id, { ...(decisoes[i] === 'BOM' ? BOM : PROBLEMA), serial: `SN-${i + 1}` }, operador);
+    await criarEvidenciasCompletas(db, c.id, c.itens);
+    await concluirConferencia(db, c.id, operador, AGORA);
+    return c;
+  }
+  /** Reabre (Gestor), muda o que vier e conclui de novo (Operador). */
+  async function conferirDeNovo(c: { id: string; itens: string[] }, mudancas: Record<number, EntradaItem> = {}) {
+    await reabrirConferencia(db, c.id, gestor, AGORA);
+    await iniciarConferencia(db, c.id, operador, AGORA);
+    for (const [i, entrada] of Object.entries(mudancas)) await salvarItem(db, c.id, c.itens[Number(i)], entrada, operador);
+    await concluirConferencia(db, c.id, operador, AGORA);
+  }
+
+  it('bitbrain: Bom → Problema com o "OK" só pendente tira o OK de "Respostas para dar no ML" e abre a contestação; Problema → Bom põe o OK de volta pela fila', async () => {
+    usarModoBitbrain();
+    const dev = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }, { destino: 'BOM' }] });
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
+    await expect(trocarDestinoItem(db, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).resolves.toEqual({ aviso: null });
+    expect(await pendente(dev.id)).toBeNull();
+    expect(await listarOkPendentes(db, AGORA)).toEqual([]);
+    expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
+    expect(await ultimoEvento(dev.id, 'ml_ok_pendente_descartado')).toMatchObject({
+      dados: { antes: { respostaPendente: 'OK' }, depois: { respostaPendente: null } },
+    });
+
+    await trocarDestinoItem(db, dev.itens[0].id, 'BOM', null, gestor, AGORA);
+    expect(await contestacaoDe(dev.id)).toBeNull();
+    expect(tarefasResultado()).toEqual([expect.objectContaining({ dados: { devolucaoId: dev.id }, opcoes: expect.objectContaining({ chaveUnica: `${dev.id}:troca:2` }) })]);
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
+    expect(await pendente(dev.id)).toBe('OK');
+    expect((await listarOkPendentes(db, AGORA)).map((o) => o.codigo)).toEqual([dev.codigo]);
+  });
+
+  it('Bom → Problema com o "OK" já dado no ML (respondido à mão ou enviado pela API): a contestação abre, como a E29 manda, e a tela avisa', async () => {
+    usarModoBitbrain();
+    const aMao = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }] });
+    await processarResultadoConferencia(db, aMao.id, AGORA);
+    await marcarOkRespondido(db, aMao.id, gestor, AGORA);
+    expect((await trocarDestinoItem(db, aMao.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).aviso).toBe(AVISOS_CORRECAO.ok_enviado);
+    expect(await contestacaoDe(aMao.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
+    expect(await ultimoEvento(aMao.id, 'ml_resultado_divergente')).toMatchObject({ dados: { motivo: 'contestacao_depois_do_ok' } });
+    expect(await pendente(aMao.id)).toBeNull();
+
+    vi.unstubAllEnvs();
+    const pelaApi = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }] });
+    expect(await processarResultadoConferencia(db, pelaApi.id, AGORA)).toBe('ok_enviado');
+    expect((await trocarDestinoItem(db, pelaApi.itens[0].id, 'PROBLEMA', 'USADO', gestor, AGORA)).aviso).toBe(AVISOS_CORRECAO.ok_enviado);
+    expect(await contestacaoDe(pelaApi.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
+  });
+
+  it('bitbrain: reabrir com o "OK" pendente o tira da lista; a nova conclusão sem problema o põe de volta, e com problema abre só a contestação', async () => {
+    usarModoBitbrain();
+    const dev = await conferidaML(['BOM', 'BOM']);
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
+    await reabrirConferencia(db, dev.id, gestor, AGORA);
+    expect(await pendente(dev.id)).toBeNull();
+    expect(await ultimoEvento(dev.id, 'conferencia_reaberta')).toMatchObject({
+      dados: { antes: { respostaPendente: 'OK' }, depois: { respostaPendente: null } },
+    });
+    // A tarefa antiga que roda agora não faz nada: a conferência está aberta de novo.
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('fora_da_etapa');
+    await iniciarConferencia(db, dev.id, operador, AGORA);
+    await concluirConferencia(db, dev.id, operador, AGORA);
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
+    expect(await pendente(dev.id)).toBe('OK');
+
+    await conferirDeNovo(dev, { 1: { ...PROBLEMA, serial: 'SN-2' } });
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('contestacao_criada');
+    expect(await pendente(dev.id)).toBeNull();
+    expect(await listarOkPendentes(db, AGORA)).toEqual([]);
+  });
+
+  it('bitbrain: desfazer a chegada com o "OK" pendente também o tira da lista', async () => {
+    usarModoBitbrain();
+    const dev = await conferidaML(['BOM']);
+    await processarResultadoConferencia(db, dev.id, AGORA);
+    await desfazerChegada(db, dev.id, gestor, AGORA);
+    expect(await pendente(dev.id)).toBeNull();
+    expect(await ultimoEvento(dev.id, 'chegada_desfeita')).toMatchObject({
+      dados: { antes: { respostaPendente: 'OK' }, depois: { respostaPendente: null } },
+    });
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('fora_da_etapa');
+    expect(await pendente(dev.id)).toBeNull();
+  });
+
+  it('a tarefa do resultado que roda depois de desfazer a chegada não manda o "OK" ao ML', async () => {
+    const dev = await conferidaML(['BOM']);
+    await desfazerChegada(db, dev.id, gestor, AGORA);
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('fora_da_etapa');
+    expect(conector.enviados).toEqual([]);
+  });
+
+  it('com a contestação já enviada, a nova conclusão sem problema não manda (nem pendura) o "OK"; o histórico registra a divergência', async () => {
+    const dev = await conferidaML(['BOM', 'PROBLEMA']);
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('contestacao_criada');
+    await db.update(contestacoesCanal).set({ status: 'ENVIADA', revisadoPor: gestor.id, enviadaEm: AGORA }).where(eq(contestacoesCanal.devolucaoId, dev.id));
+    await conferirDeNovo(dev, { 1: { ...BOM, serial: 'SN-2' } });
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_bloqueado_contestacao');
+    expect(conector.enviados).toEqual([]);
+    expect(await ultimoEvento(dev.id, 'ml_resultado_divergente')).toMatchObject({ dados: { motivo: 'ok_com_contestacao' } });
+    usarModoBitbrain();
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_bloqueado_contestacao');
+    expect(await pendente(dev.id)).toBeNull();
+    expect((await listarEventos(db, 'devolucao', dev.id)).filter((e) => e.acao === 'ml_resultado_divergente')).toHaveLength(1);
+  });
+
+  it('reabrir e desfazer avisam quando o "OK" já foi dado no ML', async () => {
+    const dev = await conferidaML(['BOM']);
+    expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_enviado');
+    await expect(reabrirConferencia(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.ok_enviado });
+    await expect(desfazerChegada(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.ok_enviado });
   });
 });

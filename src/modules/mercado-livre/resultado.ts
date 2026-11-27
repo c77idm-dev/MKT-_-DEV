@@ -83,14 +83,61 @@ export async function fotosParaContestacao(db: DbOuTx, devolucaoId: string, iten
   return linhas.map((l) => l.id);
 }
 
-async function jaTemEvento(db: DbOuTx, devolucaoId: string, acao: string): Promise<boolean> {
+async function jaTemEvento(db: DbOuTx, devolucaoId: string, acao: string, motivo?: string): Promise<boolean> {
   const [e] = await db
     .select({ id: eventosHistorico.id })
     .from(eventosHistorico)
-    .where(and(eq(eventosHistorico.entidade, 'devolucao'), eq(eventosHistorico.entidadeId, devolucaoId), eq(eventosHistorico.acao, acao)))
+    .where(
+      and(
+        eq(eventosHistorico.entidade, 'devolucao'),
+        eq(eventosHistorico.entidadeId, devolucaoId),
+        eq(eventosHistorico.acao, acao),
+        motivo === undefined ? undefined : sql`${eventosHistorico.dados}->>'motivo' = ${motivo}`,
+      ),
+    )
     .limit(1);
   return e !== undefined;
 }
+
+/**
+ * (extra, E29) O "OK" já chegou ao ML: enviado pela API ou respondido à mão (modo bitbrain). Ele não volta: as correções
+ * do Gestor avisam, e a contestação aberta depois dele fica registrada como divergência.
+ */
+export async function okJaDadoNoML(db: DbOuTx, devolucaoId: string): Promise<boolean> {
+  return (await jaTemEvento(db, devolucaoId, 'ml_resultado_ok_enviado')) || (await jaTemEvento(db, devolucaoId, 'ml_ok_respondido_a_mao'));
+}
+
+/**
+ * (extra, E29) O "OK" só pendente (modo bitbrain, ainda não respondido à mão) não saiu do sistema: quando a conferência
+ * muda (reaberta, chegada desfeita ou agora com problema), ele sai de "Respostas para dar no ML", com o evento. A nova
+ * conclusão sem problema o põe de volta (`registrarOkPendente`). Devolve se havia um.
+ */
+export async function descartarOkPendente(tx: DbOuTx, devolucaoId: string, agora: Date, usuarioId: string | null, motivo: string): Promise<boolean> {
+  const limpas = await tx
+    .update(reclamacoesMl)
+    .set({ respostaPendente: null })
+    .where(and(eq(reclamacoesMl.devolucaoId, devolucaoId), eq(reclamacoesMl.respostaPendente, 'OK')))
+    .returning({ claimId: reclamacoesMl.claimId });
+  if (limpas.length === 0) return false;
+  await registrarEvento(tx, {
+    entidade: 'devolucao',
+    entidadeId: devolucaoId,
+    acao: 'ml_ok_pendente_descartado',
+    usuarioId,
+    em: agora,
+    dados: { motivo, antes: { respostaPendente: 'OK' }, depois: { respostaPendente: null } },
+  });
+  return true;
+}
+
+/** (extra, E29) O resultado novo contradiz o que já foi dado ao ML: fica no histórico, uma vez por motivo. */
+async function registrarDivergencia(db: DbOuTx, devolucaoId: string, motivo: 'contestacao_depois_do_ok' | 'ok_com_contestacao', agora: Date): Promise<void> {
+  if (await jaTemEvento(db, devolucaoId, 'ml_resultado_divergente', motivo)) return;
+  await registrarEvento(db, { entidade: 'devolucao', entidadeId: devolucaoId, acao: 'ml_resultado_divergente', usuarioId: null, em: agora, dados: { motivo } });
+}
+
+/** (extra, E29) As etapas em que o resultado da conferência vale: a conferência terminada. */
+const ETAPAS_DO_RESULTADO: readonly string[] = ['AGUARDANDO_NF', 'CONCLUIDA'];
 
 export type ResultadoProcessamento =
   | 'sem_devolucao'
@@ -102,13 +149,23 @@ export type ResultadoProcessamento =
   | 'ok_pendente_manual'
   | 'ok_pendente_ja_registrado'
   | 'contestacao_criada'
-  | 'contestacao_existente';
+  | 'contestacao_existente'
+  // (extra, E29)
+  | 'fora_da_etapa'
+  | 'ok_bloqueado_contestacao'
+  | 'contestacao_criada_apos_ok';
 
 /**
  * Tarefa ml.enviar-resultado (contrato §5.4), enviada pela Fase 2 ao concluir a conferência. Idempotente:
  * - o "OK" vai uma vez (trava por devolução e o evento ml_resultado_ok_enviado);
  * - a contestação é uma por devolução (índice único).
  * Lança (nova tentativa) só em erro passageiro ou sem conta conectada.
+ * (extra, E29) As correções do Gestor mudam a conferência depois do resultado:
+ * - fora da conferência terminada (reaberta, chegada desfeita, cancelada), a tarefa que ainda estava na fila não faz nada;
+ *   a nova conclusão manda de novo (outra chave na fila);
+ * - com a contestação já enviada, pedida ou que falhou, o "OK" não vai (nem fica pendente): divergência no histórico;
+ * - a contestação nova tira o "OK" só pendente da lista e, depois do "OK" já dado no ML, fica registrada como divergência
+ *   (a E29 manda abrir a contestação; quem chama avisa o Gestor).
  */
 export async function processarResultadoConferencia(
   db: DbOuTx,
@@ -125,6 +182,8 @@ export async function processarResultadoConferencia(
       devolucaoExternaId: devolucoes.devolucaoExternaId,
       reclamacaoId: devolucoes.reclamacaoId,
       prazo: devolucoes.prazoConferenciaCanal,
+      status: devolucoes.status,
+      conferidaEm: devolucoes.conferidaEm,
     })
     .from(devolucoes)
     .where(eq(devolucoes.id, devolucaoId));
@@ -137,6 +196,7 @@ export async function processarResultadoConferencia(
     }
     return 'sem_vinculo';
   }
+  if (!ETAPAS_DO_RESULTADO.includes(dev.status) || !dev.conferidaEm) return 'fora_da_etapa';
 
   const itens = await db
     .select({
@@ -160,6 +220,9 @@ export async function processarResultadoConferencia(
       decisao.itensProblema.map((i) => i.id),
     );
     return db.transaction(async (tx): Promise<ResultadoProcessamento> => {
+      await tx.execute(sql`select pg_advisory_xact_lock(3, hashtext(${`resultado:${dev.id}`}))`);
+      await descartarOkPendente(tx, dev.id, agora, null, 'A conferência tem unidade com problema: a contestação fica no lugar do "OK".');
+      const okDado = await okJaDadoNoML(tx, dev.id);
       const [nova] = await tx
         .insert(contestacoesCanal)
         .values({
@@ -182,8 +245,20 @@ export async function processarResultadoConferencia(
         dados: { contestacaoId: nova.id, motivo: decisao.motivo, fotos: fotos.length },
         em: agora,
       });
-      return 'contestacao_criada';
+      if (!okDado) return 'contestacao_criada';
+      await registrarDivergencia(tx, dev.id, 'contestacao_depois_do_ok', agora);
+      return 'contestacao_criada_apos_ok';
     });
+  }
+
+  // (extra, E29) O que já foi mandado ao ML não volta: com a contestação enviada, pedida ou que falhou, o "OK" não vai.
+  const [contestacao] = await db
+    .select({ status: contestacoesCanal.status, revisadoPor: contestacoesCanal.revisadoPor })
+    .from(contestacoesCanal)
+    .where(eq(contestacoesCanal.devolucaoId, dev.id));
+  if (contestacao && (contestacao.status !== 'AGUARDANDO_GESTOR' || contestacao.revisadoPor !== null)) {
+    await registrarDivergencia(db, dev.id, 'ok_com_contestacao', agora);
+    return 'ok_bloqueado_contestacao';
   }
 
   // §4.6: no modo bitbrain o sistema não escreve no ML; o "OK" fica pendente para o Gestor responder à mão.
@@ -216,7 +291,8 @@ export async function processarResultadoConferencia(
 
 /**
  * Modo bitbrain (§4.6): grava resposta_pendente = 'OK' na reclamação e o evento ml_resposta_manual_pendente.
- * Idempotente pelo evento: rodar de novo (inclusive depois de "Marcar como respondido") não volta a pendência.
+ * Idempotente: rodar de novo não repete, e depois de "Marcar como respondido" a pendência não volta (o "OK" já está no
+ * ML). (extra, E29) O "OK" pendente que uma correção do Gestor tirou (`descartarOkPendente`) volta na nova conclusão.
  */
 export async function registrarOkPendente(
   db: DbOuTx,
@@ -227,7 +303,9 @@ export async function registrarOkPendente(
   if (!reclamacaoId) return 'sem_vinculo';
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(3, hashtext(${`resultado:${dev.id}`}))`);
-    if (await jaTemEvento(tx, dev.id, 'ml_resposta_manual_pendente')) return 'ok_pendente_ja_registrado';
+    if (await jaTemEvento(tx, dev.id, 'ml_ok_respondido_a_mao')) return 'ok_pendente_ja_registrado';
+    const [atual] = await tx.select({ resposta: reclamacoesMl.respostaPendente }).from(reclamacoesMl).where(eq(reclamacoesMl.claimId, reclamacaoId));
+    if (atual?.resposta === 'OK') return 'ok_pendente_ja_registrado';
     await tx
       .insert(reclamacoesMl)
       .values({ claimId: reclamacaoId, devolucaoId: dev.id, sincronizadaEm: agora, respostaPendente: 'OK' })
