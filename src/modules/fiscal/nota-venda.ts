@@ -4,6 +4,7 @@ import { obterConector } from '@/conectores/marketplace/registro';
 import type { DbOuTx } from '@/db/client';
 import { ehViolacaoDeUnicidade } from '@/db/erros';
 import { devolucoes, notasFiscais, notasVenda } from '@/db/schema';
+import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { formatarCnpj } from '@/modules/catalogo/documentos';
@@ -33,8 +34,12 @@ export async function temNotaEmAndamento(db: DbOuTx, devolucaoId: string): Promi
   return nota !== undefined;
 }
 
+/** (extra, E29) A apagada não é achada: a NF de venda dela não muda. */
 async function exigirPodeMexer(db: DbOuTx, devolucaoId: string): Promise<void> {
-  const [d] = await db.select({ status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.id, devolucaoId));
+  const [d] = await db
+    .select({ status: devolucoes.status })
+    .from(devolucoes)
+    .where(and(eq(devolucoes.id, devolucaoId), devolucaoVisivel));
   if (!d) throw new ErroFiscal('Devolução não encontrada.');
   if (ENCERRADAS.includes(d.status)) throw new ErroFiscal(`A devolução está ${ROTULO_STATUS[d.status].toLowerCase()}: a NF de venda não muda mais.`);
   if (await temNotaEmAndamento(db, devolucaoId)) throw new ErroFiscal('Esta devolução já tem NF de devolução em processamento ou autorizada.');
@@ -121,7 +126,8 @@ export async function removerNotaVenda(db: DbOuTx, devolucaoId: string, notaVend
 
 /**
  * Contrato §5.8: na devolução do Mercado Livre, pede o XML de cada pedido ao conector. `consultou: false` quando não é do ML
- * ou não há conector (o registro devolve null até a Fase 3, ou sem conta ATIVA).
+ * ou não há conector (o registro devolve null até a Fase 3, ou sem conta ATIVA). (extra, E29) A apagada também não
+ * consulta o ML.
  */
 export async function buscarNotaVendaNoCanal(
   db: DbOuTx,
@@ -129,7 +135,10 @@ export async function buscarNotaVendaNoCanal(
   usuario: UsuarioSessao | null,
 ): Promise<{ consultou: boolean; encontradas: number }> {
   exigirFiscal(usuario);
-  const [d] = await db.select({ canal: devolucoes.canal, pedidos: devolucoes.pedidosExternos }).from(devolucoes).where(eq(devolucoes.id, devolucaoId));
+  const [d] = await db
+    .select({ canal: devolucoes.canal, pedidos: devolucoes.pedidosExternos })
+    .from(devolucoes)
+    .where(and(eq(devolucoes.id, devolucaoId), devolucaoVisivel));
   if (!d || d.canal !== 'MERCADO_LIVRE') return { consultou: false, encontradas: 0 };
   const conector = await obterConector(db, 'MERCADO_LIVRE', { devolucaoId });
   if (!conector) return { consultou: false, encontradas: 0 };

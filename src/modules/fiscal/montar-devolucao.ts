@@ -21,6 +21,8 @@ export type NotaVendaMontagem = {
 export type DadosDevolucaoFiscal = {
   codigo: string;
   status: StatusDevolucao;
+  /** (extra, E29) Apagada pelo Gestor: não ganha NF nem muda a NF de venda (a leitura continua achando a linha). */
+  apagada: boolean;
   canal: Canal | null;
   unidades: UnidadeMontagem[];
   notasVenda: NotaVendaMontagem[];
@@ -147,7 +149,7 @@ export function montarNotaDevolucaoPura(e: EntradaMontagem): NotaParaEmissao {
 /** As unidades que entram na NF (AGUARDANDO_NF com destino; AUSENTE fica fora, contrato §5.6) e as NF de venda. */
 export async function carregarDadosDevolucao(db: DbOuTx, devolucaoId: string): Promise<DadosDevolucaoFiscal | null> {
   const [d] = await db
-    .select({ codigo: devolucoes.codigo, status: devolucoes.status, canal: devolucoes.canal })
+    .select({ codigo: devolucoes.codigo, status: devolucoes.status, canal: devolucoes.canal, apagadaEm: devolucoes.apagadaEm })
     .from(devolucoes)
     .where(eq(devolucoes.id, devolucaoId));
   if (!d) return null;
@@ -181,6 +183,7 @@ export async function carregarDadosDevolucao(db: DbOuTx, devolucaoId: string): P
   return {
     codigo: d.codigo,
     status: d.status,
+    apagada: d.apagadaEm !== null,
     canal: d.canal,
     unidades: linhas.map((l) => ({
       itemId: l.itemId,
@@ -200,7 +203,8 @@ export async function carregarDadosDevolucao(db: DbOuTx, devolucaoId: string): P
 export async function montarNotaDevolucao(db: DbOuTx, devolucaoId: string, referencia: string): Promise<NotaParaEmissao> {
   const config = await lerConfiguracaoFiscal(db);
   const dados = await carregarDadosDevolucao(db, devolucaoId);
-  if (!dados) throw new ErroFiscal('Devolução não encontrada.');
+  // (extra, E29) A apagada não vai à SEFAZ: no worker, a NF em processamento vira rejeitada antes do envio.
+  if (!dados || dados.apagada) throw new ErroFiscal('Devolução não encontrada.');
   if (dados.status !== 'AGUARDANDO_NF') {
     throw new ErroFiscal(`A devolução está ${ROTULO_STATUS[dados.status]}: a NF de devolução só sai em Aguardando NF.`);
   }

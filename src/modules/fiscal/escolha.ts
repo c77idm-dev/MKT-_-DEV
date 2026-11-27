@@ -1,6 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { devolucoes, notasVenda } from '@/db/schema';
+import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { registrarEvento } from '@/modules/historico/eventos';
@@ -16,7 +17,12 @@ import { temNotaEmAndamento } from './nota-venda';
 export async function escolherItemNotaVenda(db: Db, devolucaoId: string, itemId: string, alvo: AlvoCasamento | null, usuario: UsuarioSessao): Promise<void> {
   if (!pode(usuario.perfil, 'gerir_fiscal')) throw new ErroFiscal('Só o Fiscal ou o Gestor escolhem o item da NF de venda.');
   await db.transaction(async (tx) => {
-    const [d] = await tx.select({ status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.id, devolucaoId)).for('update');
+    // (extra, E29) A apagada não é achada.
+    const [d] = await tx
+      .select({ status: devolucoes.status })
+      .from(devolucoes)
+      .where(and(eq(devolucoes.id, devolucaoId), devolucaoVisivel))
+      .for('update');
     if (!d) throw new ErroFiscal('Devolução não encontrada.');
     if (d.status !== 'AGUARDANDO_NF') throw new ErroFiscal('O item da NF de venda só é escolhido com a devolução em Aguardando NF.');
     if (await temNotaEmAndamento(tx, devolucaoId)) throw new ErroFiscal('Esta devolução já tem NF de devolução em processamento ou autorizada.');

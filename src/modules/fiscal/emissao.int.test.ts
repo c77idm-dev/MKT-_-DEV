@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { definirConectorParaTestes } from '@/conectores/marketplace/registro';
 import { ErroEmissorIndisponivel } from '@/conectores/nfe/erros';
 import { EmissorFalso } from '@/conectores/nfe/falso';
@@ -8,6 +8,7 @@ import { definirEmissorParaTestes } from '@/conectores/nfe/registro';
 import type { NotaParaEmissao, SituacaoNota } from '@/conectores/nfe/tipos';
 import { devolucoes, itensDevolucao, notasFiscais, regrasFiscais } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { apagarDevolucao, reabrirConferencia, restaurarDevolucao } from '@/modules/devolucoes/correcoes';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
 import { obterArmazenamento } from '@/modules/midia/armazenamento';
@@ -22,7 +23,10 @@ import { processarConsulta } from './ciclo';
 import { LIMITE_CONSULTAS } from './consultas';
 import { referenciaDaNota } from './dominio';
 import { reenviarNota, solicitarEmissao } from './emissao';
+import { escolherItemNotaVenda } from './escolha';
+import { buscarNotaVendaNoCanal, registrarNotaVenda, removerNotaVenda } from './nota-venda';
 import { salvarRegra, sugestaoDeRegra } from './regras';
+import { notaPertenceADevolucao } from './situacao';
 
 const { db, sql } = criarDbTeste();
 const AGORA = new Date('2026-11-12T13:00:00Z');
@@ -308,5 +312,84 @@ describe('emissão da NF de devolução (spec §6.4, §8.6; contrato §5.7)', ()
     });
     const { notaFiscalId } = await pedir(dev.id);
     expect((await notaDe(notaFiscalId)).chavesReferenciadas).toEqual([chave]);
+  });
+});
+
+describe('(extra, E29) a devolução apagada e a reaberta não ganham NF pelo "Corrigir e reenviar" nem mexem na NF de venda', () => {
+  async function comNotaRejeitada() {
+    await configurarFiscalTeste(db, gestor, { naturezas: { DENTRO_ESTADO: 'Devolucao de venda REJEITAR' } });
+    const { dev, venda } = await devolucaoPronta();
+    const { notaFiscalId } = await pedir(dev.id);
+    await rodarTarefasFiscais(db, fila, AGORA);
+    expect((await notaDe(notaFiscalId)).situacao).toBe('REJEITADA');
+    await salvarRegra(db, sugestaoDeRegra('DEVOLUCAO_VENDA', 'DENTRO_ESTADO', 'SIMPLES'), gestor);
+    return { dev, venda, notaFiscalId };
+  }
+  const emissoes = () => fila.enviadas.filter((t) => t.nome === 'nfe.emitir').length;
+
+  it('apagada com NF rejeitada: reenviar, anexar, remover e escolher item são recusados; restaurada, o reenvio volta a valer', async () => {
+    const { dev, venda, notaFiscalId } = await comNotaRejeitada();
+    await apagarDevolucao(db, dev.id, gestor, AGORA);
+    const antes = emissoes();
+
+    await expect(reenviarNota(db, notaFiscalId, fiscal)).rejects.toThrow('Devolução não encontrada.');
+    expect((await notaDe(notaFiscalId)).situacao).toBe('REJEITADA');
+    expect(emissoes()).toBe(antes);
+    expect(await notaPertenceADevolucao(db, notaFiscalId, dev.id)).toBe(false);
+
+    const { xml } = xmlNotaVendaTeste({ itens: [{ codigo: 'FONE-01' }] });
+    await expect(registrarNotaVenda(db, dev.id, xml, 'ANEXO', fiscal)).rejects.toThrow('Devolução não encontrada.');
+    await expect(removerNotaVenda(db, dev.id, venda.notaVendaId, fiscal)).rejects.toThrow('Devolução não encontrada.');
+    await expect(escolherItemNotaVenda(db, dev.id, dev.itens[0].id, { notaVendaId: venda.notaVendaId, numeroItem: 1 }, fiscal)).rejects.toThrow(
+      'Devolução não encontrada.',
+    );
+
+    await restaurarDevolucao(db, dev.id, gestor, AGORA);
+    expect(await notaPertenceADevolucao(db, notaFiscalId, dev.id)).toBe(true);
+    await reenviarNota(db, notaFiscalId, fiscal);
+    expect((await notaDe(notaFiscalId)).situacao).toBe('PROCESSANDO');
+    expect(emissoes()).toBe(antes + 1);
+  });
+
+  it('a busca da NF de venda no ML não consulta o ML para a devolução apagada', async () => {
+    const dev = await criarDevolucaoNoEstoqueTeste(db, gestor, { canal: 'MERCADO_LIVRE', pedido: 'ML-APAGADA', unidades: [{ sku: 'FONE-01', destino: 'BOM' }] });
+    const obterXmlNotaVenda = vi.fn(async () => null);
+    definirConectorParaTestes('MERCADO_LIVRE', {
+      canal: 'MERCADO_LIVRE',
+      listarAtualizadasDesde: () => {
+        throw new Error('não usado neste teste');
+      },
+      obter: async () => {
+        throw new Error('não usado neste teste');
+      },
+      enviarResultadoConferencia: async () => {
+        throw new Error('não usado neste teste');
+      },
+      obterXmlNotaVenda,
+    });
+    await apagarDevolucao(db, dev.id, gestor, AGORA);
+    expect(await buscarNotaVendaNoCanal(db, dev.id, fiscal)).toEqual({ consultou: false, encontradas: 0 });
+    expect(obterXmlNotaVenda).not.toHaveBeenCalled();
+  });
+
+  it('reaberta (conferência) com NF rejeitada: o reenvio é recusado pelo status, e a NF continua rejeitada', async () => {
+    const { dev, notaFiscalId } = await comNotaRejeitada();
+    await reabrirConferencia(db, dev.id, gestor, AGORA);
+    const antes = emissoes();
+    await expect(reenviarNota(db, notaFiscalId, fiscal)).rejects.toThrow(
+      'A devolução está Aguardando conferência: a NF de devolução só sai em Aguardando NF.',
+    );
+    expect((await notaDe(notaFiscalId)).situacao).toBe('REJEITADA');
+    expect(emissoes()).toBe(antes);
+  });
+
+  it('no worker, a NF em processamento de uma devolução apagada vira rejeitada antes de ir à SEFAZ', async () => {
+    const { dev } = await devolucaoPronta();
+    const { notaFiscalId } = await pedir(dev.id);
+    // Só pelo banco: apagar recusa a NF em processamento (defesa em profundidade da montagem).
+    await db.update(devolucoes).set({ apagadaEm: AGORA, apagadaPor: gestor.id }).where(eq(devolucoes.id, dev.id));
+    await rodarTarefasFiscais(db, fila, AGORA);
+    expect(await notaDe(notaFiscalId)).toMatchObject({ situacao: 'REJEITADA', motivoRejeicao: 'Devolução não encontrada.' });
+    expect(emissor.enviadas).toEqual([]);
   });
 });

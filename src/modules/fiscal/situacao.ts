@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, notasFiscais } from '@/db/schema';
 import { formatarDataHora } from '@/lib/formatar';
+import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import type { TomSelo } from '@/modules/devolucoes/selos';
@@ -143,11 +144,12 @@ export async function obterSituacaoFiscal(db: DbOuTx, devolucaoId: string, agora
   };
 }
 
-/** As ações recebem o id da nota do formulário: confere que ela é desta devolução. */
+/** As ações recebem o id da nota do formulário: confere que ela é desta devolução, e (extra, E29) que ela não está apagada. */
 export async function notaPertenceADevolucao(db: DbOuTx, notaFiscalId: string, devolucaoId: string): Promise<boolean> {
   const [nota] = await db
     .select({ id: notasFiscais.id })
     .from(notasFiscais)
-    .where(and(eq(notasFiscais.id, notaFiscalId), eq(notasFiscais.devolucaoId, devolucaoId)));
+    .innerJoin(devolucoes, eq(devolucoes.id, notasFiscais.devolucaoId))
+    .where(and(eq(notasFiscais.id, notaFiscalId), eq(notasFiscais.devolucaoId, devolucaoId), devolucaoVisivel));
   return nota !== undefined;
 }

@@ -109,15 +109,33 @@ export async function solicitarEmissao(db: Db, alvo: AlvoEmissao, usuario: Usuar
   }
 }
 
-/** Contrato §5.7 e spec §8.6: "corrigir e reenviar" (REJEITADA → PROCESSANDO), com o mesmo `ref` e o ambiente atual. */
+/**
+ * Contrato §5.7 e spec §8.6: "corrigir e reenviar" (REJEITADA → PROCESSANDO), com o mesmo `ref` e o ambiente atual.
+ * (extra, E29) Na NF de devolução, trava a devolução antes da NF (a mesma ordem de apagar, reabrir, desfazer e cancelar,
+ * que travam a devolução primeiro) e recusa a apagada e a que saiu de Aguardando NF: a NF rejeitada não segura essas
+ * correções, e sem a trava o reenvio passaria por baixo delas (NF autorizada de uma devolução apagada ou reaberta).
+ */
 export async function reenviarNota(db: Db, notaFiscalId: string, usuario: UsuarioSessao): Promise<void> {
   exigirPodeEmitir(usuario);
   const config = await lerConfiguracaoFiscal(db);
   exigirEmissor(config.ambiente);
   await db.transaction(async (tx) => {
+    // A devolução da nota não muda (a NF de remessa do lote não tem devolução): dá para lê-la antes de travar.
+    const [previa] = await tx.select({ devolucaoId: notasFiscais.devolucaoId }).from(notasFiscais).where(eq(notasFiscais.id, notaFiscalId));
+    const [devolucao] = previa?.devolucaoId
+      ? await tx
+          .select({ status: devolucoes.status })
+          .from(devolucoes)
+          .where(and(eq(devolucoes.id, previa.devolucaoId), devolucaoVisivel))
+          .for('update')
+      : [];
+    if (previa?.devolucaoId && !devolucao) throw new ErroFiscal('Devolução não encontrada.');
     const nota = await obterNota(tx, notaFiscalId, { travar: true });
     if (!nota) throw new ErroFiscal('NF não encontrada.');
     if (nota.situacao !== 'REJEITADA') throw new ErroFiscal('Só uma NF rejeitada pode ser corrigida e reenviada.');
+    if (devolucao && devolucao.status !== 'AGUARDANDO_NF') {
+      throw new ErroFiscal(`A devolução está ${ROTULO_STATUS[devolucao.status]}: a NF de devolução só sai em Aguardando NF.`);
+    }
     exigirTransicaoNota({ de: 'REJEITADA', para: 'PROCESSANDO' });
     // Monta de novo: se a causa ainda está aí (regra, NF de venda, item sem par), o Fiscal vê agora.
     const montada = await montarNotaParaEmissao(tx, nota, nota.referenciaEmissor);
