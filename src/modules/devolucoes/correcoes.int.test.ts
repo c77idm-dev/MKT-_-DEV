@@ -824,13 +824,16 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
       expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'ENVIADA' });
     });
 
-    it('com o envio da contestação pedido (na fila), ela fica e a tela recebe o aviso', async () => {
+    it('com o envio da contestação pedido (na fila), ela sai junto, o evento registra e o aviso diz que o envio não vai', async () => {
       const dev = await conferidaEProcessada(['BOM', 'PROBLEMA']);
       await reabrirConferencia(db, dev.id, gestor, AGORA);
       // Estado de corrida: o Gestor pediu o envio de uma contestação nova no mesmo instante da reabertura.
       await db.insert(contestacoesCanal).values({ devolucaoId: dev.id, motivoCanal: 'SRF2', mensagem: 'Teste', revisadoPor: gestor.id });
-      await expect(encerrarPendente(db, dev.id, 'EXTRAVIADA', 'Perdido', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_pedida });
-      expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
+      const pedida = await contestacaoDe(dev.id);
+      await expect(encerrarPendente(db, dev.id, 'EXTRAVIADA', 'Perdido', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_pedida_cancelada });
+      expect(await contestacaoDe(dev.id)).toBeNull();
+      expect((await ultimoEvento(dev.id, 'extraviada'))?.dados).toMatchObject({ contestacaoDescartada: pedida?.id, contestacaoDescartadaEnvioPedido: true });
+      expect(await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
     });
 
     it('sem pendência no ML, o aviso é nulo; a contestação que FALHOU sai junto, com o registro no evento', async () => {

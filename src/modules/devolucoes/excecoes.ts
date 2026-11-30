@@ -55,8 +55,8 @@ const MENSAGEM_SO_GESTOR = 'Só o Gestor cancela ou marca como extraviada uma de
  * Spec §5.2: Pendente de chegada → Cancelada ou Extraviada, por ação manual do Gestor, com motivo no histórico.
  * (extra, emenda E29) Vale também em Aguardando conferência e Em conferência, só para o Gestor, e solta a trava da conferência.
  * Em Aguardando NF (já conferida) não vale: o Gestor reabre a conferência antes. O nome continua o da E24.
- * (revisão da E29) As pendências do ML saem junto: a contestação que ainda espera o Gestor é descartada (a enviada, ou já
- * pedida, fica e a tela avisa; a que falhou no envio sai junto) e o "OK" só pendente (modo bitbrain) sai de "Respostas para dar no ML", cada um com o seu evento.
+ * (revisão da E29) As pendências do ML saem junto: a contestação que ainda espera o Gestor é descartada (a enviada fica e a tela
+ * avisa; a que falhou no envio e a de envio pedido saem junto, e a tela diz que o envio não vai) e o "OK" só pendente (modo bitbrain) sai de "Respostas para dar no ML", cada um com o seu evento.
  * A devolução é lida com trava (FOR UPDATE): se dois Gestores agem ao mesmo tempo, só um vence e só um evento é gravado.
  */
 export async function encerrarPendente(
@@ -94,9 +94,9 @@ export async function encerrarPendente(
       .update(devolucoes)
       .set({ status: para, atualizadaEm: agora, ...(soltarTrava ? { conferenteId: null, conferenciaIniciadaEm: null } : {}) })
       .where(eq(devolucoes.id, id));
-    // A que falhou no envio sai junto (nada mais a envia); a enviada ou já pedida fica, e a tela avisa.
-    const antesDaContestacao = await contestacaoDa(tx, id);
-    const { descartada, aviso } = await descartarContestacao(tx, id, { incluirFalhou: true });
+    // A que falhou no envio e a de envio pedido saem junto (nada mais as envia; a tela avisa da pedida); só a enviada fica.
+    const antesDaContestacao = await contestacaoDa(tx, id, { travar: true });
+    const { descartada, aviso } = await descartarContestacao(tx, id, { encerrando: true });
     await descartarOkPendente(tx, id, agora, usuario.id, `Devolução ${para === 'CANCELADA' ? 'cancelada' : 'marcada como extraviada'} pelo Gestor.`);
     await registrarEvento(tx, {
       entidade: 'devolucao',
@@ -111,6 +111,7 @@ export async function encerrarPendente(
         depois: { status: para, ...(soltarTrava ? { conferenteId: null } : {}) },
         ...(descartada ? { contestacaoDescartada: descartada } : {}),
         ...(descartada && antesDaContestacao?.status === 'FALHOU' ? { contestacaoDescartadaFalhou: true } : {}),
+        ...(descartada && antesDaContestacao?.status === 'AGUARDANDO_GESTOR' && antesDaContestacao.revisadoPor ? { contestacaoDescartadaEnvioPedido: true } : {}),
       },
       em: agora,
     });
