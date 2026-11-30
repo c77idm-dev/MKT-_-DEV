@@ -29,9 +29,9 @@ function unidadesBom(p: Periodo): SQL | undefined {
   return and(eq(itensDevolucao.destino, 'BOM'), notInArray(itensDevolucao.status, ['PENDENTE', 'AUSENTE']), noPeriodo(dataDaUnidade, p), devolucaoVisivel);
 }
 
-/** Itens das retiradas do Full Conferidas (retiradas_full.concluida_em) cuja data na planilha cai no período. */
+/** Itens das retiradas do Full Conferidas (retiradas_full.concluida_em) cuja data na planilha cai no período. (extra, E30) Só o item com destino Estoque Bom; o Problema não entra. */
 function retiradasConferidas(p: Periodo): SQL | undefined {
-  return and(eq(retiradasFull.situacao, 'CONFERIDA'), noPeriodo(dataDoItem, p), retiradaVisivel);
+  return and(eq(retiradasFull.situacao, 'CONFERIDA'), eq(itensRetiradaFull.destino, 'BOM'), noPeriodo(dataDoItem, p), retiradaVisivel);
 }
 
 export type OpcoesLista = {

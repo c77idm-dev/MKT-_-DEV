@@ -12,6 +12,8 @@ export const ROTULOS_CORRECOES: Record<string, string> = {
   retirada_apagada: 'Retirada apagada (Gestor)',
   retirada_restaurada: 'Retirada restaurada (Gestor)',
   retirada_reaberta: 'Retirada reaberta (Gestor)',
+  // (extra, E30) O Gestor troca o destino de um item da retirada já conferida.
+  retirada_destino_trocado: 'Destino do item da retirada trocado (Gestor)',
   // O resultado do ML acompanha as correções (revisão da E29).
   ml_ok_pendente_descartado: '"OK" a responder no Mercado Livre retirado: a conferência mudou',
   ml_resultado_divergente: 'Resultado do Mercado Livre em conflito com o que já foi dado lá',

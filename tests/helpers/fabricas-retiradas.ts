@@ -1,12 +1,13 @@
 import type { DbOuTx } from '@/db/client';
 import { itensRetiradaFull, retiradasFull } from '@/db/schema';
+import type { MotivoItem } from '@/modules/devolucoes/dominio';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 
 /**
  * Melhoria 4: retirada do Full gravada direto no banco (o estado que a melhoria 3 deixa), sem a foto da etiqueta.
  * Não importe aqui nada que use a fila, o armazenamento ou o conector (o e2e importa este arquivo).
  */
-export type ItemRetiradaTeste = { produtoId?: string | null; eanLido?: string | null; descricao?: string | null; quantidade: number };
+export type ItemRetiradaTeste = { produtoId?: string | null; eanLido?: string | null; descricao?: string | null; quantidade: number; destino?: 'BOM' | 'PROBLEMA' | null; motivo?: MotivoItem | null; observacao?: string | null };
 
 export async function criarRetiradaTeste(
   db: DbOuTx,
@@ -31,6 +32,10 @@ export async function criarRetiradaTeste(
       eanLido: item.eanLido ?? null,
       descricao: item.descricao ?? null,
       quantidade: item.quantidade,
+      // (E30) Sem escolha: a retirada Conferida vale Bom (como o backfill da 0020); a Aberta fica "não decidido".
+      destino: item.destino === undefined ? (concluidaEm ? 'BOM' : null) : item.destino,
+      motivo: item.motivo ?? null,
+      observacao: item.observacao ?? null,
     });
   }
   return r;

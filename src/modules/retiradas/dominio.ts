@@ -3,6 +3,8 @@
  * Não é devolução. Sem imports com "@/": o drizzle-kit lê este arquivo pelo schema.
  */
 
+import { DESTINOS_ITEM, MOTIVOS_ITEM, type DestinoItem, type MotivoItem } from '../devolucoes/dominio';
+
 export const SITUACOES_RETIRADA = ['ABERTA', 'CONFERIDA'] as const;
 export type SituacaoRetirada = (typeof SITUACOES_RETIRADA)[number];
 
@@ -56,9 +58,33 @@ export function validarDescricao(bruta: string): string | null {
  * Uma retirada só com devoluções dadas pela etiqueta amarela (`chegadasEtiquetaAmarela`), sem item bipado, também
  * conclui; a entrada de estoque continua só com os itens bipados.
  */
-export function pendenciasParaConcluir(p: { fotoEtiqueta: boolean; itens: number; chegadasEtiquetaAmarela?: number }): string[] {
+export function pendenciasParaConcluir(p: { fotoEtiqueta: boolean; itens: number; chegadasEtiquetaAmarela?: number; semDestino?: number }): string[] {
   const faltas: string[] = [];
   if (!p.fotoEtiqueta) faltas.push('Tire a foto da etiqueta.');
   if (p.itens < 1 && (p.chegadasEtiquetaAmarela ?? 0) < 1) faltas.push('Bipe pelo menos 1 produto.');
+  // (extra, E30) Todo item precisa ter o destino decidido pelo Operador.
+  if ((p.semDestino ?? 0) > 0) {
+    faltas.push(p.semDestino === 1 ? 'Escolha o destino do item que falta: Estoque Bom ou Estoque Problema.' : `Escolha o destino dos ${p.semDestino} itens que faltam: Estoque Bom ou Estoque Problema.`);
+  }
   return faltas;
+}
+
+/** (extra, E30) Motivos do Estoque Problema da retirada: os da devolução, sem "Ausente" (o item bipado chegou). */
+export const MOTIVOS_PROBLEMA_RETIRADA: readonly MotivoItem[] = MOTIVOS_ITEM.filter((m) => m !== 'AUSENTE');
+export const TAMANHO_OBSERVACAO = 500;
+
+export type DecisaoItem = { destino: DestinoItem; motivo: MotivoItem | null; observacao: string | null };
+
+/**
+ * (extra, E30) Valida o que o Operador (ou o Gestor, ao corrigir) escolheu para o item: Bom não tem motivo; Problema exige
+ * um motivo da lista; a observação é opcional, até 500 caracteres (em branco vira nula).
+ */
+export function validarDecisaoItem(e: { destino: unknown; motivo?: unknown; observacao?: unknown }): DecisaoItem | { erro: string } {
+  if (!DESTINOS_ITEM.includes(e.destino as DestinoItem)) return { erro: 'Escolha Estoque Bom ou Estoque Problema.' };
+  const destino = e.destino as DestinoItem;
+  const observacao = typeof e.observacao === 'string' ? e.observacao.trim() : '';
+  if (observacao.length > TAMANHO_OBSERVACAO) return { erro: `A observação pode ter até ${TAMANHO_OBSERVACAO} caracteres.` };
+  if (destino === 'BOM') return { destino, motivo: null, observacao: observacao || null };
+  if (!MOTIVOS_PROBLEMA_RETIRADA.includes(e.motivo as MotivoItem)) return { erro: 'Escolha o motivo do Estoque Problema.' };
+  return { destino, motivo: e.motivo as MotivoItem, observacao: observacao || null };
 }

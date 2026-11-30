@@ -26,6 +26,7 @@ import {
   concluirRetirada,
   criarRetirada,
   darChegadaPelaEtiquetaAmarela,
+  decidirDestinoItem,
   procurarPelaEtiquetaAmarela,
   removerItem,
 } from './retiradas';
@@ -162,6 +163,9 @@ describe('concluirRetirada', () => {
     await enviarFoto(r.id);
     await expect(concluirRetirada(db, r.id, operador)).rejects.toThrow('Bipe pelo menos 1 produto.');
     await biparProduto(db, r.id, '123', 'Capinha', operador);
+    // (extra, E30) O item sem destino decidido segura a conclusão.
+    await expect(concluirRetirada(db, r.id, operador)).rejects.toThrow('Escolha o destino do item que falta: Estoque Bom ou Estoque Problema.');
+    await decidirDestinoItem(db, r.id, (await itensDe(r.id))[0].id, { destino: 'BOM' }, operador);
     const agora = new Date('2026-11-16T13:00:00Z');
     await concluirRetirada(db, r.id, operador, agora);
     const [linha] = await db.select().from(retiradasFull).where(eq(retiradasFull.id, r.id));
@@ -236,6 +240,7 @@ describe('separada das devoluções', () => {
     const r = await criarRetirada(db, 'FULLSEP', operador);
     await enviarFoto(r.id);
     await biparProduto(db, r.id, '123', 'Capinha', operador);
+    await decidirDestinoItem(db, r.id, (await itensDe(r.id))[0].id, { destino: 'BOM' }, operador);
     await concluirRetirada(db, r.id, operador);
     for (const coluna of await montarQuadro(db)) expect(coluna.total, coluna.titulo).toBe(0);
     expect((await buscarDevolucoes(db, {})).total).toBe(0);

@@ -5,6 +5,7 @@ import { ehUuid } from '@/lib/uuid';
 import { pode } from '@/modules/auth/permissoes';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from '@/modules/devolucoes/codigo-interno';
 import { darChegadaPeloPedido, procurarPeloPedidoML, type ResultadoRecebimento } from '@/modules/devolucoes/recebimento';
 import { registrarEvento } from '@/modules/historico/eventos';
@@ -17,6 +18,7 @@ import {
   pendenciasParaConcluir,
   TAMANHO_EAN,
   TAMANHO_ETIQUETA,
+  validarDecisaoItem,
   validarDescricao,
 } from './dominio';
 import { contarChegadasEtiquetaAmarela } from './consultas';
@@ -206,6 +208,50 @@ async function itemDaRetirada(tx: DbOuTx, retiradaId: string, itemId: string) {
   return item;
 }
 
+/**
+ * (extra, E30) O Operador decide para onde vai o item: Estoque Bom ou Estoque Problema (com motivo e observação). Grava ao
+ * escolher; o histórico guarda quem decidiu e quando quando o destino ou o motivo muda. Só na retirada Aberta.
+ */
+export async function decidirDestinoItem(
+  db: Db,
+  retiradaId: string,
+  itemId: string,
+  escolha: { destino: unknown; motivo?: unknown; observacao?: unknown },
+  usuario: UsuarioSessao,
+  agora: Date = new Date(),
+): Promise<void> {
+  exigirOperador(usuario);
+  const decisao = validarDecisaoItem(escolha);
+  if ('erro' in decisao) throw new ErroRetirada(decisao.erro);
+  await db.transaction(async (tx) => {
+    await travarAberta(tx, retiradaId);
+    if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    const [item] = await tx
+      .select({ destino: itensRetiradaFull.destino, motivo: itensRetiradaFull.motivo, observacao: itensRetiradaFull.observacao })
+      .from(itensRetiradaFull)
+      .where(and(eq(itensRetiradaFull.id, itemId), eq(itensRetiradaFull.retiradaId, retiradaId)))
+      .for('update');
+    if (!item) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    if (item.destino === decisao.destino && item.motivo === decisao.motivo && item.observacao === decisao.observacao) return;
+    await tx
+      .update(itensRetiradaFull)
+      .set({ destino: decisao.destino, motivo: decisao.motivo, observacao: decisao.observacao })
+      .where(eq(itensRetiradaFull.id, itemId));
+    // A observação sozinha não vira evento (seria um evento por letra salva); o destino e o motivo, sim.
+    if (item.destino === decisao.destino && item.motivo === decisao.motivo) return;
+    await registrarEvento(tx, {
+      entidade: 'retirada_full',
+      entidadeId: retiradaId,
+      acao: 'retirada_full_destino_decidido',
+      de: item.destino ? ROTULO_DESTINO[item.destino] : null,
+      para: ROTULO_DESTINO[decisao.destino],
+      usuarioId: usuario.id,
+      em: agora,
+      dados: { itemId, antes: { destino: item.destino, motivo: item.motivo }, depois: { destino: decisao.destino, motivo: decisao.motivo, observacao: decisao.observacao } },
+    });
+  });
+}
+
 /** "−" e "+" do item: a quantidade fica entre 1 e 9999 (para tirar o item, "Remover"). */
 export async function alterarQuantidade(db: Db, retiradaId: string, itemId: string, delta: 1 | -1, usuario: UsuarioSessao): Promise<void> {
   exigirOperador(usuario);
@@ -267,16 +313,22 @@ export async function concluirRetirada(db: Db, retiradaId: string, usuario: Usua
       .select({ total: sql<number>`count(*)::int` })
       .from(itensRetiradaFull)
       .where(eq(itensRetiradaFull.retiradaId, retiradaId));
+    // (extra, E30) Todo item precisa estar decidido (Bom ou Problema).
+    const [{ semDestino }] = await tx
+      .select({ semDestino: sql<number>`count(*)::int` })
+      .from(itensRetiradaFull)
+      .where(and(eq(itensRetiradaFull.retiradaId, retiradaId), sql`${itensRetiradaFull.destino} is null`));
     // A trava da retirada também segura "Dar chegada nesta devolução" (darChegadaPelaEtiquetaAmarela) até aqui.
     const chegadasEtiquetaAmarela = total > 0 ? 0 : await contarChegadasEtiquetaAmarela(tx, codigo);
-    const faltas = pendenciasParaConcluir({ fotoEtiqueta: Boolean(foto), itens: total, chegadasEtiquetaAmarela });
+    const faltas = pendenciasParaConcluir({ fotoEtiqueta: Boolean(foto), itens: total, chegadasEtiquetaAmarela, semDestino });
     if (faltas.length > 0) throw new ErroRetirada(faltas.join(' '));
     // (extra, E29, revisão) O item que já estava na planilha Volta ao armazém (retirada reaberta e concluída de novo) mantém a
     // primeira data; o item novo entra com a desta conclusão.
+    // (extra, E30) Só o item Bom entra na planilha; o Problema fica sem data (como na devolução).
     await tx
       .update(itensRetiradaFull)
       .set({ entrouNaPlanilhaEm: sql`coalesce(${itensRetiradaFull.entrouNaPlanilhaEm}, ${agora.toISOString()}::timestamptz)` })
-      .where(eq(itensRetiradaFull.retiradaId, retiradaId));
+      .where(and(eq(itensRetiradaFull.retiradaId, retiradaId), eq(itensRetiradaFull.destino, 'BOM')));
     await tx.update(retiradasFull).set({ situacao: 'CONFERIDA', concluidaEm: agora }).where(eq(retiradasFull.id, retiradaId));
     await registrarEvento(tx, {
       entidade: 'retirada_full',

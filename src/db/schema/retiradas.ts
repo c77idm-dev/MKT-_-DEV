@@ -3,6 +3,7 @@ import { bigserial, check, index, integer, pgEnum, pgTable, text, timestamp, uni
 import { SITUACOES_RETIRADA } from '../../modules/retiradas/dominio';
 import { usuarios } from './auth';
 import { produtos } from './catalogo';
+import { destinoItemEnum, motivoItemEnum } from './devolucoes';
 
 export const situacaoRetiradaEnum = pgEnum('situacao_retirada_full', SITUACOES_RETIRADA);
 
@@ -55,12 +56,26 @@ export const itensRetiradaFull = pgTable(
      * com ele. Reabrir e concluir de novo a mantém; o item novo ganha a da nova conclusão. Vazia: vale `concluida_em`.
      */
     entrouNaPlanilhaEm: timestamp('entrou_na_planilha_em', { withTimezone: true }),
+    /**
+     * (extra, E30) Para onde o Operador mandou o item: BOM ou PROBLEMA. Vazio = "ainda não decidido" (item novo, ou de
+     * retirada Aberta anterior à E30); a retirada só conclui com todos decididos. As já Conferidas foram marcadas BOM (0020).
+     */
+    destino: destinoItemEnum('destino'),
+    /** (extra, E30) Só no PROBLEMA, o mesmo conjunto de motivos da devolução (sem AUSENTE). */
+    motivo: motivoItemEnum('motivo'),
+    /** (extra, E30) Observação livre do Operador (até 500). */
+    observacao: text('observacao'),
     criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index('itens_retirada_full_retirada_idx').on(t.retiradaId),
     uniqueIndex('itens_retirada_full_produto_uq').on(t.retiradaId, t.produtoId).where(sql`"produto_id" is not null`),
     uniqueIndex('itens_retirada_full_ean_uq').on(t.retiradaId, t.eanLido).where(sql`"produto_id" is null`),
+    check(
+      'itens_retirada_full_destino_motivo',
+      sql`("destino" is null and "motivo" is null) or ("destino" = 'BOM' and "motivo" is null) or ("destino" = 'PROBLEMA' and "motivo" is not null and "motivo" <> 'AUSENTE')`,
+    ),
+    check('itens_retirada_full_observacao', sql`"observacao" is null or length("observacao") <= 500`),
     check('itens_retirada_full_quantidade', sql`"quantidade" > 0`),
     check('itens_retirada_full_descricao', sql`"produto_id" is not null or ("descricao" is not null and length(trim("descricao")) > 0)`),
   ],

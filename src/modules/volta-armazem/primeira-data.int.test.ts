@@ -10,7 +10,7 @@ import { iniciarConferencia } from '@/modules/conferencia/trava';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { desfazerChegada, reabrirConferencia, trocarDestinoItem } from '@/modules/devolucoes/correcoes';
 import { reabrirRetirada } from '@/modules/retiradas/correcoes';
-import { biparProduto, concluirRetirada } from '@/modules/retiradas/retiradas';
+import { biparProduto, concluirRetirada, decidirDestinoItem } from '@/modules/retiradas/retiradas';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoEmConferencia, criarEvidenciasCompletas } from '../../../tests/helpers/fabricas-conferencia';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
@@ -131,7 +131,7 @@ describe('retirada do Full: reabrir e concluir de novo', () => {
   }
 
   it('o item que já estava na planilha fica na data de antes; o item novo entra na data da nova conclusão', async () => {
-    const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '111', descricao: 'Fone', quantidade: 2 }], etiqueta: 'FULL-PRIMEIRA' });
+    const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '111', descricao: 'Fone', quantidade: 2, destino: 'BOM' }], etiqueta: 'FULL-PRIMEIRA' });
     await fotoDaEtiqueta(r.id);
     await concluirRetirada(db, r.id, operador, DIA_16);
     const descricoes = async (p: { de: string; ate: string }) => (await listarVoltaAoArmazem(db, p)).map((l) => l.descricao);
@@ -139,6 +139,8 @@ describe('retirada do Full: reabrir e concluir de novo', () => {
 
     await reabrirRetirada(db, r.id, gestor, DIA_18);
     await biparProduto(db, r.id, '222', 'Cabo', operador);
+    const cabo = (await db.select().from(itensRetiradaFull).where(eq(itensRetiradaFull.retiradaId, r.id))).find((i) => i.descricao === 'Cabo')!;
+    await decidirDestinoItem(db, r.id, cabo.id, { destino: 'BOM' }, operador);
     await concluirRetirada(db, r.id, operador, DIA_18);
 
     expect(await descricoes(D16)).toEqual(['Fone']);

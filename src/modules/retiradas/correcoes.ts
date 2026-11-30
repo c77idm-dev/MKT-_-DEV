@@ -1,12 +1,14 @@
 import { and, eq } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
-import { retiradasFull } from '@/db/schema';
+import { itensRetiradaFull, retiradasFull } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { registrarEvento } from '@/modules/historico/eventos';
+import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
+import { validarDecisaoItem } from './dominio';
 import { ErroRetirada } from './erros';
 
 /**
@@ -98,6 +100,63 @@ export async function restaurarRetirada(db: Db, retiradaId: string, usuario: Usu
         antes: { apagadaEm: r.apagadaEm.toISOString(), apagadaPor: r.apagadaPor },
         depois: { apagadaEm: null, apagadaPor: null },
         situacao: r.situacao,
+      },
+    });
+  });
+}
+
+/**
+ * (extra, E30) O Gestor troca o destino de um item da retirada já Conferida (Bom ↔ Problema, com motivo e observação).
+ * Retirada apagada não é achada (a trava só vê as visíveis); a Aberta é decidida pelo Operador na própria tela. Para Bom,
+ * o item entra na planilha Volta ao armazém com a data da conclusão (a primeira, se já a tinha); para Problema, sai dela
+ * e a data zera, como na devolução. Problema não vai a lote nem a NF: só fica marcado para os gestores.
+ */
+export async function trocarDestinoItemRetirada(
+  db: Db,
+  retiradaId: string,
+  itemId: string,
+  escolha: { destino: unknown; motivo?: unknown; observacao?: unknown },
+  usuario: UsuarioSessao,
+  agora: Date = new Date(),
+): Promise<void> {
+  exigirGestor(usuario, 'Só o Gestor troca o destino de um item da retirada.');
+  const decisao = validarDecisaoItem(escolha);
+  if ('erro' in decisao) throw new ErroRetirada(decisao.erro);
+  if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
+  await db.transaction(async (tx) => {
+    const r = await travar(tx, retiradaId);
+    if (r.situacao !== 'CONFERIDA') throw new ErroRetirada('Esta retirada está Aberta: o destino do item é decidido na própria tela da retirada.');
+    const [item] = await tx
+      .select({
+        destino: itensRetiradaFull.destino,
+        motivo: itensRetiradaFull.motivo,
+        observacao: itensRetiradaFull.observacao,
+        entrouNaPlanilhaEm: itensRetiradaFull.entrouNaPlanilhaEm,
+      })
+      .from(itensRetiradaFull)
+      .where(and(eq(itensRetiradaFull.id, itemId), eq(itensRetiradaFull.retiradaId, r.id)))
+      .for('update');
+    if (!item) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    if (item.destino === decisao.destino && item.motivo === decisao.motivo && item.observacao === decisao.observacao) {
+      throw new ErroRetirada('Nada mudou: o item já está assim.');
+    }
+    const entrouNaPlanilhaEm = decisao.destino === 'BOM' ? (item.entrouNaPlanilhaEm ?? r.concluidaEm) : null;
+    await tx
+      .update(itensRetiradaFull)
+      .set({ destino: decisao.destino, motivo: decisao.motivo, observacao: decisao.observacao, entrouNaPlanilhaEm })
+      .where(eq(itensRetiradaFull.id, itemId));
+    await registrarEvento(tx, {
+      entidade: 'retirada_full',
+      entidadeId: r.id,
+      acao: 'retirada_destino_trocado',
+      de: item.destino ? ROTULO_DESTINO[item.destino] : null,
+      para: ROTULO_DESTINO[decisao.destino],
+      usuarioId: usuario.id,
+      em: agora,
+      dados: {
+        itemId,
+        antes: { destino: item.destino, motivo: item.motivo, observacao: item.observacao },
+        depois: { destino: decisao.destino, motivo: decisao.motivo, observacao: decisao.observacao },
       },
     });
   });

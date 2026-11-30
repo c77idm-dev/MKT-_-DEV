@@ -56,14 +56,14 @@ const RESERVADAS: Record<string, string[]> = {
   // Melhoria 3 (retirada do Full): prefixo retirada_full_.
   retiradas: [
     'retirada_full_criada', 'retirada_full_item_incluido', 'retirada_full_quantidade_alterada', 'retirada_full_item_removido',
-    'retirada_full_concluida',
+    'retirada_full_concluida', 'retirada_full_destino_decidido',
   ],
   // Dossiê de provas (PDF) (extra, 19/11; emenda E23): prefixo dossie_.
   dossie: ['dossie_gerado'],
   // Corrigir (Gestor) e Apagadas (emenda E29, extra).
   correcoes: [
     'devolucao_apagada', 'devolucao_restaurada', 'destino_trocado', 'conferencia_reaberta', 'chegada_desfeita', 'dados_corrigidos',
-    'retirada_apagada', 'retirada_restaurada', 'retirada_reaberta',
+    'retirada_apagada', 'retirada_restaurada', 'retirada_reaberta', 'retirada_destino_trocado',
   ],
 };
 

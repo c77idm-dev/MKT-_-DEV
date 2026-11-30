@@ -5,4 +5,6 @@ export const ROTULOS_RETIRADAS: Record<string, string> = {
   retirada_full_quantidade_alterada: 'Quantidade do item alterada',
   retirada_full_item_removido: 'Item removido da retirada',
   retirada_full_concluida: 'Retirada conferida',
+  // (extra, E30) O Operador decide Estoque Bom ou Estoque Problema para cada item.
+  retirada_full_destino_decidido: 'Destino do item decidido',
 };

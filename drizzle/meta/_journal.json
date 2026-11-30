@@ -141,6 +141,13 @@
       "when": 1796051658743,
       "tag": "0019_data_da_planilha",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796059467300,
+      "tag": "0020_destino_retirada",
+      "breakpoints": true
     }
   ]
 }

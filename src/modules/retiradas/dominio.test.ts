@@ -5,6 +5,8 @@ import {
   normalizarEan,
   novaQuantidade,
   pendenciasParaConcluir,
+  MOTIVOS_PROBLEMA_RETIRADA,
+  validarDecisaoItem,
   ROTULO_SITUACAO_RETIRADA,
   validarDescricao,
 } from './dominio';
@@ -64,5 +66,23 @@ describe('retirada do Full: regras puras', () => {
     expect(normalizarEan(' 789 100 0000014 ')).toBe('7891000000014');
     expect(normalizarEan('abc')).toBe('ABC');
     expect(ROTULO_SITUACAO_RETIRADA).toEqual({ ABERTA: 'Aberta', CONFERIDA: 'Conferida' });
+  });
+
+  it('(extra, E30) concluir exige o destino de todos os itens', () => {
+    expect(pendenciasParaConcluir({ fotoEtiqueta: true, itens: 2, semDestino: 1 })).toEqual([
+      'Escolha o destino do item que falta: Estoque Bom ou Estoque Problema.',
+    ]);
+    expect(pendenciasParaConcluir({ fotoEtiqueta: true, itens: 3, semDestino: 2 })[0]).toMatch(/dos 2 itens/);
+    expect(pendenciasParaConcluir({ fotoEtiqueta: true, itens: 2, semDestino: 0 })).toEqual([]);
+  });
+
+  it('(extra, E30) validarDecisaoItem: Bom sem motivo; Problema exige motivo (sem Ausente); observação até 500', () => {
+    expect(validarDecisaoItem({ destino: 'BOM', motivo: 'AVARIADO', observacao: '  ok ' })).toEqual({ destino: 'BOM', motivo: null, observacao: 'ok' });
+    expect(validarDecisaoItem({ destino: 'PROBLEMA', motivo: 'AVARIADO', observacao: '' })).toEqual({ destino: 'PROBLEMA', motivo: 'AVARIADO', observacao: null });
+    expect(validarDecisaoItem({ destino: 'PROBLEMA' })).toEqual({ erro: 'Escolha o motivo do Estoque Problema.' });
+    expect(validarDecisaoItem({ destino: 'PROBLEMA', motivo: 'AUSENTE' })).toEqual({ erro: 'Escolha o motivo do Estoque Problema.' });
+    expect(validarDecisaoItem({ destino: 'X' })).toEqual({ erro: 'Escolha Estoque Bom ou Estoque Problema.' });
+    expect(validarDecisaoItem({ destino: 'BOM', observacao: 'x'.repeat(501) })).toEqual({ erro: 'A observação pode ter até 500 caracteres.' });
+    expect(MOTIVOS_PROBLEMA_RETIRADA).not.toContain('AUSENTE');
   });
 });

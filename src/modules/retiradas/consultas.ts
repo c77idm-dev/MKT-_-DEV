@@ -4,6 +4,7 @@ import type { DbOuTx } from '@/db/client';
 import { eventosHistorico, evidencias, itensRetiradaFull, produtos, retiradasFull, usuarios } from '@/db/schema';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import type { SituacaoProcessamento, TipoEvidencia } from '@/modules/midia/dominio';
+import type { DestinoItem, MotivoItem } from '@/modules/devolucoes/dominio';
 import type { SituacaoRetirada } from './dominio';
 
 export const POR_PAGINA_RETIRADAS = 20;
@@ -61,6 +62,10 @@ export type ItemRetiradaVista = {
   eanLido: string | null;
   quantidade: number;
   semCadastro: boolean;
+  /** (extra, E30) Null = ainda não decidido. */
+  destino: DestinoItem | null;
+  motivo: MotivoItem | null;
+  observacao: string | null;
 };
 
 export type EvidenciaRetirada = {
@@ -109,6 +114,9 @@ export async function listarItensRetirada(db: DbOuTx, retiradaId: string): Promi
       descricao: itensRetiradaFull.descricao,
       eanLido: itensRetiradaFull.eanLido,
       quantidade: itensRetiradaFull.quantidade,
+      destino: itensRetiradaFull.destino,
+      motivo: itensRetiradaFull.motivo,
+      observacao: itensRetiradaFull.observacao,
     })
     .from(itensRetiradaFull)
     .leftJoin(produtos, eq(produtos.id, itensRetiradaFull.produtoId))
@@ -122,6 +130,9 @@ export async function listarItensRetirada(db: DbOuTx, retiradaId: string): Promi
     eanLido: l.eanLido,
     quantidade: l.quantidade,
     semCadastro: l.produtoId === null,
+    destino: l.destino,
+    motivo: l.motivo,
+    observacao: l.observacao,
   }));
 }
 
@@ -153,4 +164,78 @@ export async function obterRetirada(db: DbOuTx, codigo: string, opcoes: { inclui
     contarChegadasEtiquetaAmarela(db, r.codigo),
   ]);
   return { ...r, itens, evidencias: fotos, chegadasEtiquetaAmarela };
+}
+
+export type ItemProblemaRetirada = {
+  itemId: string;
+  retiradaCodigo: string;
+  retiradaSituacao: SituacaoRetirada;
+  sku: string | null;
+  descricao: string;
+  eanLido: string | null;
+  quantidade: number;
+  motivo: MotivoItem;
+  observacao: string | null;
+  recebidaEm: Date;
+};
+
+/**
+ * (extra, E30) "Estoque Problema das retiradas": os itens que o Operador mandou para o Estoque Problema numa retirada do
+ * Full (Aberta ou Conferida; a apagada fica de fora), do mais novo ao mais antigo. Filtra por motivo e pelo código da
+ * retirada (parte do RF-…). Só para os gestores decidirem depois: não vai a lote nem a NF.
+ */
+export async function listarProblemasDeRetiradas(
+  db: DbOuTx,
+  opcoes: { pagina: number; porPagina?: number; motivo?: MotivoItem | null; codigo?: string },
+): Promise<{ itens: ItemProblemaRetirada[]; total: number }> {
+  const porPagina = opcoes.porPagina ?? POR_PAGINA_RETIRADAS;
+  const pagina = Math.max(1, opcoes.pagina);
+  const codigo = (opcoes.codigo ?? '').trim().replace(/[\\%_]/g, (c) => `\\${c}`);
+  const onde = and(
+    eq(itensRetiradaFull.destino, 'PROBLEMA'),
+    retiradaVisivel,
+    opcoes.motivo ? eq(itensRetiradaFull.motivo, opcoes.motivo) : undefined,
+    codigo ? sql`${retiradasFull.codigo} ilike ${`%${codigo}%`}` : undefined,
+  );
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(itensRetiradaFull)
+    .innerJoin(retiradasFull, eq(retiradasFull.id, itensRetiradaFull.retiradaId))
+    .where(onde);
+  const linhas = await db
+    .select({
+      itemId: itensRetiradaFull.id,
+      retiradaCodigo: retiradasFull.codigo,
+      retiradaSituacao: retiradasFull.situacao,
+      sku: produtos.sku,
+      descricaoProduto: produtos.descricao,
+      descricao: itensRetiradaFull.descricao,
+      eanLido: itensRetiradaFull.eanLido,
+      quantidade: itensRetiradaFull.quantidade,
+      motivo: itensRetiradaFull.motivo,
+      observacao: itensRetiradaFull.observacao,
+      recebidaEm: retiradasFull.recebidaEm,
+    })
+    .from(itensRetiradaFull)
+    .innerJoin(retiradasFull, eq(retiradasFull.id, itensRetiradaFull.retiradaId))
+    .leftJoin(produtos, eq(produtos.id, itensRetiradaFull.produtoId))
+    .where(onde)
+    .orderBy(desc(retiradasFull.numero), asc(itensRetiradaFull.criadoEm), asc(itensRetiradaFull.id))
+    .limit(porPagina)
+    .offset((pagina - 1) * porPagina);
+  return {
+    total,
+    itens: linhas.map((l) => ({
+      itemId: l.itemId,
+      retiradaCodigo: l.retiradaCodigo,
+      retiradaSituacao: l.retiradaSituacao,
+      sku: l.sku,
+      descricao: l.descricaoProduto ?? l.descricao ?? '',
+      eanLido: l.eanLido,
+      quantidade: l.quantidade,
+      motivo: l.motivo!,
+      observacao: l.observacao,
+      recebidaEm: l.recebidaEm,
+    })),
+  };
 }
