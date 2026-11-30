@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigserial, check, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigserial, check, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { SITUACOES_RETIRADA } from '../../modules/retiradas/dominio';
 import { usuarios } from './auth';
 import { produtos } from './catalogo';
@@ -69,8 +69,8 @@ export const itensRetiradaFull = pgTable(
   },
   (t) => [
     index('itens_retirada_full_retirada_idx').on(t.retiradaId),
-    uniqueIndex('itens_retirada_full_produto_uq').on(t.retiradaId, t.produtoId).where(sql`"produto_id" is not null`),
-    uniqueIndex('itens_retirada_full_ean_uq').on(t.retiradaId, t.eanLido).where(sql`"produto_id" is null`),
+    // (extra, E30) Sem UNIQUE por produto/EAN: o item dividido tem duas linhas do mesmo produto (uma por destino).
+    // A inclusão por EAN soma na linha existente sob a trava da retirada (FOR UPDATE).
     check(
       'itens_retirada_full_destino_motivo',
       sql`("destino" is null and "motivo" is null) or ("destino" = 'BOM' and "motivo" is null) or ("destino" = 'PROBLEMA' and "motivo" is not null and "motivo" <> 'AUSENTE')`,

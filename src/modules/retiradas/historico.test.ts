@@ -15,6 +15,12 @@ describe('detalheDoEventoRetirada (E30)', () => {
       'de Estoque Problema (Usado) para Estoque Bom',
     );
   });
+  it('(extra, E30) dividir e juntar dizem as quantidades', () => {
+    expect(detalheDoEventoRetirada('retirada_full_item_dividido', { itemId: 'i1', novaLinha: { quantidade: 1, destino: 'PROBLEMA', motivo: 'AVARIADO' } }, nome)).toBe(
+      'Fone: dividido: 1 unidade para Estoque Problema (Avariado)',
+    );
+    expect(detalheDoEventoRetirada('retirada_full_itens_juntados', { itemId: 'i1', depois: { quantidade: 5 } }, nome)).toBe('Fone: linhas juntadas (5 unidades)');
+  });
   it('outros eventos não têm detalhe', () => {
     expect(detalheDoEventoRetirada('retirada_full_concluida', null, nome)).toBeNull();
   });

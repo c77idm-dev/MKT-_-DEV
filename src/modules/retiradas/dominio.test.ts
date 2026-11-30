@@ -7,6 +7,7 @@ import {
   pendenciasParaConcluir,
   MOTIVOS_PROBLEMA_RETIRADA,
   validarDecisaoItem,
+  validarDivisao,
   ROTULO_SITUACAO_RETIRADA,
   validarDescricao,
 } from './dominio';
@@ -84,5 +85,19 @@ describe('retirada do Full: regras puras', () => {
     expect(validarDecisaoItem({ destino: 'X' })).toEqual({ erro: 'Escolha Estoque Bom ou Estoque Problema.' });
     expect(validarDecisaoItem({ destino: 'BOM', observacao: 'x'.repeat(501) })).toEqual({ erro: 'A observação pode ter até 500 caracteres.' });
     expect(MOTIVOS_PROBLEMA_RETIRADA).not.toContain('AUSENTE');
+  });
+
+  it('(extra, E30) validarDivisao: de 1 até quantidade − 1', () => {
+    expect(validarDivisao(5, 1)).toBe(1);
+    expect(validarDivisao(5, '4')).toBe(4);
+    for (const ruim of [0, 5, 6, -1, 1.5, 'x', null]) expect(validarDivisao(5, ruim)).toEqual({ erro: 'Diga quantas unidades vão para o Estoque Problema: de 1 até 4.' });
+    expect(validarDivisao(1, 1)).toEqual({ erro: 'Só dá para dividir um item com 2 ou mais unidades.' });
+  });
+
+  it('(extra, E30) o EAN bipado soma na linha que não é Problema; só Problema: na primeira', () => {
+    const l = (id: string, destino: 'BOM' | 'PROBLEMA' | null) => ({ id, produtoId: P1, eanLido: '1', destino });
+    expect(decidirLeitura([l('a', 'PROBLEMA'), l('b', 'BOM')], '1', P1)).toEqual({ tipo: 'somar', itemId: 'b' });
+    expect(decidirLeitura([l('a', 'BOM'), l('b', 'PROBLEMA')], '1', P1)).toEqual({ tipo: 'somar', itemId: 'a' });
+    expect(decidirLeitura([l('a', 'PROBLEMA'), l('b', 'PROBLEMA')], '1', P1)).toEqual({ tipo: 'somar', itemId: 'a' });
   });
 });

@@ -27,8 +27,16 @@ export function normalizarEan(bruto: string): string {
   return bruto.replace(/\s+/g, '').toUpperCase();
 }
 
-export type ItemLeitura = { id: string; produtoId: string | null; eanLido: string | null };
+export type ItemLeitura = { id: string; produtoId: string | null; eanLido: string | null; destino?: DestinoItem | null };
 export type DecisaoLeitura = { tipo: 'somar'; itemId: string } | { tipo: 'novo_produto'; produtoId: string } | { tipo: 'pedir_descricao' };
+
+/**
+ * (extra, E30) Com o item dividido há duas linhas do mesmo produto: o EAN bipado soma na primeira que não é Estoque Problema
+ * (na ordem de criação); só se todas forem Problema, na primeira.
+ */
+function preferirLinha<T extends { destino?: DestinoItem | null }>(linhas: T[]): T | undefined {
+  return linhas.find((l) => l.destino !== 'PROBLEMA') ?? linhas[0];
+}
 
 /**
  * O que fazer com um EAN bipado. Produto do cadastro: soma no item do produto (ou cria). Fora do cadastro: soma no item
@@ -36,10 +44,10 @@ export type DecisaoLeitura = { tipo: 'somar'; itemId: string } | { tipo: 'novo_p
  */
 export function decidirLeitura(itens: ItemLeitura[], ean: string, produtoId: string | null): DecisaoLeitura {
   if (produtoId) {
-    const doProduto = itens.find((i) => i.produtoId === produtoId);
+    const doProduto = preferirLinha(itens.filter((i) => i.produtoId === produtoId));
     return doProduto ? { tipo: 'somar', itemId: doProduto.id } : { tipo: 'novo_produto', produtoId };
   }
-  const semCadastro = itens.find((i) => i.produtoId === null && i.eanLido === ean);
+  const semCadastro = preferirLinha(itens.filter((i) => i.produtoId === null && i.eanLido === ean));
   return semCadastro ? { tipo: 'somar', itemId: semCadastro.id } : { tipo: 'pedir_descricao' };
 }
 
@@ -87,4 +95,17 @@ export function validarDecisaoItem(e: { destino: unknown; motivo?: unknown; obse
   if (destino === 'BOM') return { destino, motivo: null, observacao: observacao || null };
   if (!MOTIVOS_PROBLEMA_RETIRADA.includes(e.motivo as MotivoItem)) return { erro: 'Escolha o motivo do Estoque Problema.' };
   return { destino, motivo: e.motivo as MotivoItem, observacao: observacao || null };
+}
+
+/**
+ * (extra, E30) Dividir o item: quantas unidades vão para a nova linha (Estoque Problema). De 1 até quantidade − 1: a
+ * original fica com pelo menos 1 e a soma não muda. Devolve a quantidade, ou o erro em português.
+ */
+export function validarDivisao(quantidadeDoItem: number, pedida: unknown): number | { erro: string } {
+  if (quantidadeDoItem < 2) return { erro: 'Só dá para dividir um item com 2 ou mais unidades.' };
+  const n = typeof pedida === 'number' ? pedida : Number(pedida);
+  if (!Number.isInteger(n) || n < 1 || n > quantidadeDoItem - 1) {
+    return { erro: `Diga quantas unidades vão para o Estoque Problema: de 1 até ${quantidadeDoItem - 1}.` };
+  }
+  return n;
 }

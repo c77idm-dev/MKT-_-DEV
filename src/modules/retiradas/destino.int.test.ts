@@ -11,7 +11,7 @@ import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { listarItensRetirada, listarProblemasDeRetiradas, obterRetirada } from './consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from './correcoes';
-import { biparProduto, concluirRetirada, criarRetirada, decidirDestinoItem } from './retiradas';
+import { biparProduto, concluirRetirada, criarRetirada, decidirDestinoItem, dividirItem, juntarItem } from './retiradas';
 
 /**
  * (extra, E30) O Operador decide Estoque Bom ou Estoque Problema para cada item da retirada do Full; só o Bom entra na
@@ -282,5 +282,151 @@ describe('retiradas antigas e a migração 0020', () => {
     await expect(db.update(itensRetiradaFull).set({ destino: 'PROBLEMA', motivo: 'AUSENTE' }).where(eq(itensRetiradaFull.id, item.id))).rejects.toThrow();
     await expect(db.update(itensRetiradaFull).set({ destino: 'BOM', motivo: 'USADO' }).where(eq(itensRetiradaFull.id, item.id))).rejects.toThrow();
     await expect(db.update(itensRetiradaFull).set({ observacao: 'x'.repeat(501) }).where(eq(itensRetiradaFull.id, item.id))).rejects.toThrow();
+  });
+});
+
+describe('data da planilha do item que deixou de ser Bom (revisão da E30)', () => {
+  it('reabrir, o Operador muda Bom → Problema, concluir, o Gestor volta para Bom: entra na data da troca, não na primeira', async () => {
+    const r = await retiradaComDoisItens();
+    await decidirDestinoItem(db, r.id, r.fone.id, { destino: 'BOM' }, operador);
+    await decidirDestinoItem(db, r.id, r.cabo.id, { destino: 'BOM' }, operador);
+    await concluirRetirada(db, r.id, operador, DIA_16);
+    expect(await descricoes(D16)).toEqual(['Cabo', 'Fone']);
+    await reabrirRetirada(db, r.id, gestor, DIA_16);
+    await decidirDestinoItem(db, r.id, r.cabo.id, { destino: 'PROBLEMA', motivo: 'USADO' }, operador);
+    await concluirRetirada(db, r.id, operador, DIA_18);
+    expect((await itens(r.id))[1].entrouNaPlanilhaEm).toBeNull();
+    await trocarDestinoItemRetirada(db, r.id, r.cabo.id, { destino: 'BOM' }, gestor, DIA_18);
+    expect(await descricoes(D16)).toEqual(['Fone']);
+    expect(await descricoes(D18)).toEqual(['Cabo']);
+  });
+});
+
+describe('dividir e juntar o item (E30, extra)', () => {
+  async function cinco() {
+    const r = await criarRetirada(db, `FULL-${randomUUID().slice(0, 8)}`, operador);
+    await fotoDaEtiqueta(r.id);
+    await biparProduto(db, r.id, '111', 'Fone', operador);
+    const [item] = await itens(r.id);
+    await db.update(itensRetiradaFull).set({ quantidade: 5 }).where(eq(itensRetiradaFull.id, item.id));
+    return { ...r, item };
+  }
+  const soma = async (id: string) => (await itens(id)).reduce((n, i) => n + i.quantidade, 0);
+
+  it('5 → 4 + 1: a nova linha é do mesmo produto, Problema com motivo e observação; a soma não muda; o evento guarda antes e depois', async () => {
+    const r = await cinco();
+    const quando = new Date('2026-11-30T12:00:00Z');
+    const { novoItemId } = await dividirItem(db, r.id, r.item.id, { quantidade: 1, motivo: 'AVARIADO', observacao: ' rasgada ' }, operador, quando);
+    const linhas = await itens(r.id);
+    expect(linhas.map((i) => [i.quantidade, i.destino, i.motivo, i.observacao, i.descricao, i.eanLido])).toEqual([
+      [4, null, null, null, 'Fone', '111'],
+      [1, 'PROBLEMA', 'AVARIADO', 'rasgada', 'Fone', '111'],
+    ]);
+    expect(linhas[1].id).toBe(novoItemId);
+    expect(await soma(r.id)).toBe(5);
+    const ev = (await listarEventos(db, 'retirada_full', r.id)).find((e) => e.acao === 'retirada_full_item_dividido');
+    expect(ev).toMatchObject({
+      usuarioNome: operador.nome,
+      dados: { itemId: r.item.id, novoItemId, antes: { quantidade: 5 }, depois: { quantidade: 4 }, novaLinha: { quantidade: 1, destino: 'PROBLEMA', motivo: 'AVARIADO' } },
+    });
+  });
+
+  it('conclui com 4 Bom + 1 Problema: a planilha soma só as linhas Bom', async () => {
+    const r = await cinco();
+    await dividirItem(db, r.id, r.item.id, { quantidade: 1, motivo: 'USADO' }, operador);
+    await expect(concluirRetirada(db, r.id, operador)).rejects.toThrow('Escolha o destino do item que falta');
+    await decidirDestinoItem(db, r.id, r.item.id, { destino: 'BOM' }, operador);
+    await concluirRetirada(db, r.id, operador, DIA_16);
+    expect(await resumirVoltaAoArmazem(db, D16)).toEqual({ linhas: 1, unidades: 4 });
+    expect((await listarVoltaAoArmazem(db, D16)).map((l) => [l.descricao, l.quantidade])).toEqual([['Fone', 4]]);
+    expect((await listarProblemasDeRetiradas(db, { pagina: 1 })).itens.map((i) => [i.quantidade, i.motivo])).toEqual([[1, 'USADO']]);
+  });
+
+  it('recusa: quantidade inválida, item com 1 unidade, sem motivo, outra retirada, perfil, retirada conferida ou apagada', async () => {
+    const r = await cinco();
+    const msg = 'Diga quantas unidades vão para o Estoque Problema: de 1 até 4.';
+    for (const q of [0, 5, -2, 2.5, 'x']) await expect(dividirItem(db, r.id, r.item.id, { quantidade: q, motivo: 'USADO' }, operador)).rejects.toThrow(msg);
+    await expect(dividirItem(db, r.id, r.item.id, { quantidade: 1, motivo: null }, operador)).rejects.toThrow('Escolha o motivo');
+    await expect(dividirItem(db, r.id, r.item.id, { quantidade: 1, motivo: 'USADO' }, fiscal)).rejects.toThrow('Seu perfil não pode');
+    const outra = await cinco();
+    await expect(dividirItem(db, r.id, outra.item.id, { quantidade: 1, motivo: 'USADO' }, operador)).rejects.toThrow('Item não encontrado nesta retirada.');
+    const um = await retiradaComDoisItens();
+    await expect(dividirItem(db, um.id, um.fone.id, { quantidade: 1, motivo: 'USADO' }, operador)).rejects.toThrow('2 ou mais unidades');
+    expect(await soma(r.id)).toBe(5);
+    await apagarRetirada(db, r.id, gestor);
+    await expect(dividirItem(db, r.id, r.item.id, { quantidade: 1, motivo: 'USADO' }, operador)).rejects.toThrow('Retirada não encontrada.');
+    const c = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '9', descricao: 'X', quantidade: 3 }], concluidaEm: DIA_16 });
+    const [x] = await itens(c.id);
+    await expect(dividirItem(db, c.id, x.id, { quantidade: 1, motivo: 'USADO' }, operador)).rejects.toThrow('já foi conferida');
+    await expect(juntarItem(db, c.id, x.id, operador)).rejects.toThrow('já foi conferida');
+  });
+
+  it('juntar desfaz a divisão: soma de volta; destinos diferentes voltam a "não decidido"; iguais, mantém', async () => {
+    const r = await cinco();
+    const { novoItemId } = await dividirItem(db, r.id, r.item.id, { quantidade: 2, motivo: 'USADO' }, operador);
+    await expect(juntarItem(db, r.id, 'nao-uuid', operador)).rejects.toThrow('Item não encontrado');
+    await decidirDestinoItem(db, r.id, r.item.id, { destino: 'BOM' }, operador);
+    await juntarItem(db, r.id, novoItemId, operador);
+    expect((await itens(r.id)).map((i) => [i.quantidade, i.destino, i.motivo])).toEqual([[5, null, null]]);
+    await expect(juntarItem(db, r.id, r.item.id, operador)).rejects.toThrow('Não há outra linha deste produto');
+    const ev = (await listarEventos(db, 'retirada_full', r.id)).find((e) => e.acao === 'retirada_full_itens_juntados');
+    expect(ev?.dados).toMatchObject({ itemId: r.item.id, removidoId: novoItemId, depois: { quantidade: 5, destino: null } });
+
+    const outra = await cinco();
+    const d = await dividirItem(db, outra.id, outra.item.id, { quantidade: 2, motivo: 'USADO' }, operador);
+    await decidirDestinoItem(db, outra.id, outra.item.id, { destino: 'PROBLEMA', motivo: 'USADO' }, operador);
+    await juntarItem(db, outra.id, d.novoItemId, operador);
+    expect((await itens(outra.id)).map((i) => [i.quantidade, i.destino, i.motivo])).toEqual([[5, 'PROBLEMA', 'USADO']]);
+  });
+
+  it('bipar o EAN de novo soma na linha que não é Problema, sem criar uma 3ª linha', async () => {
+    const r = await cinco();
+    await dividirItem(db, r.id, r.item.id, { quantidade: 1, motivo: 'USADO' }, operador);
+    await biparProduto(db, r.id, '111', null, operador);
+    expect((await itens(r.id)).map((i) => [i.quantidade, i.destino])).toEqual([
+      [5, null],
+      [1, 'PROBLEMA'],
+    ]);
+  });
+
+  it('dividir e concluir ao mesmo tempo: a soma não muda e a retirada nunca fecha com item sem destino', async () => {
+    const r = await cinco();
+    await decidirDestinoItem(db, r.id, r.item.id, { destino: 'BOM' }, operador);
+    const [a, b] = await Promise.allSettled([
+      dividirItem(db, r.id, r.item.id, { quantidade: 2, motivo: 'USADO' }, operador),
+      concluirRetirada(db, r.id, operador, DIA_16),
+    ]);
+    expect(b.status).toBe('fulfilled');
+    const linhas = await itens(r.id);
+    expect(linhas.reduce((n, i) => n + i.quantidade, 0)).toBe(5);
+    expect(linhas.every((i) => i.destino !== null)).toBe(true);
+    expect(linhas).toHaveLength(a.status === 'fulfilled' ? 2 : 1);
+    expect((await obterRetirada(db, r.codigo))?.situacao).toBe('CONFERIDA');
+    const bom = linhas.filter((i) => i.destino === 'BOM').reduce((n, i) => n + i.quantidade, 0);
+    expect((await resumirVoltaAoArmazem(db, D16)).unidades).toBe(bom);
+  });
+
+  it('o Gestor troca o destino por linha na retirada conferida com o item dividido', async () => {
+    const r = await cinco();
+    const { novoItemId } = await dividirItem(db, r.id, r.item.id, { quantidade: 1, motivo: 'USADO' }, operador);
+    await decidirDestinoItem(db, r.id, r.item.id, { destino: 'BOM' }, operador);
+    await concluirRetirada(db, r.id, operador, DIA_16);
+    await trocarDestinoItemRetirada(db, r.id, novoItemId, { destino: 'BOM' }, gestor, DIA_18);
+    // Problema → Bom depois da conclusão: a linha entra com a data da conclusão (como na devolução).
+    expect((await listarVoltaAoArmazem(db, D16)).map((l) => l.quantidade).sort()).toEqual([1, 4]);
+    expect((await resumirVoltaAoArmazem(db, D18)).unidades).toBe(0);
+  });
+});
+
+describe('migração 0021: duas linhas do mesmo produto na retirada', () => {
+  it('o banco aceita (sem UNIQUE por produto ou EAN)', async () => {
+    const r = await criarRetiradaTeste(db, operador, {
+      itens: [
+        { eanLido: '1', descricao: 'Cabo', quantidade: 1 },
+        { eanLido: '1', descricao: 'Cabo', quantidade: 2 },
+      ],
+    });
+    expect(await itens(r.id)).toHaveLength(2);
+    expect(readFileSync('drizzle/0021_dividir_item.sql', 'utf8')).toContain('DROP INDEX');
   });
 });

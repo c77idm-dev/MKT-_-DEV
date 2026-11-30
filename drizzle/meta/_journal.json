@@ -148,6 +148,13 @@
       "when": 1796059467300,
       "tag": "0020_destino_retirada",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796063406316,
+      "tag": "0021_dividir_item",
+      "breakpoints": true
     }
   ]
 }

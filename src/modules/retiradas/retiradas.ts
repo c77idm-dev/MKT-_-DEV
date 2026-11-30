@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { evidencias, itensRetiradaFull, produtos, retiradasFull } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
@@ -15,10 +15,12 @@ import {
   decidirLeitura,
   normalizarEan,
   novaQuantidade,
+  QUANTIDADE_MAXIMA,
   pendenciasParaConcluir,
   TAMANHO_EAN,
   TAMANHO_ETIQUETA,
   validarDecisaoItem,
+  validarDivisao,
   validarDescricao,
 } from './dominio';
 import { contarChegadasEtiquetaAmarela } from './consultas';
@@ -154,9 +156,16 @@ export async function biparProduto(
           .limit(1)
       : [];
     const itens = await tx
-      .select({ id: itensRetiradaFull.id, produtoId: itensRetiradaFull.produtoId, eanLido: itensRetiradaFull.eanLido, quantidade: itensRetiradaFull.quantidade })
+      .select({
+        id: itensRetiradaFull.id,
+        produtoId: itensRetiradaFull.produtoId,
+        eanLido: itensRetiradaFull.eanLido,
+        quantidade: itensRetiradaFull.quantidade,
+        destino: itensRetiradaFull.destino,
+      })
       .from(itensRetiradaFull)
-      .where(eq(itensRetiradaFull.retiradaId, retiradaId));
+      .where(eq(itensRetiradaFull.retiradaId, retiradaId))
+      .orderBy(asc(itensRetiradaFull.criadoEm), asc(itensRetiradaFull.id));
     const decisao = decidirLeitura(itens, ean, produto?.id ?? null);
     if (decisao.tipo === 'somar') {
       const atual = itens.find((i) => i.id === decisao.itemId)!;
@@ -252,6 +261,124 @@ export async function decidirDestinoItem(
   });
 }
 
+/** O mesmo produto na retirada: o do cadastro, ou o "sem cadastro" com o mesmo EAN. */
+function mesmoProduto(a: { produtoId: string | null; eanLido: string | null }, b: { produtoId: string | null; eanLido: string | null }): boolean {
+  return a.produtoId !== null ? a.produtoId === b.produtoId : b.produtoId === null && a.eanLido === b.eanLido;
+}
+
+/**
+ * (extra, E30) Dividir o item: de um item com 2 ou mais unidades sai uma 2ª linha do mesmo produto (mesmo EAN e
+ * descrição), com a quantidade pedida, Estoque Problema, motivo e observação. A original perde essas unidades e fica com o
+ * destino que tinha. A soma das quantidades não muda. Uma transação, com a retirada travada (some junto de concluir).
+ * A foto do item fica na original; a nova linha tem a sua, opcional.
+ */
+export async function dividirItem(
+  db: Db,
+  retiradaId: string,
+  itemId: string,
+  p: { quantidade: unknown; motivo: unknown; observacao?: unknown },
+  usuario: UsuarioSessao,
+  agora: Date = new Date(),
+): Promise<{ novoItemId: string }> {
+  exigirOperador(usuario);
+  const decisao = validarDecisaoItem({ destino: 'PROBLEMA', motivo: p.motivo, observacao: p.observacao });
+  if ('erro' in decisao) throw new ErroRetirada(decisao.erro);
+  return db.transaction(async (tx) => {
+    await travarAberta(tx, retiradaId);
+    if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    const [item] = await tx
+      .select()
+      .from(itensRetiradaFull)
+      .where(and(eq(itensRetiradaFull.id, itemId), eq(itensRetiradaFull.retiradaId, retiradaId)))
+      .for('update');
+    if (!item) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    const q = validarDivisao(item.quantidade, p.quantidade);
+    if (typeof q !== 'number') throw new ErroRetirada(q.erro);
+    await tx.update(itensRetiradaFull).set({ quantidade: item.quantidade - q }).where(eq(itensRetiradaFull.id, item.id));
+    const [novo] = await tx
+      .insert(itensRetiradaFull)
+      .values({
+        retiradaId,
+        produtoId: item.produtoId,
+        eanLido: item.eanLido,
+        descricao: item.descricao,
+        quantidade: q,
+        destino: 'PROBLEMA',
+        motivo: decisao.motivo,
+        observacao: decisao.observacao,
+      })
+      .returning({ id: itensRetiradaFull.id });
+    await registrarEvento(tx, {
+      entidade: 'retirada_full',
+      entidadeId: retiradaId,
+      acao: 'retirada_full_item_dividido',
+      usuarioId: usuario.id,
+      em: agora,
+      dados: {
+        itemId: item.id,
+        novoItemId: novo.id,
+        antes: { quantidade: item.quantidade, destino: item.destino },
+        depois: { quantidade: item.quantidade - q, destino: item.destino },
+        novaLinha: { quantidade: q, destino: 'PROBLEMA', motivo: decisao.motivo, observacao: decisao.observacao },
+      },
+    });
+    return { novoItemId: novo.id };
+  });
+}
+
+/**
+ * (extra, E30) Desfaz a divisão: junta esta linha na outra linha do mesmo produto (a mais antiga), somando as
+ * quantidades (até 9999). A linha que sai perde a foto dela. Se os destinos eram diferentes, a linha que fica volta a "não
+ * decidido" (o Operador decide de novo); se eram iguais, fica como estava.
+ */
+export async function juntarItem(db: Db, retiradaId: string, itemId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
+  exigirOperador(usuario);
+  const arquivos = await db.transaction(async (tx) => {
+    await travarAberta(tx, retiradaId);
+    if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    const linhas = await tx
+      .select()
+      .from(itensRetiradaFull)
+      .where(eq(itensRetiradaFull.retiradaId, retiradaId))
+      .orderBy(asc(itensRetiradaFull.criadoEm), asc(itensRetiradaFull.id))
+      .for('update');
+    const saindo = linhas.find((l) => l.id === itemId);
+    if (!saindo) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    const ficando = linhas.find((l) => l.id !== saindo.id && mesmoProduto(l, saindo));
+    if (!ficando) throw new ErroRetirada('Não há outra linha deste produto para juntar.');
+    const soma = ficando.quantidade + saindo.quantidade;
+    if (soma > QUANTIDADE_MAXIMA) throw new ErroRetirada(`A soma passaria de ${QUANTIDADE_MAXIMA} unidades.`);
+    const igual = ficando.destino === saindo.destino && ficando.motivo === saindo.motivo;
+    const fotos = await tx
+      .select({ caminho: evidencias.caminho, provedor: evidencias.provedor, temporario: evidencias.caminhoTemporario })
+      .from(evidencias)
+      .where(eq(evidencias.itemRetiradaId, saindo.id));
+    await tx.delete(itensRetiradaFull).where(eq(itensRetiradaFull.id, saindo.id));
+    await tx
+      .update(itensRetiradaFull)
+      .set({ quantidade: soma, ...(igual ? {} : { destino: null, motivo: null }) })
+      .where(eq(itensRetiradaFull.id, ficando.id));
+    await registrarEvento(tx, {
+      entidade: 'retirada_full',
+      entidadeId: retiradaId,
+      acao: 'retirada_full_itens_juntados',
+      usuarioId: usuario.id,
+      em: agora,
+      dados: {
+        itemId: ficando.id,
+        removidoId: saindo.id,
+        antes: { quantidade: ficando.quantidade, destino: ficando.destino, removida: { quantidade: saindo.quantidade, destino: saindo.destino, motivo: saindo.motivo } },
+        depois: { quantidade: soma, destino: igual ? ficando.destino : null },
+      },
+    });
+    return fotos;
+  });
+  for (const a of arquivos) {
+    if (a.caminho && a.provedor) await armazenamentoDoProvedor(a.provedor).apagar(a.caminho).catch(() => undefined);
+    if (a.temporario) await apagarTemporario(a.temporario);
+  }
+}
+
 /** "−" e "+" do item: a quantidade fica entre 1 e 9999 (para tirar o item, "Remover"). */
 export async function alterarQuantidade(db: Db, retiradaId: string, itemId: string, delta: 1 | -1, usuario: UsuarioSessao): Promise<void> {
   exigirOperador(usuario);
@@ -329,6 +456,12 @@ export async function concluirRetirada(db: Db, retiradaId: string, usuario: Usua
       .update(itensRetiradaFull)
       .set({ entrouNaPlanilhaEm: sql`coalesce(${itensRetiradaFull.entrouNaPlanilhaEm}, ${agora.toISOString()}::timestamptz)` })
       .where(and(eq(itensRetiradaFull.retiradaId, retiradaId), eq(itensRetiradaFull.destino, 'BOM')));
+    // (extra, E30, revisão) O item que deixou de ser Bom (reaberta e mudado para Problema) perde a data: se o Gestor o trocar
+    // para Bom depois, ele entra na data da troca, não na da primeira conclusão.
+    await tx
+      .update(itensRetiradaFull)
+      .set({ entrouNaPlanilhaEm: null })
+      .where(and(eq(itensRetiradaFull.retiradaId, retiradaId), ne(itensRetiradaFull.destino, 'BOM')));
     await tx.update(retiradasFull).set({ situacao: 'CONFERIDA', concluidaEm: agora }).where(eq(retiradasFull.id, retiradaId));
     await registrarEvento(tx, {
       entidade: 'retirada_full',

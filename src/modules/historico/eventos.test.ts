@@ -56,7 +56,7 @@ const RESERVADAS: Record<string, string[]> = {
   // Melhoria 3 (retirada do Full): prefixo retirada_full_.
   retiradas: [
     'retirada_full_criada', 'retirada_full_item_incluido', 'retirada_full_quantidade_alterada', 'retirada_full_item_removido',
-    'retirada_full_concluida', 'retirada_full_destino_decidido',
+    'retirada_full_concluida', 'retirada_full_destino_decidido', 'retirada_full_item_dividido', 'retirada_full_itens_juntados',
   ],
   // Dossiê de provas (PDF) (extra, 19/11; emenda E23): prefixo dossie_.
   dossie: ['dossie_gerado'],
