@@ -805,6 +805,36 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
       expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'ENVIADA' });
     });
 
+    it('(revisão da E29) a contestação já enviada fica e a tela recebe o aviso; a pedida (envio na fila) também', async () => {
+      const dev = await conferidaML(['BOM', 'PROBLEMA']);
+      await processarResultadoConferencia(db, dev.id, AGORA);
+      await db.update(contestacoesCanal).set({ status: 'ENVIADA', revisadoPor: gestor.id, enviadaEm: AGORA }).where(eq(contestacoesCanal.devolucaoId, dev.id));
+      await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_enviada });
+
+      const outra = await conferidaML(['BOM', 'PROBLEMA']);
+      await processarResultadoConferencia(db, outra.id, AGORA);
+      await db.update(contestacoesCanal).set({ revisadoPor: gestor.id }).where(eq(contestacoesCanal.devolucaoId, outra.id));
+      await expect(encerrarPendente(db, outra.id, 'EXTRAVIADA', 'Perdido', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_pedida });
+      expect(await contestacaoDe(outra.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
+    });
+
+    it('(revisão da E29) sem pendência no ML, o aviso é nulo; a contestação que FALHOU sai junto, com o registro no evento', async () => {
+      const sem = await criarDevolucaoChegada(db, operador);
+      await expect(encerrarPendente(db, sem.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: null });
+
+      const dev = await conferidaML(['BOM', 'PROBLEMA']);
+      await processarResultadoConferencia(db, dev.id, AGORA);
+      const falhada = await contestacaoDe(dev.id);
+      await db
+        .update(contestacoesCanal)
+        .set({ status: 'FALHOU', revisadoPor: gestor.id, erro: 'O Mercado Livre recusou o envio' })
+        .where(eq(contestacoesCanal.devolucaoId, dev.id));
+      await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: null });
+      expect(await contestacaoDe(dev.id)).toBeNull();
+      expect((await ultimoEvento(dev.id, 'cancelada'))?.dados).toMatchObject({ contestacaoDescartada: falhada?.id, contestacaoDescartadaFalhou: true });
+      expect(await listarContestacoes(db, 'FALHOU', AGORA)).toEqual([]);
+    });
+
     it('"Enviar ao ML" recusa a contestação de uma devolução cancelada ou extraviada (inclusive a que sobrou de antes)', async () => {
       const dev = await conferidaML(['BOM', 'PROBLEMA']);
       await processarResultadoConferencia(db, dev.id, AGORA);

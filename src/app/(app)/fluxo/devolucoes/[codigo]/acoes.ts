@@ -33,16 +33,11 @@ export async function encerrarAcao(id: string, codigo: string, _anterior: Estado
   if (!CODIGO_VALIDO.test(codigo)) return NAO_ENCONTRADA;
   const para = textoDoForm(dados, 'para');
   if (para !== 'CANCELADA' && para !== 'EXTRAVIADA') return { erros: ['Escolha o novo status.'] };
-  try {
-    await encerrarPendente(obterDb(), id, para, textoDoForm(dados, 'motivo'), usuario);
-  } catch (erro) {
-    if (erro instanceof ErroDevolucao) return { erros: [erro.message] };
-    throw erro;
-  }
-  // (extra, E29) Antes da NF a devolução sai das etapas 2 a 4: o quadro também muda.
-  revalidatePath('/fluxo', 'layout');
-  // Os formulários somem depois do sucesso: a página mostra a confirmação (?ok=) e o foco não cai no <body>.
-  redirect(`/fluxo/devolucoes/${codigo}?ok=${para === 'CANCELADA' ? 'cancelada' : 'extraviada'}`);
+  const r = await corrigir(() => encerrarPendente(obterDb(), id, para, textoDoForm(dados, 'motivo'), usuario));
+  if (recusou(r)) return r;
+  // (extra, E29) Antes da NF a devolução sai das etapas 2 a 4: o quadro também muda. Os formulários somem depois do
+  // sucesso: a página mostra a confirmação (?ok=), com o aviso da contestação que ficou no ML, e o foco não cai no <body>.
+  voltarAoDetalhe(codigo, para === 'CANCELADA' ? 'cancelada' : 'extraviada', r);
 }
 
 export async function identificarAcao(id: string, codigo: string, _anterior: EstadoAcaoGestor, dados: FormData): Promise<EstadoAcaoGestor> {

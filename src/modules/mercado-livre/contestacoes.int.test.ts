@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { ErroML } from '@/conectores/marketplace/mercadolivre/cliente';
 import { ErroMotivoIndisponivel } from '@/conectores/marketplace/mercadolivre/erros';
 import { definirConectorParaTestes } from '@/conectores/marketplace/registro';
-import { contestacoesCanal } from '@/db/schema';
+import { contestacoesCanal, devolucoes } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import type { MotivoItem } from '@/modules/devolucoes/dominio';
 import { FilaMemoria } from '@/modules/fila/fila';
@@ -141,6 +141,22 @@ describe('enviarContestacao (tarefa ml.enviar-contestacao)', () => {
     expect(await contestacao(c.id)).toMatchObject({ status: 'ENVIADA', enviadaEm: AGORA, erro: null });
     expect(await acoes(d.id)).toContain('contestacao_enviada');
     expect(await enviarContestacao(db, c.id, { agora: AGORA, ultimaTentativa: false })).toBe('ignorada');
+  });
+
+  it('(E29) devolução cancelada ou extraviada depois do pedido de envio: nada vai ao ML, a contestação sai e o histórico diz por quê', async () => {
+    for (const status of ['CANCELADA', 'EXTRAVIADA'] as const) {
+      const { c, d, fotos } = await contestacaoTeste();
+      await revisar(c.id, { evidencias: fotos.map((f) => f.id) });
+      await db.update(devolucoes).set({ status }).where(eq(devolucoes.id, d.id));
+      expect(await enviarContestacao(db, c.id, { agora: AGORA, ultimaTentativa: false })).toBe('ignorada');
+      expect(conector.enviados).toEqual([]);
+      expect(await contestacao(c.id)).toBeUndefined();
+      const evento = (await listarEventos(db, 'devolucao', d.id)).find((e) => e.acao === 'contestacao_descartada');
+      expect(evento?.dados).toMatchObject({
+        contestacaoId: c.id,
+        motivo: `A devolução está ${status === 'CANCELADA' ? 'cancelada' : 'extraviada'}: a contestação dela não vai ao Mercado Livre.`,
+      });
+    }
   });
 
   it('envio não pedido (sem revisão): ignorada', async () => {

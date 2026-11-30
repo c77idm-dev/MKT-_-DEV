@@ -254,10 +254,15 @@ export function validarRevisao(e: EntradaRevisao, fotosPermitidas: ReadonlySet<s
 }
 
 /** (revisão da E29) A devolução cancelada ou extraviada saiu do fluxo: a contestação dela não vai ao ML. */
+function mensagemForaDoFluxo(status: StatusDevolucao): string | null {
+  return status === 'CANCELADA' || status === 'EXTRAVIADA'
+    ? `A devolução está ${rotuloStatus(status).toLowerCase()}: a contestação dela não vai ao Mercado Livre.`
+    : null;
+}
+
 function exigirDevolucaoNoFluxo(status: StatusDevolucao): void {
-  if (status === 'CANCELADA' || status === 'EXTRAVIADA') {
-    throw new ErroContestacao([`A devolução está ${rotuloStatus(status).toLowerCase()}: a contestação dela não vai ao Mercado Livre.`]);
-  }
+  const mensagem = mensagemForaDoFluxo(status);
+  if (mensagem) throw new ErroContestacao([mensagem]);
 }
 
 /**
@@ -350,6 +355,7 @@ export async function enviarContestacao(db: DbOuTx, id: string, o: { agora: Date
     .select({
       devolucaoId: contestacoesCanal.devolucaoId,
       codigo: devolucoes.codigo,
+      statusDevolucao: devolucoes.status,
       status: contestacoesCanal.status,
       revisadoPor: contestacoesCanal.revisadoPor,
       motivo: contestacoesCanal.motivoCanal,
@@ -362,6 +368,27 @@ export async function enviarContestacao(db: DbOuTx, id: string, o: { agora: Date
     .innerJoin(devolucoes, eq(devolucoes.id, contestacoesCanal.devolucaoId))
     .where(eq(contestacoesCanal.id, id));
   if (!c || c.status !== 'AGUARDANDO_GESTOR' || !c.revisadoPor) return 'ignorada';
+  // (extra, E29, revisão) A devolução cancelada ou extraviada depois do pedido de envio: nada vai ao ML. A contestação sai
+  // da lista (ninguém a enviaria mais), com o motivo no histórico.
+  const foraDoFluxo = mensagemForaDoFluxo(c.statusDevolucao);
+  if (foraDoFluxo) {
+    await db.transaction(async (tx) => {
+      const [apagada] = await tx
+        .delete(contestacoesCanal)
+        .where(and(eq(contestacoesCanal.id, id), eq(contestacoesCanal.status, 'AGUARDANDO_GESTOR')))
+        .returning({ id: contestacoesCanal.id });
+      if (!apagada) return;
+      await registrarEvento(tx, {
+        entidade: 'devolucao',
+        entidadeId: c.devolucaoId,
+        acao: 'contestacao_descartada',
+        usuarioId: null,
+        dados: { contestacaoId: id, motivo: foraDoFluxo },
+        em: o.agora,
+      });
+    });
+    return 'ignorada';
+  }
 
   const falhar = async (mensagem: string): Promise<ResultadoEnvio> => {
     await db.transaction(async (tx) => {

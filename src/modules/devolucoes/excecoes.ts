@@ -8,7 +8,8 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { idsDosProdutos } from '@/modules/catalogo/produtos';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { descartarOkPendente } from '@/modules/mercado-livre/resultado';
-import { descartarContestacao } from './contestacao-correcao';
+import type { ResultadoCorrecao } from './correcoes';
+import { contestacaoDa, descartarContestacao } from './contestacao-correcao';
 import {
   chavePedido,
   codigosAtivosPorPedido,
@@ -52,7 +53,7 @@ const MENSAGEM_SO_GESTOR = 'Só o Gestor cancela ou marca como extraviada uma de
  * (extra, emenda E29) Vale também em Aguardando conferência, Em conferência e Aguardando NF (sem NF em processamento ou
  * autorizada), só para o Gestor, e solta a trava da conferência. O nome continua o da E24.
  * (revisão da E29) As pendências do ML saem junto: a contestação que ainda espera o Gestor é descartada (a enviada, ou já
- * pedida, fica) e o "OK" só pendente (modo bitbrain) sai de "Respostas para dar no ML", cada um com o seu evento.
+ * pedida, fica e a tela avisa; a que falhou no envio sai junto) e o "OK" só pendente (modo bitbrain) sai de "Respostas para dar no ML", cada um com o seu evento.
  * A devolução é lida com trava (FOR UPDATE): se dois Gestores agem ao mesmo tempo, só um vence e só um evento é gravado.
  */
 export async function encerrarPendente(
@@ -62,13 +63,13 @@ export async function encerrarPendente(
   motivoBruto: string,
   usuario: UsuarioSessao,
   agora: Date = new Date(),
-): Promise<void> {
+): Promise<ResultadoCorrecao> {
   exigirTransicao({ de: 'PENDENTE_CHEGADA', para, ator: usuario.perfil }, MENSAGEM_SO_GESTOR);
   const motivo = motivoBruto.trim();
   if (motivo.length < 3) throw new ErroDevolucao('Explique o motivo (pelo menos 3 letras).');
   if (motivo.length > 500) throw new ErroDevolucao('Motivo: no máximo 500 caracteres.');
   if (!ehUuid(id)) throw new ErroDevolucao('Devolução não encontrada.');
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [d] = await travandoComEsperaCurta(tx, () =>
       tx
         .select({ status: devolucoes.status, conferenteId: devolucoes.conferenteId })
@@ -89,7 +90,9 @@ export async function encerrarPendente(
       .update(devolucoes)
       .set({ status: para, atualizadaEm: agora, ...(soltarTrava ? { conferenteId: null, conferenciaIniciadaEm: null } : {}) })
       .where(eq(devolucoes.id, id));
-    const { descartada } = await descartarContestacao(tx, id);
+    // A que falhou no envio sai junto (nada mais a envia); a enviada ou já pedida fica, e a tela avisa.
+    const antesDaContestacao = await contestacaoDa(tx, id);
+    const { descartada, aviso } = await descartarContestacao(tx, id, { incluirFalhou: true });
     await descartarOkPendente(tx, id, agora, usuario.id, `Devolução ${para === 'CANCELADA' ? 'cancelada' : 'marcada como extraviada'} pelo Gestor.`);
     await registrarEvento(tx, {
       entidade: 'devolucao',
@@ -103,9 +106,11 @@ export async function encerrarPendente(
         antes: { status: d.status, ...(soltarTrava ? { conferenteId: d.conferenteId } : {}) },
         depois: { status: para, ...(soltarTrava ? { conferenteId: null } : {}) },
         ...(descartada ? { contestacaoDescartada: descartada } : {}),
+        ...(descartada && antesDaContestacao?.status === 'FALHOU' ? { contestacaoDescartadaFalhou: true } : {}),
       },
       em: agora,
     });
+    return { aviso };
   });
 }
 

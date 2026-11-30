@@ -27,14 +27,28 @@ export function avisoDaContestacao(c: Contestacao): string {
 /**
  * Descarta a contestação que ainda espera o Gestor (AGUARDANDO_GESTOR sem envio pedido). O DELETE é condicional: se o
  * Gestor pediu o envio no mesmo instante, ela fica e volta o aviso.
+ * `incluirFalhou` (cancelar ou extraviar a devolução): a que FALHOU no envio também sai, porque ninguém mais a enviaria
+ * (`enviarContestacao` recusa a devolução cancelada) e ela ficaria para sempre em Contestações.
  */
-export async function descartarContestacao(tx: DbOuTx, devolucaoId: string): Promise<{ descartada: string | null; aviso: string | null }> {
+export async function descartarContestacao(
+  tx: DbOuTx,
+  devolucaoId: string,
+  opcoes: { incluirFalhou?: boolean } = {},
+): Promise<{ descartada: string | null; aviso: string | null }> {
   const c = await contestacaoDa(tx, devolucaoId);
   if (!c) return { descartada: null, aviso: null };
-  if (c.status !== 'AGUARDANDO_GESTOR' || c.revisadoPor !== null) return { descartada: null, aviso: avisoDaContestacao(c) };
+  const falhouSemEnvio = opcoes.incluirFalhou === true && c.status === 'FALHOU';
+  if (!falhouSemEnvio && (c.status !== 'AGUARDANDO_GESTOR' || c.revisadoPor !== null)) return { descartada: null, aviso: avisoDaContestacao(c) };
   const [apagada] = await tx
     .delete(contestacoesCanal)
-    .where(and(eq(contestacoesCanal.id, c.id), eq(contestacoesCanal.status, 'AGUARDANDO_GESTOR'), isNull(contestacoesCanal.revisadoPor)))
+    .where(
+      and(
+        eq(contestacoesCanal.id, c.id),
+        falhouSemEnvio
+          ? eq(contestacoesCanal.status, 'FALHOU')
+          : and(eq(contestacoesCanal.status, 'AGUARDANDO_GESTOR'), isNull(contestacoesCanal.revisadoPor)),
+      ),
+    )
     .returning({ id: contestacoesCanal.id });
   if (apagada) return { descartada: apagada.id, aviso: null };
   const atual = await contestacaoDa(tx, devolucaoId);
