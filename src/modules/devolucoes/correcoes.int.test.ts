@@ -512,8 +512,8 @@ describe('4. corrigirDados', () => {
   });
 });
 
-describe('5. encerrarPendente estendido (antes da NF)', () => {
-  it('cancela em Aguardando conferência, marca extraviada em Em conferência (soltando a trava) e cancela em Aguardando NF', async () => {
+describe('5. encerrarPendente estendido (antes de a conferência terminar)', () => {
+  it('cancela em Aguardando conferência e marca extraviada em Em conferência (soltando a trava); em Aguardando NF, só depois de reabrir a conferência', async () => {
     const chegou = await criarDevolucaoChegada(db, operador);
     await encerrarPendente(db, chegou.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA);
     expect(await linhaDevolucao(chegou.id)).toMatchObject({ status: 'CANCELADA' });
@@ -528,6 +528,13 @@ describe('5. encerrarPendente estendido (antes da NF)', () => {
     expect(await linhaDevolucao(conferindo.id)).toMatchObject({ status: 'EXTRAVIADA', conferenteId: null, conferenciaIniciadaEm: null });
 
     const aguardandoNf = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
+    for (const para of ['CANCELADA', 'EXTRAVIADA'] as const) {
+      await expect(encerrarPendente(db, aguardandoNf.id, para, 'O ML cancelou', gestor, AGORA)).rejects.toThrow(
+        'Para cancelar uma devolução já conferida, reabra a conferência primeiro.',
+      );
+    }
+    expect(await linhaDevolucao(aguardandoNf.id)).toMatchObject({ status: 'AGUARDANDO_NF' });
+    await reabrirConferencia(db, aguardandoNf.id, gestor, AGORA);
     await encerrarPendente(db, aguardandoNf.id, 'CANCELADA', 'O ML cancelou', gestor, AGORA);
     expect(await linhaDevolucao(aguardandoNf.id)).toMatchObject({ status: 'CANCELADA' });
   });
@@ -536,11 +543,12 @@ describe('5. encerrarPendente estendido (antes da NF)', () => {
     const processando = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
     await notaDeDevolucao(processando.id, 'PROCESSANDO');
     await expect(encerrarPendente(db, processando.id, 'CANCELADA', 'Tarde demais', gestor, AGORA)).rejects.toThrow(
-      'A NF de devolução está em processamento: espere o resultado antes de corrigir.',
+      'Para cancelar uma devolução já conferida, reabra a conferência primeiro.',
     );
+    await expect(reabrirConferencia(db, processando.id, gestor, AGORA)).rejects.toThrow('A NF de devolução está em processamento: espere o resultado antes de corrigir.');
     const concluida = await depoisDaNf([{ destino: 'BOM' }]);
     await expect(encerrarPendente(db, concluida.id, 'CANCELADA', 'Tarde demais', gestor, AGORA)).rejects.toThrow(
-      'Só dá para cancelar ou marcar como extraviada uma devolução antes da NF (Pendente de chegada, Aguardando conferência, Em conferência ou Aguardando NF).',
+      'Só dá para cancelar ou marcar como extraviada uma devolução Pendente de chegada, em Aguardando conferência ou Em conferência.',
     );
   });
 });
@@ -775,60 +783,67 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     await expect(desfazerChegada(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.ok_enviado });
   });
 
-  describe('cancelar ou marcar como extraviada em Aguardando NF leva as pendências do ML junto', () => {
-    it('a contestação que espera o Gestor é descartada, com o id no histórico; "Contestações" fica sem ela', async () => {
-      const dev = await conferidaML(['BOM', 'PROBLEMA']);
-      expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('contestacao_criada');
+  describe('cancelar ou marcar como extraviada leva as pendências do ML junto (a conferência já conferida é reaberta antes)', () => {
+    /** Conferida e com o resultado já processado; para cancelar, o Gestor reabre a conferência antes. */
+    async function conferidaEProcessada(decisoes: ('BOM' | 'PROBLEMA')[]) {
+      const dev = await conferidaML(decisoes);
+      await processarResultadoConferencia(db, dev.id, AGORA);
+      return dev;
+    }
+
+    it('em Aguardando NF o servidor recusa e manda reabrir a conferência; depois de reabrir, a contestação que esperava o Gestor já saiu e cancelar funciona', async () => {
+      const dev = await conferidaEProcessada(['BOM', 'PROBLEMA']);
       const aberta = await contestacaoDe(dev.id);
-      await encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA);
+      await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).rejects.toThrow(
+        'Para cancelar uma devolução já conferida, reabra a conferência primeiro.',
+      );
+      expect(await contestacaoDe(dev.id)).toMatchObject({ id: aberta?.id });
+      await reabrirConferencia(db, dev.id, gestor, AGORA);
       expect(await contestacaoDe(dev.id)).toBeNull();
-      expect((await ultimoEvento(dev.id, 'cancelada'))?.dados).toMatchObject({ contestacaoDescartada: aberta?.id });
+      await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: null });
       expect(await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
     });
 
-    it('bitbrain: o "OK" só pendente sai de "Respostas para dar no ML", com o evento', async () => {
+    it('bitbrain: reabrir já tira o "OK" só pendente de "Respostas para dar no ML"; cancelar não o devolve', async () => {
       usarModoBitbrain();
       const dev = await conferidaML(['BOM']);
       expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
       expect(await pendente(dev.id)).toBe('OK');
+      await reabrirConferencia(db, dev.id, gestor, AGORA);
       await encerrarPendente(db, dev.id, 'EXTRAVIADA', 'Perdido pela transportadora', gestor, AGORA);
       expect(await pendente(dev.id)).toBeNull();
       expect(await listarOkPendentes(db)).toEqual([]);
-      expect(await ultimoEvento(dev.id, 'ml_ok_pendente_descartado')).toMatchObject({ dados: { motivo: 'Devolução marcada como extraviada pelo Gestor.' } });
+      expect(await ultimoEvento(dev.id, 'ml_ok_pendente_descartado')).toMatchObject({ dados: { motivo: 'Conferência reaberta pelo Gestor.' } });
     });
 
-    it('a contestação já enviada ao ML fica', async () => {
-      const dev = await conferidaML(['BOM', 'PROBLEMA']);
-      await processarResultadoConferencia(db, dev.id, AGORA);
+    it('a contestação já enviada ao ML fica e a tela recebe o aviso', async () => {
+      const dev = await conferidaEProcessada(['BOM', 'PROBLEMA']);
       await db.update(contestacoesCanal).set({ status: 'ENVIADA', revisadoPor: gestor.id, enviadaEm: AGORA }).where(eq(contestacoesCanal.devolucaoId, dev.id));
-      await encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA);
+      await reabrirConferencia(db, dev.id, gestor, AGORA);
+      await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_enviada });
       expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'ENVIADA' });
     });
 
-    it('(revisão da E29) a contestação já enviada fica e a tela recebe o aviso; a pedida (envio na fila) também', async () => {
-      const dev = await conferidaML(['BOM', 'PROBLEMA']);
-      await processarResultadoConferencia(db, dev.id, AGORA);
-      await db.update(contestacoesCanal).set({ status: 'ENVIADA', revisadoPor: gestor.id, enviadaEm: AGORA }).where(eq(contestacoesCanal.devolucaoId, dev.id));
-      await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_enviada });
-
-      const outra = await conferidaML(['BOM', 'PROBLEMA']);
-      await processarResultadoConferencia(db, outra.id, AGORA);
-      await db.update(contestacoesCanal).set({ revisadoPor: gestor.id }).where(eq(contestacoesCanal.devolucaoId, outra.id));
-      await expect(encerrarPendente(db, outra.id, 'EXTRAVIADA', 'Perdido', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_pedida });
-      expect(await contestacaoDe(outra.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
+    it('com o envio da contestação pedido (na fila), ela fica e a tela recebe o aviso', async () => {
+      const dev = await conferidaEProcessada(['BOM', 'PROBLEMA']);
+      await reabrirConferencia(db, dev.id, gestor, AGORA);
+      // Estado de corrida: o Gestor pediu o envio de uma contestação nova no mesmo instante da reabertura.
+      await db.insert(contestacoesCanal).values({ devolucaoId: dev.id, motivoCanal: 'SRF2', mensagem: 'Teste', revisadoPor: gestor.id });
+      await expect(encerrarPendente(db, dev.id, 'EXTRAVIADA', 'Perdido', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_pedida });
+      expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
     });
 
-    it('(revisão da E29) sem pendência no ML, o aviso é nulo; a contestação que FALHOU sai junto, com o registro no evento', async () => {
+    it('sem pendência no ML, o aviso é nulo; a contestação que FALHOU sai junto, com o registro no evento', async () => {
       const sem = await criarDevolucaoChegada(db, operador);
       await expect(encerrarPendente(db, sem.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: null });
 
-      const dev = await conferidaML(['BOM', 'PROBLEMA']);
-      await processarResultadoConferencia(db, dev.id, AGORA);
+      const dev = await conferidaEProcessada(['BOM', 'PROBLEMA']);
       const falhada = await contestacaoDe(dev.id);
       await db
         .update(contestacoesCanal)
         .set({ status: 'FALHOU', revisadoPor: gestor.id, erro: 'O Mercado Livre recusou o envio' })
         .where(eq(contestacoesCanal.devolucaoId, dev.id));
+      await expect(reabrirConferencia(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_falhou });
       await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: null });
       expect(await contestacaoDe(dev.id)).toBeNull();
       expect((await ultimoEvento(dev.id, 'cancelada'))?.dados).toMatchObject({ contestacaoDescartada: falhada?.id, contestacaoDescartadaFalhou: true });

@@ -39,6 +39,28 @@ async function confirmar(page: Page, bloco: Locator, botao: string, pergunta: Re
   await bloco.getByRole('button', { name: sim }).click();
 }
 
+test('Já conferida (Aguardando NF), a devolução não tem Cancelar: a dica manda reabrir a conferência, e depois de reabrir o Cancelar aparece', async ({ page }) => {
+  const codigo = await comBanco(async (db) => {
+    const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
+    return (await criarDevolucaoComProblemasTeste(db, operador, { unidades: [{ destino: 'BOM', serial: codigoUnico('SN') }] })).codigo;
+  });
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  await page.goto(`/fluxo/devolucoes/${codigo}`);
+  let bloco = await abrirCorrigir(page);
+  await expect(bloco.getByRole('button', { name: /Cancelar devolução|Escolha uma opção/ })).toHaveCount(0);
+  await expect(bloco.getByText('Para cancelar uma devolução já conferida, reabra a conferência primeiro.')).toBeVisible();
+  await semRolagemLateral(page);
+  const reabrir = bloco.getByRole('button', { name: 'Reabrir a conferência' });
+  await aguardarHidratacao(reabrir);
+  await reabrir.click();
+  await expect(page).toHaveURL(`/fluxo/devolucoes/${codigo}?ok=conferencia_reaberta`);
+  // A seção pode continuar aberta depois do redirecionamento: só abre se estiver fechada.
+  bloco = page.locator('details', { hasText: NOME_BLOCO });
+  if (!(await bloco.evaluate((el) => (el as HTMLDetailsElement).open))) bloco = await abrirCorrigir(page);
+  await expect(bloco.getByRole('heading', { name: 'Cancelar ou marcar como extraviada' })).toBeVisible();
+  await expect(bloco.getByText('Para cancelar uma devolução já conferida')).toHaveCount(0);
+});
+
 test('Gestor troca Bom → Problema depois da NF, e a unidade entra no lote Aberto do fornecedor', async ({ page }) => {
   const dados = await comBanco(async (db) => {
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);

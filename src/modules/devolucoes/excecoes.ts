@@ -44,14 +44,17 @@ export async function exigirSemNotaAtiva(tx: DbOuTx, devolucaoId: string): Promi
   if (nota) throw new ErroDevolucao(MENSAGEM_NOTA_ATIVA[nota.situacao as keyof typeof MENSAGEM_NOTA_ATIVA]);
 }
 
-/** Onde o Gestor cancela ou marca como extraviada: antes da chegada (spec §5.2) e, desde a E29 (extra), antes da NF. */
-const ENCERRAVEIS: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_NF'];
+/**
+ * Onde o Gestor cancela ou marca como extraviada: antes da chegada (spec §5.2) e, desde a E29 (extra), enquanto a
+ * conferência não terminou. Em Aguardando NF não: reabre-se a conferência antes (decisão do usuário de 30/11).
+ */
+const ENCERRAVEIS: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
 const MENSAGEM_SO_GESTOR = 'Só o Gestor cancela ou marca como extraviada uma devolução.';
 
 /**
  * Spec §5.2: Pendente de chegada → Cancelada ou Extraviada, por ação manual do Gestor, com motivo no histórico.
- * (extra, emenda E29) Vale também em Aguardando conferência, Em conferência e Aguardando NF (sem NF em processamento ou
- * autorizada), só para o Gestor, e solta a trava da conferência. O nome continua o da E24.
+ * (extra, emenda E29) Vale também em Aguardando conferência e Em conferência, só para o Gestor, e solta a trava da conferência.
+ * Em Aguardando NF (já conferida) não vale: o Gestor reabre a conferência antes. O nome continua o da E24.
  * (revisão da E29) As pendências do ML saem junto: a contestação que ainda espera o Gestor é descartada (a enviada, ou já
  * pedida, fica e a tela avisa; a que falhou no envio sai junto) e o "OK" só pendente (modo bitbrain) sai de "Respostas para dar no ML", cada um com o seu evento.
  * A devolução é lida com trava (FOR UPDATE): se dois Gestores agem ao mesmo tempo, só um vence e só um evento é gravado.
@@ -80,11 +83,12 @@ export async function encerrarPendente(
     if (!d) throw new ErroDevolucao('Devolução não encontrada.');
     if (!ENCERRAVEIS.includes(d.status)) {
       throw new ErroDevolucao(
-        'Só dá para cancelar ou marcar como extraviada uma devolução antes da NF (Pendente de chegada, Aguardando conferência, Em conferência ou Aguardando NF).',
+        d.status === 'AGUARDANDO_NF'
+          ? 'Para cancelar uma devolução já conferida, reabra a conferência primeiro.'
+          : 'Só dá para cancelar ou marcar como extraviada uma devolução Pendente de chegada, em Aguardando conferência ou Em conferência.',
       );
     }
     exigirTransicao({ de: d.status, para, ator: usuario.perfil }, MENSAGEM_SO_GESTOR);
-    if (d.status === 'AGUARDANDO_NF') await exigirSemNotaAtiva(tx, id);
     const soltarTrava = d.status === 'EM_CONFERENCIA';
     await tx
       .update(devolucoes)

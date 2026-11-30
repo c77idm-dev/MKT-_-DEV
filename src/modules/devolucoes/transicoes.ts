@@ -10,9 +10,13 @@ type Regra = { de: StatusDevolucao | null; para: StatusDevolucao; atores: readon
 /** Onde a spec diz "Operador", o Gestor também pode (spec §6.9). */
 const QUEM_OPERA: readonly Ator[] = ['OPERADOR', 'GESTOR'];
 
-/** (extra, E29) As etapas depois da chegada e antes da NF, onde o Gestor desfaz a chegada, cancela ou extravia. */
+/** (extra, E29) As etapas depois da chegada e antes da NF, onde o Gestor desfaz a chegada. */
 const ANTES_DA_NF: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_NF'];
-const DESTINOS_DO_GESTOR: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'NO_CD_MARKETPLACE', 'CANCELADA', 'EXTRAVIADA'];
+/**
+ * (extra, E29; decisão do usuário de 30/11) Onde o Gestor cancela ou extravia depois da chegada: só com a conferência
+ * por terminar. Em Aguardando NF as unidades já estão no estoque: reabre-se a conferência antes de cancelar.
+ */
+const CONFERENCIA_POR_TERMINAR: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
 
 /** Tabela da spec §5.2. Qualquer mudança fora dela é recusada no servidor. */
 export const REGRAS_TRANSICAO: readonly Regra[] = [
@@ -35,8 +39,11 @@ export const REGRAS_TRANSICAO: readonly Regra[] = [
   // - reabrir a conferência (`reabrirConferencia`);
   { de: 'AGUARDANDO_NF', para: 'AGUARDANDO_CONFERENCIA', atores: ['GESTOR'] },
   // - desfazer a chegada (`desfazerChegada`): volta a esperar o pacote, ou à No CD quando a chegada veio de lá (E25);
-  // - cancelar ou marcar como extraviada em qualquer etapa antes da NF (`encerrarPendente`, que estende a E24).
-  ...ANTES_DA_NF.flatMap((de) => DESTINOS_DO_GESTOR.map((para): Regra => ({ de, para, atores: ['GESTOR'] }))),
+  // - cancelar ou marcar como extraviada antes de a conferência terminar (`encerrarPendente`, que estende a E24).
+  ...ANTES_DA_NF.flatMap((de) =>
+    (['PENDENTE_CHEGADA', 'NO_CD_MARKETPLACE'] as const).map((para): Regra => ({ de, para, atores: ['GESTOR'] })),
+  ),
+  ...CONFERENCIA_POR_TERMINAR.flatMap((de) => (['CANCELADA', 'EXTRAVIADA'] as const).map((para): Regra => ({ de, para, atores: ['GESTOR'] }))),
 ];
 
 export function podeTransitar(p: PedidoTransicao): boolean {

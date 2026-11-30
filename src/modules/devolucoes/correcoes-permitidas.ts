@@ -74,12 +74,6 @@ export const AVISO_PLANILHA_DEVOLUCAO =
 export const AVISO_PLANILHA_RETIRADA =
   'Ao concluir de novo, os itens voltam à planilha Volta ao armazém na data da nova conclusão e saem da data antiga: lance só a diferença no AnyMarket e no ERP. (extra)';
 
-/** (extra, revisão da E29) Cancelar ou extraviar em Aguardando NF: a unidade do Estoque Problema fica sem NF e sem lote. */
-export function unidadesProblemaSemNf(d: Pick<DadosCorrecao, 'status' | 'unidades'>): number {
-  if (d.status !== 'AGUARDANDO_NF') return 0;
-  return d.unidades.filter((u) => u.destino === 'PROBLEMA' && u.status === 'AGUARDANDO_NF').length;
-}
-
 export type DadosCorrecao = {
   status: StatusDevolucao;
   naoIdentificada: boolean;
@@ -99,6 +93,8 @@ export type CorrecoesPermitidas = {
   reabrir: boolean;
   desfazer: boolean;
   encerrar: boolean;
+  /** Onde o Cancelar sumiu por regra (já conferida): o que o Gestor faz antes. */
+  dicaEncerrar: string | null;
   apagar: boolean;
   editarRastreio: boolean;
   /** Por que reabrir, desfazer, cancelar ou apagar sumiram (NF ativa, unidade em lote ou a contestação do ML). */
@@ -107,7 +103,9 @@ export type CorrecoesPermitidas = {
 
 const DEPOIS_DA_CONFERENCIA: readonly StatusDevolucao[] = ['AGUARDANDO_NF', 'CONCLUIDA'];
 const ANTES_DA_NF: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_NF'];
-const ENCERRAVEIS: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', ...ANTES_DA_NF];
+/** Cancelar e extraviar: só com a conferência por terminar (em Aguardando NF, reabra a conferência antes). */
+const ENCERRAVEIS: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
+export const DICA_CANCELAR_CONFERIDA = 'Para cancelar uma devolução já conferida, reabra a conferência primeiro.';
 
 const BLOQUEIO_NOTA = {
   AUTORIZADA: 'A NF de devolução está autorizada: reabrir, desfazer a chegada, cancelar e apagar ficam travados. O Fiscal cancela a NF antes.',
@@ -131,7 +129,8 @@ export function correcoesPermitidas(d: DadosCorrecao): CorrecoesPermitidas {
     trocarEstoque: DEPOIS_DA_CONFERENCIA.includes(d.status),
     reabrir: podeReabrir && livre && !semReabrir,
     desfazer: podeDesfazer && livre && !semDesfazer,
-    encerrar: ENCERRAVEIS.includes(d.status) && (d.status !== 'AGUARDANDO_NF' || semNota),
+    encerrar: ENCERRAVEIS.includes(d.status),
+    dicaEncerrar: d.status === 'AGUARDANDO_NF' ? DICA_CANCELAR_CONFERIDA : null,
     apagar: livre,
     editarRastreio: d.origem !== 'API' && d.devolucaoExternaId === null,
     bloqueio,

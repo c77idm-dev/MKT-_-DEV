@@ -56,9 +56,10 @@ describe('correcoesPermitidas (E29: cada correção só quando o status deixa)',
     expect(correcoesPermitidas(dados({ unidades: [unidade({ loteCodigo: 'LOT-000001', loteStatus: 'ABERTO', status: 'EM_LOTE' })] })).desfazer).toBe(false);
   });
 
-  it('cancelar ou extraviar: nas 4 etapas antes da NF; em Aguardando NF, só sem NF ativa', () => {
-    expect(emCada(STATUS_DEVOLUCAO, 'encerrar')).toEqual(['AGUARDANDO_CONFERENCIA', 'AGUARDANDO_NF', 'EM_CONFERENCIA', 'PENDENTE_CHEGADA']);
-    expect(emCada(STATUS_DEVOLUCAO, 'encerrar', { notaAtiva: 'PROCESSANDO' })).toEqual(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'PENDENTE_CHEGADA']);
+  it('cancelar ou extraviar: só com a conferência por terminar; em Aguardando NF some e a dica manda reabrir a conferência', () => {
+    expect(emCada(STATUS_DEVOLUCAO, 'encerrar')).toEqual(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'PENDENTE_CHEGADA']);
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_NF' })).dicaEncerrar).toBe('Para cancelar uma devolução já conferida, reabra a conferência primeiro.');
+    expect(correcoesPermitidas(dados({ status: 'EM_CONFERENCIA' })).dicaEncerrar).toBeNull();
   });
 
   it('apagar: em qualquer status, sem NF ativa e sem unidade em lote', () => {

@@ -32,12 +32,7 @@ const DE_ONDE_SAI: Partial<Record<StatusDevolucao, string>> = {
   PENDENTE_CHEGADA: 'sai da espera de chegada e isso não se desfaz pela tela.',
   AGUARDANDO_CONFERENCIA: 'sai da espera da conferência e isso não se desfaz pela tela.',
   EM_CONFERENCIA: 'sai da conferência (a trava de quem confere é solta) e isso não se desfaz pela tela.',
-  AGUARDANDO_NF:
-    'sai da etapa Aguardando NF sem NF de devolução e isso não se desfaz pela tela. As unidades do Estoque Bom continuam na planilha Volta ao armazém.',
 };
-
-export const PROBLEMA_SEM_LOTE =
-  'As unidades do Estoque Problema não vão para o lote do fornecedor e saem da etapa Destinação Fiscal e Estoque. (extra)';
 
 /** O novo status escolhido e os textos dos botões de cada escolha. */
 type NovoStatus = 'CANCELADA' | 'EXTRAVIADA';
@@ -56,14 +51,14 @@ export const TRAVA_CONFIRMACAO_MS = 700;
 
 /**
  * Spec §5.2: Pendente de chegada → Cancelada ou Extraviada, por ação manual do Gestor. (extra, E29) Também em Aguardando
- * conferência, Em conferência e Aguardando NF; o bloco fica dentro do "Corrigir (Gestor) (extra)" (PainelCorrigir).
+ * conferência e Em conferência (já conferida, reabre-se a conferência antes); o bloco fica dentro do "Corrigir (Gestor) (extra)" (PainelCorrigir).
  * Emenda E24 (23/11): um Gestor cancelou uma devolução sem querer, procurando onde registrar a chegada. Por isso o
  * bloco fica recolhido (hoje, no "Corrigir (Gestor) (extra)"), nada vem marcado, o botão é vermelho e diz o que faz, e só o
  * 2º toque, na confirmação, envia: o "Sim" tocado antes de a pergunta ficar 0,7 s na tela não vale (toque duplo), e
  * o Enter numa opção não envia (o "Sim" é o botão padrão do formulário). O código vem da rota (useParams): o
  * `[codigo]/page.tsx` é congelado (§3).
  */
-export function FormularioEncerrar({ acao, status, unidadesProblema = 0 }: { acao: Acao; status: StatusDevolucao; unidadesProblema?: number }) {
+export function FormularioEncerrar({ acao, status }: { acao: Acao; status: StatusDevolucao }) {
   const { codigo } = useParams<{ codigo?: string }>();
   const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, ID_ERROS_ENCERRAR);
   const [para, setPara] = useState<NovoStatus | null>(null);
@@ -139,9 +134,7 @@ export function FormularioEncerrar({ acao, status, unidadesProblema = 0 }: { aca
   // Normaliza como o detalhe (obterDetalhe): /fluxo/devolucoes/dev-000437 mostra a DEV-000437, igual ao título.
   const codigoNormalizado = codigo?.trim().toUpperCase();
   const quem = codigoNormalizado ? `A ${codigoNormalizado}` : 'A devolução';
-  // (extra, revisão da E29) Em Aguardando NF, a unidade do Estoque Problema fica sem NF de devolução e sem lote.
-  const problema = status === 'AGUARDANDO_NF' && unidadesProblema > 0 ? ` ${PROBLEMA_SEM_LOTE}` : '';
-  const textoPergunta = `Tem certeza? ${quem} ${DE_ONDE_SAI[status] ?? DE_ONDE_SAI.PENDENTE_CHEGADA}${problema}`;
+  const textoPergunta = `Tem certeza? ${quem} ${DE_ONDE_SAI[status] ?? DE_ONDE_SAI.PENDENTE_CHEGADA}`;
 
   return (
     <form

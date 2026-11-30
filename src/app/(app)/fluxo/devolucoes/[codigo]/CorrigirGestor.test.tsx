@@ -90,7 +90,7 @@ describe('PainelCorrigir: a seção "Corrigir (Gestor) (extra)" do detalhe (E29)
       ['NO_CD_MARKETPLACE', ['Corrigir dados', 'Apagar']],
       ['AGUARDANDO_CONFERENCIA', ['Desfazer a chegada', 'Corrigir dados', 'Apagar', 'Cancelar ou marcar como extraviada']],
       ['EM_CONFERENCIA', ['Desfazer a chegada', 'Corrigir dados', 'Apagar', 'Cancelar ou marcar como extraviada']],
-      ['AGUARDANDO_NF', TITULOS],
+      ['AGUARDANDO_NF', ['Trocar estoque', 'Reabrir a conferência', 'Desfazer a chegada', 'Corrigir dados', 'Apagar']],
       ['CONCLUIDA', ['Trocar estoque', 'Corrigir dados', 'Apagar']],
       ['CANCELADA', ['Corrigir dados', 'Apagar']],
       ['EXTRAVIADA', ['Corrigir dados', 'Apagar']],
@@ -113,8 +113,14 @@ describe('PainelCorrigir: a seção "Corrigir (Gestor) (extra)" do detalhe (E29)
     expect(titulosNaTela()).toEqual(['Corrigir dados', 'Apagar', 'Cancelar ou marcar como extraviada']);
   });
 
+  it('já conferida (Aguardando NF): sem Cancelar, com a dica de reabrir a conferência primeiro', () => {
+    montar(dados({ status: 'AGUARDANDO_NF' }));
+    expect(screen.queryByRole('heading', { name: 'Cancelar ou marcar como extraviada' })).toBeNull();
+    expect(screen.getByText('Para cancelar uma devolução já conferida, reabra a conferência primeiro.')).toBeTruthy();
+  });
+
   it('cancelar ou extraviar é o último bloco da seção (E24: o último da página)', () => {
-    const { container } = montar(dados({ status: 'AGUARDANDO_NF' }));
+    const { container } = montar(dados({ status: 'AGUARDANDO_CONFERENCIA' }));
     const blocos = container.querySelectorAll('details > div > *');
     expect(blocos[blocos.length - 1].querySelector('h3')?.textContent).toBe('Cancelar ou marcar como extraviada');
   });

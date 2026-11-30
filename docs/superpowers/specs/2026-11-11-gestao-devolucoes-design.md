@@ -182,7 +182,7 @@ Exceções: CANCELADA · EXTRAVIADA · NO_CD_MARKETPLACE
 | NO_CD_MARKETPLACE | PENDENTE_CHEGADA | O ML reenvia ao vendedor (`return_from_triage`) | sistema |
 | AGUARDANDO_NF | AGUARDANDO_CONFERENCIA | **(extra, E29)** "Reabrir a conferência", sem NF em processamento ou autorizada | Gestor |
 | AGUARDANDO_CONFERENCIA, EM_CONFERENCIA ou AGUARDANDO_NF | PENDENTE_CHEGADA (ou NO_CD_MARKETPLACE, se a chegada veio de lá) | **(extra, E29)** "Desfazer a chegada", sem NF ativa nem contestação já enviada ao ML | Gestor |
-| AGUARDANDO_CONFERENCIA, EM_CONFERENCIA ou AGUARDANDO_NF | CANCELADA ou EXTRAVIADA | **(extra, E29)** ação manual antes da NF, com motivo | Gestor |
+| AGUARDANDO_CONFERENCIA ou EM_CONFERENCIA | CANCELADA ou EXTRAVIADA | **(extra, E29)** ação manual com a conferência por terminar, com motivo. Já conferida (AGUARDANDO_NF), o Gestor reabre a conferência antes | Gestor |
 
 - **"Entregue" segundo o ML não muda o status.** A etapa 2 do PDF é o **recebimento físico**, então só a leitura do rastreio na recepção move a devolução.
   - O aviso de entrega do ML preenche `entregue_segundo_canal_em`, e a devolução aparece no topo da etapa 1 com a marca "Entregue (ML)".

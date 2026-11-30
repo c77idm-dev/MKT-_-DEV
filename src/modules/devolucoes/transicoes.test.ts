@@ -24,9 +24,11 @@ const PERMITIDAS: [StatusDevolucao | null, StatusDevolucao, Ator[], boolean][] =
   // (extra, emenda E29) Corrigir (Gestor): reabrir a conferência, desfazer a chegada e cancelar ou extraviar antes da NF.
   ['AGUARDANDO_NF', 'AGUARDANDO_CONFERENCIA', ['GESTOR'], false],
   ...(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_NF'] as const).flatMap((de) =>
-    (['PENDENTE_CHEGADA', 'NO_CD_MARKETPLACE', 'CANCELADA', 'EXTRAVIADA'] as const).map(
-      (para): [StatusDevolucao, StatusDevolucao, Ator[], boolean] => [de, para, ['GESTOR'], false],
-    ),
+    (['PENDENTE_CHEGADA', 'NO_CD_MARKETPLACE'] as const).map((para): [StatusDevolucao, StatusDevolucao, Ator[], boolean] => [de, para, ['GESTOR'], false]),
+  ),
+  // Cancelar ou extraviar: só com a conferência por terminar (em Aguardando NF, reabre-se a conferência antes).
+  ...(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'] as const).flatMap((de) =>
+    (['CANCELADA', 'EXTRAVIADA'] as const).map((para): [StatusDevolucao, StatusDevolucao, Ator[], boolean] => [de, para, ['GESTOR'], false]),
   ),
 ];
 
@@ -77,6 +79,9 @@ describe('podeTransitar (spec §5.2)', () => {
       expect(podeTransitar({ de: 'AGUARDANDO_NF', para: 'CANCELADA', ator })).toBe(false);
     }
     expect(podeTransitar({ de: 'AGUARDANDO_CONFERENCIA', para: 'NO_CD_MARKETPLACE', ator: 'GESTOR' })).toBe(true);
+    // Já conferida: nem o Gestor cancela ou extravia direto.
+    expect(podeTransitar({ de: 'AGUARDANDO_NF', para: 'CANCELADA', ator: 'GESTOR' })).toBe(false);
+    expect(podeTransitar({ de: 'AGUARDANDO_NF', para: 'EXTRAVIADA', ator: 'GESTOR' })).toBe(false);
     expect(podeTransitar({ de: 'CONCLUIDA', para: 'CANCELADA', ator: 'GESTOR' })).toBe(false);
     expect(podeTransitar({ de: 'CONCLUIDA', para: 'AGUARDANDO_CONFERENCIA', ator: 'GESTOR' })).toBe(false);
   });

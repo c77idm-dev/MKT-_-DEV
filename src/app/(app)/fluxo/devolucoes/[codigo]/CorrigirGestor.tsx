@@ -13,7 +13,6 @@ import {
   AVISO_PLANILHA_DEVOLUCAO,
   correcoesPermitidas,
   motivoSemTroca,
-  unidadesProblemaSemNf,
   type DadosCorrecao,
   type UnidadeCorrecao,
 } from '@/modules/devolucoes/correcoes-permitidas';
@@ -307,7 +306,8 @@ export function PainelCorrigir({ codigo, perfil, dados, acoes }: { codigo: strin
             enviando="Apagando…"
           />
         )}
-        {p.encerrar && <FormularioEncerrar acao={acoes.encerrar} status={dados.status} unidadesProblema={unidadesProblemaSemNf(dados)} />}
+        {p.encerrar && <FormularioEncerrar acao={acoes.encerrar} status={dados.status} />}
+        {p.dicaEncerrar && <p className="text-sm text-texto-2">{p.dicaEncerrar}</p>}
       </div>
     </details>
   );
