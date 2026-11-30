@@ -40,6 +40,11 @@ export default async function PaginaRetiradas({ searchParams }: { searchParams: 
           Retirada do Full
         </Link>
       )}
+      {pode(usuario.perfil, 'acompanhar') && (
+        <Link href="/fluxo/retiradas-full/problema" className={`${BOTAO_SECUNDARIO} w-full`}>
+          Estoque Problema das retiradas
+        </Link>
+      )}
       {retiradas.length === 0 ? (
         <p className={VAZIO}>Nenhuma retirada do Full registrada.</p>
       ) : (

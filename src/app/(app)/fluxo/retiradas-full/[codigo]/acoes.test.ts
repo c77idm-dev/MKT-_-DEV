@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   darChegada: vi.fn(),
   fichas: vi.fn(),
   revalidar: vi.fn(),
+  decidir: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
@@ -17,13 +18,14 @@ vi.mock('@/modules/retiradas/retiradas', () => ({
   biparProduto: vi.fn(),
   concluirRetirada: vi.fn(),
   removerItem: vi.fn(),
+  decidirDestinoItem: mocks.decidir,
 }));
 vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: vi.fn(async () => []) }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: mocks.fichas }));
 
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { ErroRetirada } from '@/modules/retiradas/erros';
-import { darChegadaEtiquetaAmarelaAcao, procurarEtiquetaAmarelaAcao } from './acoes';
+import { darChegadaEtiquetaAmarelaAcao, destinoAcao, procurarEtiquetaAmarelaAcao } from './acoes';
 
 const PEDIDO = '2000018992531744';
 
@@ -87,5 +89,14 @@ describe('etiqueta amarela na Retirada do Full (extra, E27)', () => {
     expect(await darChegadaEtiquetaAmarelaAcao('r1', 'a', PEDIDO)).toEqual({ tipo: 'erro', mensagem: 'Esta retirada já foi conferida.' });
     mocks.procurar.mockRejectedValueOnce(new ErroDevolucao('O número do pedido tem só algarismos.'));
     expect(await procurarEtiquetaAmarelaAcao('r1', 'AB')).toEqual({ tipo: 'erro', mensagem: 'O número do pedido tem só algarismos.' });
+  });
+});
+
+describe('destino do item da retirada (extra, E30)', () => {
+  it('passa a escolha ao serviço e devolve a lista atualizada; a recusa vira mensagem', async () => {
+    expect(await destinoAcao('r1', 'i1', { destino: 'PROBLEMA', motivo: 'USADO', observacao: 'sem caixa' })).toEqual({ ok: true, itens: [] });
+    expect(mocks.decidir).toHaveBeenCalledWith({ db: true }, 'r1', 'i1', { destino: 'PROBLEMA', motivo: 'USADO', observacao: 'sem caixa' }, { id: 'u1', perfil: 'OPERADOR' });
+    mocks.decidir.mockRejectedValue(new ErroRetirada('Escolha o motivo do Estoque Problema.'));
+    expect(await destinoAcao('r1', 'i1', { destino: 'PROBLEMA', motivo: null, observacao: '' })).toEqual({ ok: false, mensagem: 'Escolha o motivo do Estoque Problema.' });
   });
 });

@@ -1,17 +1,137 @@
 'use client';
 
-import { FormularioConfirmado } from '@/components/FormularioConfirmado';
+import { useState } from 'react';
+import { FormularioConfirmado, Pergunta } from '@/components/FormularioConfirmado';
 import { ListaErros } from '@/components/ListaErros';
-import { BOTAO_SECUNDARIO, CARTAO } from '@/components/estilos';
+import { BOTAO_SECUNDARIO, CAMPO, CARTAO, ROTULO } from '@/components/estilos';
 import { useEnvioFormulario } from '@/components/useEnvioFormulario';
 import { PRAZO_APAGADAS_DIAS } from '@/modules/apagadas/dominio';
 import type { Perfil } from '@/modules/auth/perfis';
 import { pode } from '@/modules/auth/permissoes';
 import { AVISO_PLANILHA_RETIRADA } from '@/modules/devolucoes/correcoes-permitidas';
-import type { SituacaoRetirada } from '@/modules/retiradas/dominio';
+import { ROTULO_DESTINO, ROTULO_MOTIVO, type DestinoItem, type MotivoItem } from '@/modules/devolucoes/dominio';
+import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
+import { MOTIVOS_PROBLEMA_RETIRADA, TAMANHO_OBSERVACAO, type SituacaoRetirada } from '@/modules/retiradas/dominio';
 import type { EstadoCorrigirRetirada } from './acoes';
 
 type Acao = (anterior: EstadoCorrigirRetirada, dados: FormData) => Promise<EstadoCorrigirRetirada>;
+
+function atual(i: ItemRetiradaVista): string {
+  if (!i.destino) return 'Agora: destino não decidido';
+  return `Agora: ${ROTULO_DESTINO[i.destino]}${i.destino === 'PROBLEMA' && i.motivo ? ` · ${ROTULO_MOTIVO[i.motivo]}` : ''}`;
+}
+
+/**
+ * (extra, E30) Troca o destino de um item (Estoque Bom ↔ Estoque Problema) com o passo de confirmação e o aviso da
+ * planilha. Vem marcado o outro destino (é a troca); para só mudar o motivo ou a observação do Problema, escolha Problema
+ * de novo.
+ */
+export function FormularioTrocarDestinoRetirada({ acao, item }: { acao: Acao; item: ItemRetiradaVista }) {
+  const idErros = `erros-trocar-destino-${item.id}`;
+  const idTitulo = `titulo-trocar-destino-${item.id}`;
+  const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, idErros);
+  const [destino, setDestino] = useState<DestinoItem>(item.destino === 'BOM' ? 'PROBLEMA' : 'BOM');
+  const [confirmando, setConfirmando] = useState(false);
+  return (
+    <form onSubmit={aoEnviar} aria-labelledby={idTitulo} className="flex flex-col gap-2 rounded-lg border border-borda p-3">
+      <input type="hidden" name="item" value={item.id} />
+      <p id={idTitulo} className="break-words text-sm font-semibold">
+        {item.descricao} <span className="font-normal text-texto-2">({item.quantidade})</span>
+      </p>
+      <p className="text-sm text-texto-2 [overflow-wrap:anywhere]">{atual(item)}</p>
+      <fieldset disabled={pendente} className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`novo-destino-${item.id}`} className={ROTULO}>
+            Novo destino
+          </label>
+          <select
+            id={`novo-destino-${item.id}`}
+            name="destino"
+            value={destino}
+            onChange={(e) => {
+              setDestino(e.target.value === 'PROBLEMA' ? 'PROBLEMA' : 'BOM');
+              setConfirmando(false);
+            }}
+            className={CAMPO}
+          >
+            <option value="BOM">{ROTULO_DESTINO.BOM}</option>
+            <option value="PROBLEMA">{ROTULO_DESTINO.PROBLEMA}</option>
+          </select>
+        </div>
+        {destino === 'PROBLEMA' && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`novo-motivo-${item.id}`} className={ROTULO}>
+              Motivo do Estoque Problema
+            </label>
+            <select
+              id={`novo-motivo-${item.id}`}
+              name="motivo"
+              required
+              defaultValue={item.destino === 'PROBLEMA' ? (item.motivo ?? '') : ''}
+              className={CAMPO}
+            >
+              <option value="">Escolha o motivo</option>
+              {MOTIVOS_PROBLEMA_RETIRADA.map((m: MotivoItem) => (
+                <option key={m} value={m}>
+                  {ROTULO_MOTIVO[m]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`nova-observacao-${item.id}`} className={ROTULO}>
+            Observação (opcional)
+          </label>
+          <textarea
+            id={`nova-observacao-${item.id}`}
+            name="observacao"
+            defaultValue={item.observacao ?? ''}
+            maxLength={TAMANHO_OBSERVACAO}
+            rows={2}
+            className={`${CAMPO} min-h-20 py-2`}
+          />
+        </div>
+      </fieldset>
+      <ListaErros erros={estado.erros} id={idErros} />
+      {confirmando ? (
+        <Pergunta
+          texto={
+            destino === 'BOM'
+              ? `Tem certeza? O item passa para o Estoque Bom e entra na planilha Volta ao armazém, na data da conclusão da retirada. ${AVISO_PLANILHA_RETIRADA}`
+              : `Tem certeza? O item passa para o Estoque Problema e sai da planilha Volta ao armazém: se já foi lançado no estoque, ajuste no AnyMarket e no ERP. Fica só marcado para os gestores, sem lote nem NF. (extra)`
+          }
+          confirmar="Sim, trocar o destino"
+          enviando="Trocando…"
+          pendente={pendente}
+          voltar={() => setConfirmando(false)}
+        />
+      ) : (
+        <button type="button" onClick={() => setConfirmando(true)} className={BOTAO_SECUNDARIO}>
+          Trocar destino
+        </button>
+      )}
+    </form>
+  );
+}
+
+function SecaoTrocarDestino({ acao, itens }: { acao: Acao; itens: ItemRetiradaVista[] }) {
+  return (
+    <section aria-labelledby="titulo-trocar-destino" className="flex flex-col gap-2">
+      <h3 id="titulo-trocar-destino" className="text-base font-bold">
+        Trocar o destino de um item
+      </h3>
+      <p className="text-sm text-texto-2">Estoque Bom ou Estoque Problema. Ir para o Problema pede o motivo. O Problema da retirada não vai a lote nem a NF.</p>
+      <ul className="flex flex-col gap-2">
+        {itens.map((i) => (
+          <li key={i.id}>
+            <FormularioTrocarDestinoRetirada acao={acao} item={i} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function FormularioReabrirRetirada({ acao }: { acao: Acao }) {
   const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, 'erros-reabrir-retirada');
@@ -38,12 +158,15 @@ export function CorrigirRetirada({
   codigo,
   situacao,
   perfil,
+  itens,
   acoes,
 }: {
   codigo: string;
   situacao: SituacaoRetirada;
   perfil: Perfil;
-  acoes: { reabrir: Acao; apagar: Acao };
+  /** (extra, E30) Os itens, para trocar o destino. */
+  itens: ItemRetiradaVista[];
+  acoes: { reabrir: Acao; apagar: Acao; trocarDestino: Acao };
 }) {
   if (!pode(perfil, 'administrar')) return null;
   return (
@@ -65,6 +188,7 @@ export function CorrigirRetirada({
       </summary>
       <div className="mt-3 flex flex-col gap-4 [&>*+*]:border-t [&>*+*]:border-borda [&>*+*]:pt-4">
         <p className="text-sm text-texto-2">Cada correção fica no histórico, com quem, quando e o valor de antes e de depois.</p>
+        {situacao === 'CONFERIDA' && itens.length > 0 && <SecaoTrocarDestino acao={acoes.trocarDestino} itens={itens} />}
         {situacao === 'CONFERIDA' && <FormularioReabrirRetirada acao={acoes.reabrir} />}
         <FormularioConfirmado
           acao={acoes.apagar}

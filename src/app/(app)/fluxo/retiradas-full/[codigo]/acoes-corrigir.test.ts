@@ -8,18 +8,19 @@ const mocks = vi.hoisted(() => ({
   }),
   reabrir: vi.fn(),
   apagar: vi.fn(),
+  trocar: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirecionar }));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: mocks.exigir }));
-vi.mock('@/modules/retiradas/correcoes', () => ({ reabrirRetirada: mocks.reabrir, apagarRetirada: mocks.apagar, restaurarRetirada: vi.fn() }));
+vi.mock('@/modules/retiradas/correcoes', () => ({ reabrirRetirada: mocks.reabrir, apagarRetirada: mocks.apagar, restaurarRetirada: vi.fn(), trocarDestinoItemRetirada: mocks.trocar }));
 vi.mock('@/modules/retiradas/retiradas', () => ({}));
 vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: vi.fn() }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: vi.fn() }));
 
 import { ErroRetirada } from '@/modules/retiradas/erros';
-import { apagarRetiradaAcao, reabrirRetiradaAcao } from './acoes';
+import { apagarRetiradaAcao, reabrirRetiradaAcao, trocarDestinoRetiradaAcao } from './acoes';
 
 const GESTOR = { id: 'g1', perfil: 'GESTOR' };
 
@@ -56,5 +57,25 @@ describe('Corrigir (Gestor) na Retirada do Full (E29)', () => {
     expect(mocks.apagar).toHaveBeenCalledWith({ db: true }, 'r1', GESTOR);
     mocks.apagar.mockRejectedValue(new ErroRetirada('Esta retirada já está apagada.'));
     expect(await apagarRetiradaAcao('r1', 'RF-000001')).toEqual({ erros: ['Esta retirada já está apagada.'] });
+  });
+
+  it('(E30) trocar o destino exige administrar, passa o item e o formulário ao serviço e volta à retirada com a confirmação', async () => {
+    mocks.exigir.mockRejectedValueOnce(new Error('NEXT_NOT_FOUND'));
+    await expect(trocarDestinoRetiradaAcao('r1', 'RF-000001', { erros: [] }, new FormData())).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(mocks.exigir).toHaveBeenLastCalledWith('administrar');
+    expect(mocks.trocar).not.toHaveBeenCalled();
+
+    const dados = new FormData();
+    dados.set('item', 'i1');
+    dados.set('destino', 'PROBLEMA');
+    dados.set('motivo', 'USADO');
+    dados.set('observacao', 'sem caixa');
+    await expect(trocarDestinoRetiradaAcao('r1', 'RF-000001', { erros: [] }, dados)).rejects.toThrow('REDIRECT /fluxo/retiradas-full/RF-000001?ok=destino_trocado');
+    expect(mocks.trocar).toHaveBeenCalledWith({ db: true }, 'r1', 'i1', { destino: 'PROBLEMA', motivo: 'USADO', observacao: 'sem caixa' }, GESTOR);
+    expect(mocks.revalidar).toHaveBeenCalledWith('/fluxo', 'layout');
+
+    mocks.trocar.mockRejectedValue(new ErroRetirada('Nada mudou: o item já está assim.'));
+    expect(await trocarDestinoRetiradaAcao('r1', 'RF-000001', { erros: [] }, dados)).toEqual({ erros: ['Nada mudou: o item já está assim.'] });
+    expect(await trocarDestinoRetiradaAcao('r1', '../x', { erros: [] }, dados)).toEqual({ erros: ['Retirada não encontrada.'] });
   });
 });

@@ -26,8 +26,14 @@ async function prepararVolta() {
         { sku: skuDev, destino: 'AUSENTE' },
       ],
     });
-    const ret = await criarRetiradaTeste(db, gestor, { concluidaEm: new Date(), itens: [{ produtoId: produtoRet, quantidade: 2 }] });
-    return { skuDev, skuRet, dev: dev.codigo, ret: ret.codigo };
+    // (extra, E30) O item da retirada que o Operador mandou para o Estoque Problema não entra na planilha.
+    const skuProblema = codigoUnico('SKUP');
+    const produtoProblema = await criarProdutoTeste(db, { sku: skuProblema, descricao: 'Defeituoso do Full' });
+    const ret = await criarRetiradaTeste(db, gestor, {
+      concluidaEm: new Date(),
+      itens: [{ produtoId: produtoRet, quantidade: 2 }, { produtoId: produtoProblema, quantidade: 1, destino: 'PROBLEMA', motivo: 'AVARIADO' }],
+    });
+    return { skuDev, skuRet, skuProblema, dev: dev.codigo, ret: ret.codigo };
   });
 }
 
@@ -53,6 +59,7 @@ test('Estoque Bom: abre pela etapa 4, filtra Hoje, mostra a unidade e o item da 
   await expect(item).toContainText('Retirada do Full');
   await expect(item).toContainText('Quantidade: 2');
   await expect(item.getByRole('link', { name: dados.ret })).toHaveAttribute('href', `/fluxo/retiradas-full/${dados.ret}`);
+  await expect(page.getByRole('article').filter({ hasText: dados.skuProblema })).toHaveCount(0);
   // Os cartões vêm do mais recente para o mais antigo: a retirada foi concluída depois da conferência.
   const textos = await page.getByRole('article').allTextContents();
   expect(textos.findIndex((t) => t.includes(dados.skuRet))).toBeLessThan(textos.findIndex((t) => t.includes(dados.skuDev)));
@@ -83,6 +90,7 @@ test('Estoque Bom: abre pela etapa 4, filtra Hoje, mostra a unidade e o item da 
   expect(linhas[3]).toEqual(['Data', 'Origem', 'SKU', 'Descrição', 'EAN', 'Quantidade', 'Situação', 'Nº de série']);
   const daUnidade = linhas.find((l) => l[2] === dados.skuDev);
   expect(daUnidade?.slice(1)).toEqual([dados.dev, dados.skuDev, 'Fone que voltou', null, 1, 'Aguardando NF', 'SN-VOLTA']);
+  expect(linhas.find((l) => l[2] === dados.skuProblema)).toBeUndefined();
   const doItem = linhas.find((l) => l[2] === dados.skuRet);
   expect(doItem?.slice(1)).toEqual([dados.ret, dados.skuRet, 'Carregador do Full', null, 2, 'Retirada do Full', null]);
 });

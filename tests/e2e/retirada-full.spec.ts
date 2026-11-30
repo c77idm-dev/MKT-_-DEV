@@ -92,20 +92,56 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
   const concluir = page.getByRole('button', { name: 'Concluir retirada' });
   expect((await concluir.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await semRolagemLateral(page);
+
+  // (extra, E30) Sem o destino de cada item, a retirada não conclui; o Operador decide Bom ou Problema em cada um.
+  await concluir.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Escolha o destino dos 3 itens que faltam' })).toBeVisible();
+  const fone = page.getByRole('article', { name: 'Fone Bluetooth de teste' });
+  const carregador = page.getByRole('article', { name: 'Carregador de teste' });
+  await fone.getByRole('radio', { name: 'Estoque Bom' }).check();
+  await carregador.getByRole('radio', { name: 'Estoque Bom' }).check();
+  await semCadastro.getByRole('radio', { name: 'Estoque Problema' }).check();
+  // Problema pede o motivo (e aceita uma observação); sem ele, não conclui.
+  await expect(semCadastro.getByLabel('Motivo do problema')).toBeVisible();
+  await concluir.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Escolha o motivo do Estoque Problema.' })).toBeVisible();
+  await semCadastro.getByLabel('Observação (opcional)').fill('caixa rasgada');
+  await semCadastro.getByLabel('Motivo do problema').selectOption('AVARIADO');
+  await expect(fone.getByRole('radio', { name: 'Estoque Bom' })).toBeChecked();
+  await semRolagemLateral(page);
   await concluir.click();
 
   await expect(page.getByText('Conferida', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Concluir retirada' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Histórico' })).toBeVisible();
   await expect(page.getByText('Retirada conferida')).toBeVisible();
+  // (extra, E30) O que o Operador decidiu aparece no detalhe, com o motivo e a observação, e no histórico.
+  await expect(page.getByTestId(/^destino-/).filter({ hasText: 'Estoque Problema' })).toContainText('Motivo: Avariado');
+  await expect(page.getByTestId(/^destino-/).filter({ hasText: 'Estoque Problema' })).toContainText('Observação: caixa rasgada');
+  await expect(page.getByTestId(/^destino-/).filter({ hasText: 'Estoque Bom' })).toHaveCount(2);
+  await expect(page.getByText('Cabo USB-C genérico: Estoque Problema (Avariado)')).toBeVisible();
   await semRolagemLateral(page);
 
   const salvo = await comBanco(async (db) => {
     const [r] = await db.select().from(retiradasFull).where(eq(retiradasFull.codigo, codigo));
     const itens = await db.select().from(itensRetiradaFull).where(eq(itensRetiradaFull.retiradaId, r.id));
-    return { situacao: r.situacao, etiqueta: r.codigoEtiqueta, quantidades: itens.map((i) => i.quantidade).sort() };
+    return {
+      situacao: r.situacao,
+      etiqueta: r.codigoEtiqueta,
+      quantidades: itens.map((i) => i.quantidade).sort(),
+      destinos: itens.map((i) => [i.destino, i.motivo, i.observacao]).sort(),
+    };
   });
-  expect(salvo).toEqual({ situacao: 'CONFERIDA', etiqueta: etiqueta, quantidades: [1, 1, 2] });
+  expect(salvo).toEqual({
+    situacao: 'CONFERIDA',
+    etiqueta: etiqueta,
+    quantidades: [1, 1, 2],
+    destinos: [
+      ['BOM', null, null],
+      ['BOM', null, null],
+      ['PROBLEMA', 'AVARIADO', 'caixa rasgada'],
+    ],
+  });
 });
 
 test('a retirada aparece na lista "Retiradas do Full" e não nas devoluções', async ({ page }) => {

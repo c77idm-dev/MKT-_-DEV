@@ -15,17 +15,21 @@ import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { listarEventos, rotuloDaAcao } from '@/modules/historico/eventos';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
+import { ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import { obterRetirada } from '@/modules/retiradas/consultas';
+import { detalheDoEventoRetirada } from '@/modules/retiradas/historico';
 import { ehCodigoRetirada, ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
 import {
   apagarRetiradaAcao,
   biparAcao,
   concluirAcao,
+  destinoAcao,
   darChegadaEtiquetaAmarelaAcao,
   procurarEtiquetaAmarelaAcao,
   quantidadeAcao,
   reabrirRetiradaAcao,
   removerAcao,
+  trocarDestinoRetiradaAcao,
 } from './acoes';
 import { CorrigirRetirada } from './CorrigirRetirada';
 import { TelaRetirada } from './TelaRetirada';
@@ -33,7 +37,10 @@ import { TelaRetirada } from './TelaRetirada';
 type Props = { params: Promise<{ codigo: string }>; searchParams: Promise<{ ok?: string | string[] }> };
 
 /** (extra, E29) Confirmações do Corrigir (Gestor) (o redirecionamento leva `?ok=`). */
-const MENSAGEM_OK: Record<string, string> = { reaberta: 'Retirada reaberta. Corrija os itens e as quantidades e conclua de novo.' };
+const MENSAGEM_OK: Record<string, string> = {
+  reaberta: 'Retirada reaberta. Corrija os itens e as quantidades e conclua de novo.',
+  destino_trocado: 'Destino do item trocado. A mudança ficou no histórico. (extra)',
+};
 
 /** Na retirada as evidências são fotos (da etiqueta ou do item): o histórico fala de foto. */
 const ROTULO_FOTO: Record<string, string> = {
@@ -55,6 +62,12 @@ function Dado({ rotulo, mono = false, children }: { rotulo: string; mono?: boole
       <dd className={`break-words text-[15px] ${mono ? 'break-all font-mono' : ''}`}>{children}</dd>
     </div>
   );
+}
+
+/** (extra, E30) O selo do destino, com as cores do Estoque Bom e do Estoque Problema da conferência. */
+function SeloDestino({ destino }: { destino: 'BOM' | 'PROBLEMA' }) {
+  const cores = destino === 'BOM' ? 'bg-bom-suave text-bom' : 'bg-problema-suave text-problema';
+  return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${cores}`}>{ROTULO_DESTINO[destino]}</span>;
 }
 
 function Foto({ url, alt }: { url: string | undefined; alt: string }) {
@@ -119,7 +132,12 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       codigo={r.codigo}
       situacao={r.situacao}
       perfil={usuario.perfil}
-      acoes={{ reabrir: reabrirRetiradaAcao.bind(null, r.id, r.codigo), apagar: apagarRetiradaAcao.bind(null, r.id, r.codigo) }}
+      itens={r.itens}
+      acoes={{
+        reabrir: reabrirRetiradaAcao.bind(null, r.id, r.codigo),
+        apagar: apagarRetiradaAcao.bind(null, r.id, r.codigo),
+        trocarDestino: trocarDestinoRetiradaAcao.bind(null, r.id, r.codigo),
+      }}
     />
   );
 
@@ -146,6 +164,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             quantidade: quantidadeAcao,
             remover: removerAcao,
             concluir: concluirAcao,
+            destino: destinoAcao,
             etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao },
           }}
         />
@@ -199,6 +218,14 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
               <p className="text-[15px]">
                 Quantidade: <span className="font-bold">{item.quantidade}</span>
               </p>
+              {/* (extra, E30) O que o Operador decidiu: o destino, o motivo e a observação. */}
+              <div className="flex flex-col gap-1" data-testid={`destino-${item.id}`}>
+                <span className="w-fit">
+                  {item.destino ? <SeloDestino destino={item.destino} /> : <Selo texto="Destino não decidido" tom="atencao" />}
+                </span>
+                {item.destino === 'PROBLEMA' && item.motivo && <p className="text-sm">Motivo: {ROTULO_MOTIVO[item.motivo]}</p>}
+                {item.observacao && <p className="break-words text-sm text-texto-2">Observação: {item.observacao}</p>}
+              </div>
               {foto && <Foto url={links.get(foto.id)} alt={`Foto do item ${item.descricao}`} />}
             </article>
           );
@@ -212,6 +239,10 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
           {eventos.map((e) => (
             <li key={e.id} className="flex flex-col text-sm">
               <span className="font-semibold">{ROTULO_FOTO[e.acao] ?? rotuloDaAcao(e.acao)}</span>
+              {(() => {
+                const detalhe = detalheDoEventoRetirada(e.acao, e.dados, (id) => r.itens.find((i) => i.id === id)?.descricao ?? null);
+                return detalhe ? <span className="break-words text-sm">{detalhe}</span> : null;
+              })()}
               <span className="text-xs text-texto-2">
                 {formatarDataHora(e.em)} · {e.usuarioNome ?? 'Sistema'}
               </span>

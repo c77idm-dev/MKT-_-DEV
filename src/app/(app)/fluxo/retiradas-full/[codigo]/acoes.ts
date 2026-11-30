@@ -10,17 +10,19 @@ import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import type { ResultadoRecebimento } from '@/modules/devolucoes/recebimento';
 import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/ficha-venda';
 import { listarItensRetirada, type ItemRetiradaVista } from '@/modules/retiradas/consultas';
-import { apagarRetirada, reabrirRetirada } from '@/modules/retiradas/correcoes';
+import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from '@/modules/retiradas/correcoes';
 import { ehCodigoRetirada } from '@/modules/retiradas/dominio';
 import { ErroRetirada } from '@/modules/retiradas/erros';
 import {
   alterarQuantidade,
   biparProduto,
   concluirRetirada,
+  decidirDestinoItem,
   darChegadaPelaEtiquetaAmarela,
   procurarPelaEtiquetaAmarela,
   removerItem,
 } from '@/modules/retiradas/retiradas';
+import { textoDoForm } from '@/lib/formulario';
 import { mensagemChegada } from '../../recebimento/mensagens';
 
 export type ResultadoAcaoRetirada = { ok: true; itens: ItemRetiradaVista[]; pedirDescricao?: string } | { ok: false; mensagem: string };
@@ -122,6 +124,24 @@ export async function removerAcao(retiradaId: string, itemId: string): Promise<R
   return executar(retiradaId, (db) => removerItem(db, String(retiradaId), String(itemId), usuario));
 }
 
+/** (extra, E30) O Operador decide o destino do item (Estoque Bom ou Estoque Problema). As regras ficam no serviço. */
+export async function destinoAcao(
+  retiradaId: string,
+  itemId: string,
+  escolha: { destino: string; motivo: string | null; observacao: string },
+): Promise<ResultadoAcaoRetirada> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  return executar(retiradaId, (db) =>
+    decidirDestinoItem(
+      db,
+      String(retiradaId),
+      String(itemId),
+      { destino: escolha?.destino, motivo: escolha?.motivo ?? null, observacao: typeof escolha?.observacao === 'string' ? escolha.observacao : '' },
+      usuario,
+    ),
+  );
+}
+
 export async function concluirAcao(retiradaId: string): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
   const r = await executar(retiradaId, (db) => concluirRetirada(db, String(retiradaId), usuario));
@@ -153,6 +173,25 @@ export async function reabrirRetiradaAcao(retiradaId: string, codigo: string): P
   // A lista, a retirada e a planilha Volta ao armazém mudam.
   revalidatePath('/fluxo', 'layout');
   redirect(`/fluxo/retiradas-full/${codigo}?ok=reaberta`);
+}
+
+/** (extra, E30) O Gestor troca o destino de um item da retirada Conferida. A retirada chega ligada (bind). */
+export async function trocarDestinoRetiradaAcao(retiradaId: string, codigo: string, _anterior: EstadoCorrigirRetirada, dados: FormData): Promise<EstadoCorrigirRetirada> {
+  const usuario = await exigirPermissao('administrar');
+  if (!ehCodigoRetirada(codigo)) return RETIRADA_NAO_ENCONTRADA;
+  const recusa = await corrigirRetirada(() =>
+    trocarDestinoItemRetirada(
+      obterDb(),
+      String(retiradaId),
+      textoDoForm(dados, 'item'),
+      { destino: textoDoForm(dados, 'destino'), motivo: textoDoForm(dados, 'motivo') || null, observacao: textoDoForm(dados, 'observacao') },
+      usuario,
+    ),
+  );
+  if (recusa) return recusa;
+  // A planilha Volta ao armazém e a lista de Estoque Problema das retiradas mudam.
+  revalidatePath('/fluxo', 'layout');
+  redirect(`/fluxo/retiradas-full/${codigo}?ok=destino_trocado`);
 }
 
 /** Item 8: apagar esconde (90 dias em Apagadas). A retirada some: a tela vai para a lista, com o aviso. */
