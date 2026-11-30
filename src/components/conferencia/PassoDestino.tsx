@@ -14,7 +14,8 @@ type Props = {
   aoMudar: (itemId: string, parcial: Partial<EntradaItem>, salvarAgora?: boolean) => void;
 };
 
-const OPCAO = 'flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-borda-campo px-3 text-center text-[15px] font-semibold';
+/** O visual da opção Estoque Bom / Estoque Problema, também usado na Retirada do Full (E30). */
+export const OPCAO = 'flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-borda-campo px-3 text-center text-[15px] font-semibold';
 
 function DestinoDaUnidade({ item, valor, divergente, aoMudar }: { item: ItemConferencia; valor: EntradaItem; divergente: boolean; aoMudar: Props['aoMudar'] }) {
   const mudar = (parcial: Partial<EntradaItem>, salvarAgora?: boolean) => aoMudar(item.id, parcial, salvarAgora);

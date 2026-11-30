@@ -15,12 +15,15 @@ import { pendenciasParaConcluir, TAMANHO_DESCRICAO } from '@/modules/retiradas/d
 import type { ResultadoAcaoRetirada } from './acoes';
 import { EtiquetaAmarela, type AcoesEtiquetaAmarela } from './EtiquetaAmarela';
 import { ItemRetirada } from './ItemRetirada';
+import type { EscolhaItem } from '@/components/retiradas/EscolhaDestino';
 
 export type AcoesRetirada = {
   bipar: (retiradaId: string, ean: string, descricao: string | null) => Promise<ResultadoAcaoRetirada>;
   quantidade: (retiradaId: string, itemId: string, delta: 1 | -1) => Promise<ResultadoAcaoRetirada>;
   remover: (retiradaId: string, itemId: string) => Promise<ResultadoAcaoRetirada>;
   concluir: (retiradaId: string) => Promise<ResultadoAcaoRetirada>;
+  /** (extra, E30) O destino do item: Estoque Bom ou Estoque Problema (com motivo e observação). */
+  destino: (retiradaId: string, itemId: string, escolha: { destino: string; motivo: string | null; observacao: string }) => Promise<ResultadoAcaoRetirada>;
   /** (extra, E27) A devolução do ML com etiqueta amarela no meio da retirada: não entra nos itens. */
   etiquetaAmarela: AcoesEtiquetaAmarela;
 };
@@ -49,6 +52,8 @@ function Alerta({ mensagens }: { mensagens: string[] }) {
   );
 }
 
+const escolhaDoItem = (i: ItemRetiradaVista): EscolhaItem => ({ destino: i.destino, motivo: i.motivo, observacao: i.observacao ?? '' });
+
 const total = (itens: ItemRetiradaVista[]) => itens.reduce((n, i) => n + i.quantidade, 0);
 
 /**
@@ -60,6 +65,9 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
   const [itens, setItens] = useState(itensIniciais);
   // (extra, E27; decisão do usuário de 24/11) Só com devoluções dadas pela etiqueta amarela a retirada também conclui.
   const [chegadasEtiquetaAmarela, setChegadasEtiquetaAmarela] = useState(chegadasEtiquetaAmarelaIniciais);
+  // (extra, E30) O que está marcado em cada item (salvo ou não): o Problema sem motivo ainda não foi salvo.
+  const [escolhas, setEscolhas] = useState<Record<string, EscolhaItem>>(() => Object.fromEntries(itensIniciais.map((i) => [i.id, escolhaDoItem(i)])));
+  const escolhasRef = useRef(escolhas);
   const [ean, setEan] = useState('');
   const [pedido, setPedido] = useState<string | null>(null);
   const [descricao, setDescricao] = useState('');
@@ -67,6 +75,9 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
   const [erroBipe, setErroBipe] = useState<string[] | null>(null);
   const [erroConcluir, setErroConcluir] = useState<string[] | null>(null);
   const [ocupado, iniciar] = useTransition();
+  // (extra, E30) O salvar do destino não trava o "Concluir retirada": quem digita a observação e toca em Concluir tira o foco do campo
+  // (que salva) e o toque não pode se perder com o botão desabilitado. As ações do servidor entram na fila, uma de cada vez.
+  const [, iniciarDestino] = useTransition();
   const campoEanRef = useRef<HTMLInputElement>(null);
   const campoDescricaoRef = useRef<HTMLInputElement>(null);
   const { envios, concluidos, adicionar, tentarDeNovo, descartar } = useFilaEnvios(retirada.id, undefined, 'retirada');
@@ -117,6 +128,20 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
     });
   }
 
+  const escolhaAtual = (item: ItemRetiradaVista): EscolhaItem => escolhasRef.current[item.id] ?? escolhaDoItem(item);
+
+  /** (extra, E30) Marca o destino do item na tela e, ao escolher (e com o motivo, no Problema), salva no servidor. */
+  function escolher(item: ItemRetiradaVista, parcial: Partial<EscolhaItem>, salvarAgora?: boolean) {
+    const nova = { ...escolhaAtual(item), ...parcial };
+    escolhasRef.current = { ...escolhasRef.current, [item.id]: nova };
+    setEscolhas(escolhasRef.current);
+    if (!salvarAgora || !nova.destino || (nova.destino === 'PROBLEMA' && !nova.motivo)) return;
+    setErroBipe(null);
+    iniciarDestino(async () => {
+      aplicar(await acoes.destino(retirada.id, item.id, { destino: nova.destino!, motivo: nova.motivo, observacao: nova.observacao }), setErroBipe);
+    });
+  }
+
   function mudarItem(fazer: () => Promise<ResultadoAcaoRetirada>) {
     setErroBipe(null);
     iniciar(async () => {
@@ -136,7 +161,11 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
   }
 
   function concluir() {
-    const faltas = pendenciasParaConcluir({ fotoEtiqueta: fotoEtiqueta.tipo === 'enviada', itens: itens.length, chegadasEtiquetaAmarela });
+    // (extra, E30) Sem destino, ou Problema ainda sem o motivo, o item não está decidido.
+    const semMotivo = itens.filter((i) => escolhaAtual(i).destino === 'PROBLEMA' && !escolhaAtual(i).motivo).length;
+    const semDestino = itens.filter((i) => !escolhaAtual(i).destino).length;
+    const faltas = pendenciasParaConcluir({ fotoEtiqueta: fotoEtiqueta.tipo === 'enviada', itens: itens.length, chegadasEtiquetaAmarela, semDestino });
+    if (semMotivo > 0) faltas.push('Escolha o motivo do Estoque Problema.');
     if (fotoEtiqueta.tipo === 'enviando' || fotoEtiqueta.tipo === 'aguardando') {
       faltas.splice(faltas.indexOf('Tire a foto da etiqueta.'), 1, 'Espere a foto da etiqueta terminar de enviar.');
     }
@@ -266,6 +295,8 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
               item={item}
               ocupado={ocupado}
               foto={slot('FOTO_3_PRODUTO', item.id)}
+              escolha={escolhas[item.id] ?? escolhaDoItem(item)}
+              aoEscolher={(parcial, salvarAgora) => escolher(item, parcial, salvarAgora)}
               aoMudarQuantidade={(delta) => mudarItem(() => acoes.quantidade(retirada.id, item.id, delta))}
               aoRemover={() => remover(item.id)}
               aoEscolherFoto={(a) => void escolherFoto('FOTO_3_PRODUTO', item.id, a)}

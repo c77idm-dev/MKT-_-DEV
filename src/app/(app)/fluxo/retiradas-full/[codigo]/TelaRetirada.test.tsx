@@ -17,7 +17,7 @@ import { TelaRetirada, type AcoesRetirada } from './TelaRetirada';
 const RETIRADA = { id: 'r1', codigo: 'RF-000001', codigoEtiqueta: 'FULL123' };
 
 function item(p: Partial<ItemRetiradaVista> = {}): ItemRetiradaVista {
-  return { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone Bluetooth', eanLido: '789', quantidade: 1, semCadastro: false, ...p };
+  return { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone Bluetooth', eanLido: '789', quantidade: 1, semCadastro: false, destino: null, motivo: null, observacao: null, ...p };
 }
 
 function acoesDe(parcial: Partial<AcoesRetirada> = {}): AcoesRetirada {
@@ -26,6 +26,7 @@ function acoesDe(parcial: Partial<AcoesRetirada> = {}): AcoesRetirada {
     quantidade: vi.fn(async () => ({ ok: true as const, itens: [item()] })),
     remover: vi.fn(async () => ({ ok: true as const, itens: [] })),
     concluir: vi.fn(async () => ({ ok: true as const, itens: [] })),
+    destino: vi.fn(async () => ({ ok: true as const, itens: [item({ destino: 'BOM' })] })),
     etiquetaAmarela: { procurar: vi.fn(), darChegada: vi.fn() },
     ...parcial,
   };
@@ -65,7 +66,7 @@ describe('TelaRetirada (melhoria 3)', () => {
     fila.envios = [envio({ idCliente: 'foto-item', itemId: 'i1', tipo: 'FOTO_3_PRODUTO', estado: 'enviando' })];
     const acoes = acoesDe();
     const evidencias = [{ id: 'e1', tipo: 'FOTO_1_ETIQUETA' as const, itemId: null, situacao: 'PRONTA' as const, url: null, erro: null }];
-    render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item()]} evidencias={evidencias} acoes={acoes} />);
+    render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item({ destino: 'BOM' })]} evidencias={evidencias} acoes={acoes} />);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Concluir retirada' })));
     expect(screen.getByRole('alert').textContent).toBe('Espere as fotos dos itens terminarem de enviar.');
     expect(acoes.concluir).not.toHaveBeenCalled();
@@ -75,7 +76,7 @@ describe('TelaRetirada (melhoria 3)', () => {
     fila.envios = [envio({ idCliente: 'recusada', itemId: 'i1', tipo: 'FOTO_3_PRODUTO', estado: 'erro' })];
     const acoes = acoesDe();
     const evidencias = [{ id: 'e1', tipo: 'FOTO_1_ETIQUETA' as const, itemId: null, situacao: 'PRONTA' as const, url: null, erro: null }];
-    render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item()]} evidencias={evidencias} acoes={acoes} />);
+    render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item({ destino: 'BOM' })]} evidencias={evidencias} acoes={acoes} />);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Concluir retirada' })));
     expect(acoes.concluir).toHaveBeenCalledWith('r1');
     expect(fila.descartar).toHaveBeenCalledWith('recusada');
@@ -143,5 +144,55 @@ describe('TelaRetirada (melhoria 3)', () => {
     expect(rotulo.parentElement?.hasAttribute('aria-label')).toBe(false);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Aumentar Fone Bluetooth' })));
     expect(acoes.quantidade).toHaveBeenCalledWith('r1', 'i1', 1);
+  });
+
+  describe('(extra, E30) o destino de cada item', () => {
+    const FOTO = [{ id: 'e1', tipo: 'FOTO_1_ETIQUETA' as const, itemId: null, situacao: 'PRONTA' as const, url: null, erro: null }];
+
+    it('Estoque Bom salva ao escolher, sem motivo', async () => {
+      const acoes = acoesDe();
+      render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item()]} evidencias={[]} acoes={acoes} />);
+      await act(async () => fireEvent.click(screen.getByRole('radio', { name: 'Estoque Bom' })));
+      expect(acoes.destino).toHaveBeenCalledWith('r1', 'i1', { destino: 'BOM', motivo: null, observacao: '' });
+    });
+
+    it('Estoque Problema pede o motivo e só salva com ele; a observação vai junto', async () => {
+      const acoes = acoesDe();
+      render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item()]} evidencias={[]} acoes={acoes} />);
+      await act(async () => fireEvent.click(screen.getByRole('radio', { name: 'Estoque Problema' })));
+      expect(acoes.destino).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText('Observação (opcional)'), { target: { value: 'caixa rasgada' } });
+      await act(async () => fireEvent.change(screen.getByLabelText('Motivo do problema'), { target: { value: 'AVARIADO' } }));
+      expect(acoes.destino).toHaveBeenCalledWith('r1', 'i1', { destino: 'PROBLEMA', motivo: 'AVARIADO', observacao: 'caixa rasgada' });
+    });
+
+    it('Concluir com item sem destino, ou Problema sem motivo, avisa e não chama o servidor', async () => {
+      const acoes = acoesDe();
+      render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item()]} evidencias={FOTO} acoes={acoes} />);
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Concluir retirada' })));
+      expect(screen.getByRole('alert').textContent).toBe('Escolha o destino do item que falta: Estoque Bom ou Estoque Problema.');
+      await act(async () => fireEvent.click(screen.getByRole('radio', { name: 'Estoque Problema' })));
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Concluir retirada' })));
+      expect(screen.getByRole('alert').textContent).toBe('Escolha o motivo do Estoque Problema.');
+      expect(acoes.concluir).not.toHaveBeenCalled();
+    });
+
+    it('enquanto o destino salva, o Concluir continua habilitado (o toque nele tira o foco da observação, que salva)', async () => {
+      const acoes = acoesDe({ destino: vi.fn(() => new Promise<never>(() => undefined)) });
+      render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item()]} evidencias={[]} acoes={acoes} />);
+      await act(async () => fireEvent.click(screen.getByRole('radio', { name: 'Estoque Bom' })));
+      expect(acoes.destino).toHaveBeenCalled();
+      expect((screen.getByRole('button', { name: 'Concluir retirada' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('o destino já salvo vem marcado, e Concluir passa', async () => {
+      const acoes = acoesDe();
+      render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item({ destino: 'PROBLEMA', motivo: 'USADO', observacao: 'riscado' })]} evidencias={FOTO} acoes={acoes} />);
+      expect((screen.getByRole('radio', { name: 'Estoque Problema' }) as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByLabelText('Motivo do problema') as HTMLSelectElement).value).toBe('USADO');
+      expect((screen.getByLabelText('Observação (opcional)') as HTMLTextAreaElement).value).toBe('riscado');
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Concluir retirada' })));
+      expect(acoes.concluir).toHaveBeenCalledWith('r1');
+    });
   });
 });

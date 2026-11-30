@@ -29,7 +29,7 @@ type Props = {
  * O 2º passo: montado a cada vez que a pergunta abre, para a trava do toque duplo (0,7 s, a mesma da E24) recomeçar. O
  * "Sim" tocado antes disso não envia: o 2º toque de um toque duplo no botão do 1º passo cairia nele.
  */
-function Pergunta({ texto, confirmar, enviando, pendente, voltar }: { texto: string; confirmar: string; enviando: string; pendente: boolean; voltar: () => void }) {
+export function Pergunta({ texto, confirmar, enviando, pendente, voltar }: { texto: string; confirmar: string; enviando: string; pendente: boolean; voltar: () => void }) {
   const cedoDemais = useTravaToqueDuplo();
   const pergunta = useRef<HTMLParagraphElement>(null);
   useEffect(() => {

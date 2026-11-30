@@ -5,6 +5,7 @@ import { SlotEvidencia } from '@/components/conferencia/SlotEvidencia';
 import type { EstadoSlot } from '@/components/conferencia/estadoSlot';
 import { BOTAO_SECUNDARIO, CARTAO } from '@/components/estilos';
 import { Selo } from '@/components/Selo';
+import { EscolhaDestino, type EscolhaItem } from '@/components/retiradas/EscolhaDestino';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { QUANTIDADE_MAXIMA } from '@/modules/retiradas/dominio';
 
@@ -12,6 +13,9 @@ type Props = {
   item: ItemRetiradaVista;
   ocupado: boolean;
   foto: EstadoSlot;
+  /** (extra, E30) O destino marcado (o que a tela tem, salvo ou não). */
+  escolha: EscolhaItem;
+  aoEscolher: (parcial: Partial<EscolhaItem>, salvarAgora?: boolean) => void;
   aoMudarQuantidade: (delta: 1 | -1) => void;
   aoRemover: () => void;
   aoEscolherFoto: (arquivo: File) => void;
@@ -21,7 +25,7 @@ type Props = {
 const BOTAO_PASSO = 'inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-borda-campo bg-superficie text-xl font-bold disabled:opacity-40';
 
 /** Um produto da retirada: − e + (de 1 a 9999), "Remover" com segundo toque e a foto opcional do item. */
-export function ItemRetirada({ item, ocupado, foto, aoMudarQuantidade, aoRemover, aoEscolherFoto, aoTentarDeNovo }: Props) {
+export function ItemRetirada({ item, ocupado, foto, escolha, aoEscolher, aoMudarQuantidade, aoRemover, aoEscolherFoto, aoTentarDeNovo }: Props) {
   const [confirmar, setConfirmar] = useState(false);
   const idTitulo = `item-${item.id}`;
   return (
@@ -83,6 +87,8 @@ export function ItemRetirada({ item, ocupado, foto, aoMudarQuantidade, aoRemover
           {confirmar ? 'Toque de novo para remover' : 'Remover'}
         </button>
       </div>
+
+      <EscolhaDestino id={item.id} legenda="Para onde vai este item?" valor={escolha} aoMudar={aoEscolher} />
 
       <SlotEvidencia titulo="Foto do item" descricao="" opcional estado={foto} aoEscolher={aoEscolherFoto} aoTentarDeNovo={aoTentarDeNovo} />
     </article>
