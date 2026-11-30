@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { hojeEmBrasilia } from '../../src/modules/volta-armazem/dominio';
 import { criarRetiradaTeste } from '../helpers/fabricas-retiradas';
+import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
 import { aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
@@ -44,7 +45,8 @@ async function abrirCorrigir(page: Page): Promise<Locator> {
   const resumo = bloco.locator('summary');
   await expect(resumo).toBeVisible();
   await aguardarHidratacao(resumo);
-  await resumo.click();
+  // Depois do redirecionamento à mesma URL o bloco pode ter ficado aberto: só abre se estiver fechado.
+  if ((await bloco.getAttribute('open')) === null) await resumo.click();
   await expect(bloco).toHaveAttribute('open', '');
   return bloco;
 }
@@ -148,4 +150,53 @@ test('o Gestor troca o destino de um item na retirada conferida, com confirmaç�
   // A planilha trocou: agora o Cabo está e o Fone saiu.
   expect(await naPlanilha(page, cabo)).toBe(true);
   expect(await naPlanilha(page, fone)).toBe(false);
+});
+
+test('o Operador divide 5 em 4 Bom + 1 Problema e conclui; o Gestor vê as duas linhas e a planilha traz 4', async ({ page }) => {
+  const cabo = `Cabo ${codigoUnico('E30D')}`;
+  const codigo = await comBanco(async (db) => {
+    const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
+    const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: codigoUnico('785'), descricao: cabo, quantidade: 5 }], etiqueta: codigoUnico('FULL') });
+    return r.codigo;
+  });
+  await entrarComo(page, USUARIOS_E2E.operador);
+  await page.goto(`/fluxo/retiradas-full/${codigo}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Tirar Foto da etiqueta', { exact: true }).setInputFiles(await fotoDeTeste('etiqueta-divisao.jpg'));
+  await esperarEnviada(page, 'Foto da etiqueta');
+
+  await page.getByRole('button', { name: 'Dividir este item' }).click();
+  await page.getByLabel(/Quantas unidades vão para o Estoque Problema/).fill('1');
+  await page.getByLabel('Motivo do problema').selectOption('AVARIADO');
+  await semRolagemLateral(page);
+  await page.getByRole('button', { name: 'Dividir', exact: true }).click();
+
+  const linha4 = page.getByRole('article').filter({ hasText: 'Quantidade: 4' });
+  const linha1 = page.getByRole('article').filter({ hasText: 'Quantidade: 1' });
+  await expect(linha4).toHaveCount(1);
+  await expect(linha1).toHaveCount(1);
+  await expect(linha1.getByRole('radio', { name: 'Estoque Problema' })).toBeChecked();
+  await expect(linha4.getByRole('radio', { name: 'Estoque Bom' })).not.toBeChecked();
+  // Sem o destino da linha de 4, não conclui.
+  const concluir = page.getByRole('button', { name: 'Concluir retirada' });
+  await concluir.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Escolha o destino do item que falta' })).toBeVisible();
+  await linha4.getByRole('radio', { name: 'Estoque Bom' }).check();
+  await concluir.click();
+  await expect(page.getByText('Conferida', { exact: true })).toBeVisible();
+  await expect(page.getByText(`${cabo}: dividido: 1 unidade para Estoque Problema (Avariado)`)).toBeVisible();
+
+  await page.context().clearCookies();
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  await page.goto(`/fluxo/retiradas-full/${codigo}`);
+  await expect(page.getByRole('article', { name: cabo })).toHaveCount(2);
+  await expect(page.getByRole('article', { name: cabo }).filter({ hasText: 'Quantidade: 4' })).toContainText('Estoque Bom');
+  await expect(page.getByRole('article', { name: cabo }).filter({ hasText: 'Quantidade: 1' })).toContainText('Estoque Problema');
+  await semRolagemLateral(page);
+
+  const hoje = hojeEmBrasilia();
+  await page.goto(`/fluxo/estoque-bom?de=${hoje}&ate=${hoje}`);
+  const naPlan = page.getByRole('article').filter({ hasText: cabo });
+  await expect(naPlan).toHaveCount(1);
+  await expect(naPlan).toContainText('Quantidade: 4');
 });

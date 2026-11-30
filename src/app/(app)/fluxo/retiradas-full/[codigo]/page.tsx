@@ -24,6 +24,8 @@ import {
   biparAcao,
   concluirAcao,
   destinoAcao,
+  dividirAcao,
+  juntarAcao,
   darChegadaEtiquetaAmarelaAcao,
   procurarEtiquetaAmarelaAcao,
   quantidadeAcao,
@@ -165,6 +167,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             remover: removerAcao,
             concluir: concluirAcao,
             destino: destinoAcao,
+            dividir: dividirAcao,
+            juntar: juntarAcao,
             etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao },
           }}
         />

@@ -27,6 +27,8 @@ function acoesDe(parcial: Partial<AcoesRetirada> = {}): AcoesRetirada {
     remover: vi.fn(async () => ({ ok: true as const, itens: [] })),
     concluir: vi.fn(async () => ({ ok: true as const, itens: [] })),
     destino: vi.fn(async () => ({ ok: true as const, itens: [item({ destino: 'BOM' })] })),
+    dividir: vi.fn(async () => ({ ok: true as const, itens: [item()] })),
+    juntar: vi.fn(async () => ({ ok: true as const, itens: [item()] })),
     etiquetaAmarela: { procurar: vi.fn(), darChegada: vi.fn() },
     ...parcial,
   };
@@ -193,6 +195,44 @@ describe('TelaRetirada (melhoria 3)', () => {
       expect((screen.getByLabelText('Observação (opcional)') as HTMLTextAreaElement).value).toBe('riscado');
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Concluir retirada' })));
       expect(acoes.concluir).toHaveBeenCalledWith('r1');
+    });
+  });
+
+  describe('(extra, E30) dividir e juntar', () => {
+    it('só o item com 2 ou mais unidades tem "Dividir este item"; o formulário pede quantidade e motivo e chama o servidor', async () => {
+      const acoes = acoesDe();
+      const { unmount } = render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item()]} evidencias={[]} acoes={acoes} />);
+      expect(screen.queryByRole('button', { name: 'Dividir este item' })).toBeNull();
+      unmount();
+      render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item({ quantidade: 5 })]} evidencias={[]} acoes={acoes} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Dividir este item' }));
+      const dividir = screen.getByRole('button', { name: /^Dividir$/ }) as HTMLButtonElement;
+      expect(dividir.disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText(/Quantas unidades vão para o Estoque Problema/), { target: { value: '1' } });
+      fireEvent.change(screen.getByLabelText('Motivo do problema'), { target: { value: 'AVARIADO' } });
+      fireEvent.change(screen.getAllByLabelText('Observação (opcional)')[0], { target: { value: 'rasgada' } });
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Dividir$/ })));
+      expect(acoes.dividir).toHaveBeenCalledWith('r1', 'i1', { quantidade: 1, motivo: 'AVARIADO', observacao: 'rasgada' });
+    });
+
+    it('quantidade fora de 1 até quantidade − 1 não habilita o Dividir', () => {
+      render(<TelaRetirada retirada={RETIRADA} itensIniciais={[item({ quantidade: 5 })]} evidencias={[]} acoes={acoesDe()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Dividir este item' }));
+      fireEvent.change(screen.getByLabelText('Motivo do problema'), { target: { value: 'USADO' } });
+      for (const v of ['0', '5', '2.5', '']) {
+        fireEvent.change(screen.getByLabelText(/Quantas unidades vão para o Estoque Problema/), { target: { value: v } });
+        expect((screen.getByRole('button', { name: /^Dividir$/ }) as HTMLButtonElement).disabled, v).toBe(true);
+      }
+    });
+
+    it('"Juntar de volta" aparece nas duas linhas do mesmo produto e chama o servidor', async () => {
+      const acoes = acoesDe();
+      const linhas = [item({ id: 'a', quantidade: 4 }), item({ id: 'b', quantidade: 1, destino: 'PROBLEMA', motivo: 'USADO' })];
+      render(<TelaRetirada retirada={RETIRADA} itensIniciais={linhas} evidencias={[]} acoes={acoes} />);
+      const botoes = screen.getAllByRole('button', { name: 'Juntar de volta' });
+      expect(botoes).toHaveLength(2);
+      await act(async () => fireEvent.click(botoes[1]));
+      expect(acoes.juntar).toHaveBeenCalledWith('r1', 'b');
     });
   });
 });

@@ -24,6 +24,9 @@ export type AcoesRetirada = {
   concluir: (retiradaId: string) => Promise<ResultadoAcaoRetirada>;
   /** (extra, E30) O destino do item: Estoque Bom ou Estoque Problema (com motivo e observação). */
   destino: (retiradaId: string, itemId: string, escolha: { destino: string; motivo: string | null; observacao: string }) => Promise<ResultadoAcaoRetirada>;
+  /** (extra, E30) Dividir o item em duas linhas (a nova é Estoque Problema) e juntar de volta. */
+  dividir: (retiradaId: string, itemId: string, p: { quantidade: number; motivo: string | null; observacao: string }) => Promise<ResultadoAcaoRetirada>;
+  juntar: (retiradaId: string, itemId: string) => Promise<ResultadoAcaoRetirada>;
   /** (extra, E27) A devolução do ML com etiqueta amarela no meio da retirada: não entra nos itens. */
   etiquetaAmarela: AcoesEtiquetaAmarela;
 };
@@ -139,6 +142,17 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
     setErroBipe(null);
     iniciarDestino(async () => {
       aplicar(await acoes.destino(retirada.id, item.id, { destino: nova.destino!, motivo: nova.motivo, observacao: nova.observacao }), setErroBipe);
+    });
+  }
+
+  /** (extra, E30) Depois de dividir ou juntar, o servidor é a verdade: o que a tela guardava dos itens é refeito dele. */
+  function dividirOuJuntar(fazer: () => Promise<ResultadoAcaoRetirada>) {
+    setErroBipe(null);
+    iniciar(async () => {
+      const r = await fazer();
+      if (!aplicar(r, setErroBipe) || !r.ok) return;
+      escolhasRef.current = Object.fromEntries(r.itens.map((i) => [i.id, escolhaDoItem(i)]));
+      setEscolhas(escolhasRef.current);
     });
   }
 
@@ -299,6 +313,9 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
               aoEscolher={(parcial, salvarAgora) => escolher(item, parcial, salvarAgora)}
               aoMudarQuantidade={(delta) => mudarItem(() => acoes.quantidade(retirada.id, item.id, delta))}
               aoRemover={() => remover(item.id)}
+              podeJuntar={itens.some((o) => o.id !== item.id && (item.produtoId !== null ? o.produtoId === item.produtoId : o.produtoId === null && o.eanLido === item.eanLido))}
+              aoDividir={(p) => dividirOuJuntar(() => acoes.dividir(retirada.id, item.id, p))}
+              aoJuntar={() => dividirOuJuntar(() => acoes.juntar(retirada.id, item.id))}
               aoEscolherFoto={(a) => void escolherFoto('FOTO_3_PRODUTO', item.id, a)}
               aoTentarDeNovo={(id) => void tentarDeNovo(id)}
             />

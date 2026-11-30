@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   fichas: vi.fn(),
   revalidar: vi.fn(),
   decidir: vi.fn(),
+  dividir: vi.fn(),
+  juntar: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
@@ -19,13 +21,15 @@ vi.mock('@/modules/retiradas/retiradas', () => ({
   concluirRetirada: vi.fn(),
   removerItem: vi.fn(),
   decidirDestinoItem: mocks.decidir,
+  dividirItem: mocks.dividir,
+  juntarItem: mocks.juntar,
 }));
 vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: vi.fn(async () => []) }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: mocks.fichas }));
 
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { ErroRetirada } from '@/modules/retiradas/erros';
-import { darChegadaEtiquetaAmarelaAcao, destinoAcao, procurarEtiquetaAmarelaAcao } from './acoes';
+import { darChegadaEtiquetaAmarelaAcao, destinoAcao, dividirAcao, juntarAcao, procurarEtiquetaAmarelaAcao } from './acoes';
 
 const PEDIDO = '2000018992531744';
 
@@ -98,5 +102,19 @@ describe('destino do item da retirada (extra, E30)', () => {
     expect(mocks.decidir).toHaveBeenCalledWith({ db: true }, 'r1', 'i1', { destino: 'PROBLEMA', motivo: 'USADO', observacao: 'sem caixa' }, { id: 'u1', perfil: 'OPERADOR' });
     mocks.decidir.mockRejectedValue(new ErroRetirada('Escolha o motivo do Estoque Problema.'));
     expect(await destinoAcao('r1', 'i1', { destino: 'PROBLEMA', motivo: null, observacao: '' })).toEqual({ ok: false, mensagem: 'Escolha o motivo do Estoque Problema.' });
+  });
+});
+
+describe('dividir e juntar o item da retirada (extra, E30)', () => {
+  it('passa a divisão ao serviço e devolve a lista; a recusa vira mensagem', async () => {
+    expect(await dividirAcao('r1', 'i1', { quantidade: 1, motivo: 'USADO', observacao: 'x' })).toEqual({ ok: true, itens: [] });
+    expect(mocks.dividir).toHaveBeenCalledWith({ db: true }, 'r1', 'i1', { quantidade: 1, motivo: 'USADO', observacao: 'x' }, { id: 'u1', perfil: 'OPERADOR' });
+    mocks.dividir.mockRejectedValue(new ErroRetirada('Só dá para dividir um item com 2 ou mais unidades.'));
+    expect(await dividirAcao('r1', 'i1', { quantidade: 1, motivo: null, observacao: '' })).toEqual({ ok: false, mensagem: 'Só dá para dividir um item com 2 ou mais unidades.' });
+  });
+
+  it('juntar chama o serviço com a linha', async () => {
+    expect(await juntarAcao('r1', 'i2')).toEqual({ ok: true, itens: [] });
+    expect(mocks.juntar).toHaveBeenCalledWith({ db: true }, 'r1', 'i2', { id: 'u1', perfil: 'OPERADOR' });
   });
 });

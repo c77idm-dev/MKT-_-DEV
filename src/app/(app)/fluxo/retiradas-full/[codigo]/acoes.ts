@@ -18,6 +18,8 @@ import {
   biparProduto,
   concluirRetirada,
   decidirDestinoItem,
+  dividirItem,
+  juntarItem,
   darChegadaPelaEtiquetaAmarela,
   procurarPelaEtiquetaAmarela,
   removerItem,
@@ -140,6 +142,24 @@ export async function destinoAcao(
       usuario,
     ),
   );
+}
+
+/** (extra, E30) Dividir o item: quantas unidades vão para o Estoque Problema, com o motivo e a observação. */
+export async function dividirAcao(
+  retiradaId: string,
+  itemId: string,
+  p: { quantidade: number; motivo: string | null; observacao: string },
+): Promise<ResultadoAcaoRetirada> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  return executar(retiradaId, async (db) => {
+    await dividirItem(db, String(retiradaId), String(itemId), { quantidade: p?.quantidade, motivo: p?.motivo ?? null, observacao: typeof p?.observacao === 'string' ? p.observacao : '' }, usuario);
+  });
+}
+
+/** (extra, E30) Desfaz a divisão: junta a linha na outra do mesmo produto. */
+export async function juntarAcao(retiradaId: string, itemId: string): Promise<ResultadoAcaoRetirada> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  return executar(retiradaId, (db) => juntarItem(db, String(retiradaId), String(itemId), usuario));
 }
 
 export async function concluirAcao(retiradaId: string): Promise<ResultadoAcaoRetirada> {

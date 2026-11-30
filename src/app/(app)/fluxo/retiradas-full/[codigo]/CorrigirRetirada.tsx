@@ -125,7 +125,8 @@ function SecaoTrocarDestino({ acao, itens }: { acao: Acao; itens: ItemRetiradaVi
       <ul className="flex flex-col gap-2">
         {itens.map((i) => (
           <li key={i.id}>
-            <FormularioTrocarDestinoRetirada acao={acao} item={i} />
+            {/* A chave refaz o estado (o novo destino vem do destino de agora) quando a troca volta à mesma URL. */}
+            <FormularioTrocarDestinoRetirada key={`${i.id}|${i.destino}|${i.motivo}|${i.observacao}`} acao={acao} item={i} />
           </li>
         ))}
       </ul>
