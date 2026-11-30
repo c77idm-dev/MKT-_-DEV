@@ -6,22 +6,32 @@ import { devolucaoVisivel, retiradaVisivel } from '@/modules/apagadas/filtro';
 import { SITUACAO_RETIRADA, situacaoDaUnidade, type LinhaVolta, type Periodo } from './dominio';
 
 /** O dia inteiro de "de" até o fim de "ate", no horário de Brasília (igual à Busca Avançada). */
-function noPeriodo(coluna: AnyColumn, p: Periodo): SQL {
+function noPeriodo(coluna: AnyColumn | SQL, p: Periodo): SQL {
   return sql`${coluna} >= (${p.de}::date::timestamp at time zone 'America/Sao_Paulo') and ${coluna} < ((${p.ate}::date + 1)::timestamp at time zone 'America/Sao_Paulo')`;
 }
 
 /**
+ * (extra, E29, revisão) A data da unidade na planilha: a da primeira conclusão em que ela foi para o Estoque Bom
+ * (`entrou_na_planilha_em`); sem ela (troca de estoque depois da NF), a conclusão da devolução (`conferida_em`). Reabrir a
+ * conferência e concluir de novo mantém a primeira data, para o estoque não ser lançado duas vezes.
+ */
+const dataDaUnidade = sql<Date>`coalesce(${itensDevolucao.entrouNaPlanilhaEm}, ${devolucoes.conferidaEm})`.mapWith(devolucoes.conferidaEm);
+/** O mesmo para o item da retirada: a primeira conclusão em que ele estava (`entrou_na_planilha_em`) ou `concluida_em`. */
+const dataDoItem = sql<Date>`coalesce(${itensRetiradaFull.entrouNaPlanilhaEm}, ${retiradasFull.concluidaEm})`.mapWith(retiradasFull.concluidaEm);
+
+/**
  * (extra, E29) A devolução e a retirada apagadas ficam de fora.
- * Unidades de devolução com destino BOM cuja conferência foi concluída (devolucoes.conferida_em) no período, em qualquer
- * status depois dela (AUSENTE e PENDENTE ficam de fora; PROBLEMA não tem destino BOM).
+ * Unidades de devolução com destino BOM cuja conferência está concluída (devolucoes.conferida_em) e cuja data na planilha
+ * (`dataDaUnidade`) cai no período, em qualquer status depois dela (AUSENTE e PENDENTE ficam de fora; PROBLEMA não tem
+ * destino BOM). Com a conferência reaberta, as unidades voltam a PENDENTE e saem da planilha até a nova conclusão.
  */
 function unidadesBom(p: Periodo): SQL | undefined {
-  return and(eq(itensDevolucao.destino, 'BOM'), notInArray(itensDevolucao.status, ['PENDENTE', 'AUSENTE']), noPeriodo(devolucoes.conferidaEm, p), devolucaoVisivel);
+  return and(eq(itensDevolucao.destino, 'BOM'), notInArray(itensDevolucao.status, ['PENDENTE', 'AUSENTE']), noPeriodo(dataDaUnidade, p), devolucaoVisivel);
 }
 
-/** Itens das retiradas do Full Conferidas (retiradas_full.concluida_em) no período. */
+/** Itens das retiradas do Full Conferidas (retiradas_full.concluida_em) cuja data na planilha cai no período. */
 function retiradasConferidas(p: Periodo): SQL | undefined {
-  return and(eq(retiradasFull.situacao, 'CONFERIDA'), noPeriodo(retiradasFull.concluidaEm, p), retiradaVisivel);
+  return and(eq(retiradasFull.situacao, 'CONFERIDA'), noPeriodo(dataDoItem, p), retiradaVisivel);
 }
 
 export type OpcoesLista = {
@@ -41,7 +51,7 @@ export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes: Opcoe
   const consultaUnidades = db
     .select({
       id: itensDevolucao.id,
-      data: devolucoes.conferidaEm,
+      data: dataDaUnidade,
       origem: devolucoes.codigo,
       status: itensDevolucao.status,
       // O SKU da venda só vale sem produto recebido (como na lista consolidada).
@@ -56,12 +66,12 @@ export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes: Opcoe
     .leftJoin(recebido, eq(recebido.id, itensDevolucao.produtoRecebidoId))
     .leftJoin(esperado, eq(esperado.id, itensDevolucao.produtoEsperadoId))
     .where(unidadesBom(p))
-    .orderBy(ordem(devolucoes.conferidaEm), ordem(devolucoes.numero), asc(itensDevolucao.unidade))
+    .orderBy(ordem(dataDaUnidade), ordem(devolucoes.numero), asc(itensDevolucao.unidade))
     .$dynamic();
   const consultaItens = db
     .select({
       id: itensRetiradaFull.id,
-      data: retiradasFull.concluidaEm,
+      data: dataDoItem,
       origem: retiradasFull.codigo,
       sku: sql<string>`coalesce(${produtos.sku}, '')`,
       descricao: sql<string>`coalesce(${produtos.descricao}, ${itensRetiradaFull.descricao}, '')`,
@@ -72,7 +82,7 @@ export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes: Opcoe
     .innerJoin(retiradasFull, eq(retiradasFull.id, itensRetiradaFull.retiradaId))
     .leftJoin(produtos, eq(produtos.id, itensRetiradaFull.produtoId))
     .where(retiradasConferidas(p))
-    .orderBy(ordem(retiradasFull.concluidaEm), ordem(retiradasFull.numero), asc(itensRetiradaFull.criadoEm), asc(itensRetiradaFull.id))
+    .orderBy(ordem(dataDoItem), ordem(retiradasFull.numero), asc(itensRetiradaFull.criadoEm), asc(itensRetiradaFull.id))
     .$dynamic();
   // Com limite, cada fonte traz no máximo o limite; depois de juntar, corta de novo.
   const [unidades, itens] = await Promise.all(

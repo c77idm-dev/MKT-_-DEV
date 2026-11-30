@@ -271,6 +271,12 @@ export async function concluirRetirada(db: Db, retiradaId: string, usuario: Usua
     const chegadasEtiquetaAmarela = total > 0 ? 0 : await contarChegadasEtiquetaAmarela(tx, codigo);
     const faltas = pendenciasParaConcluir({ fotoEtiqueta: Boolean(foto), itens: total, chegadasEtiquetaAmarela });
     if (faltas.length > 0) throw new ErroRetirada(faltas.join(' '));
+    // (extra, E29, revisão) O item que já estava na planilha Volta ao armazém (retirada reaberta e concluída de novo) mantém a
+    // primeira data; o item novo entra com a desta conclusão.
+    await tx
+      .update(itensRetiradaFull)
+      .set({ entrouNaPlanilhaEm: sql`coalesce(${itensRetiradaFull.entrouNaPlanilhaEm}, ${agora.toISOString()}::timestamptz)` })
+      .where(eq(itensRetiradaFull.retiradaId, retiradaId));
     await tx.update(retiradasFull).set({ situacao: 'CONFERIDA', concluidaEm: agora }).where(eq(retiradasFull.id, retiradaId));
     await registrarEvento(tx, {
       entidade: 'retirada_full',

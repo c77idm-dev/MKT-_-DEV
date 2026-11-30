@@ -65,14 +65,18 @@ export function mensagemUnidadeEmLote(u: { unidade: number; loteCodigo: string |
 }
 
 /**
- * (extra, revisão da E29) Reabrir (ou desfazer) e concluir de novo em outro dia muda a data na planilha Volta ao armazém:
- * a nova conclusão traz tudo de novo, na data dela, e a data antiga fica sem nada. Quem lança no AnyMarket e no ERP
- * precisa saber, para não lançar duas vezes.
+ * (extra, revisão da E29; decisão do usuário de 30/11) Na planilha Volta ao armazém, reabrir a conferência e concluir de
+ * novo MANTÉM a data da primeira conclusão da unidade (`itens_devolucao.entrou_na_planilha_em`): o estoque não é lançado
+ * duas vezes. A unidade que entra só agora (nova, ou que só virou Bom depois) vem com a data da nova conclusão.
  */
 export const AVISO_PLANILHA_DEVOLUCAO =
+  'A data da primeira conferência fica na planilha Volta ao armazém: a unidade que já estava lá não muda de data, e a que entrar só agora vem com a data da nova conferência. (extra)';
+/** Desfazer a chegada recomeça a conferência: o que estava na planilha sai, e a nova conclusão entra com a data dela. */
+export const AVISO_PLANILHA_DESFAZER =
   'Ao conferir de novo, as unidades do Estoque Bom voltam à planilha Volta ao armazém na data da nova conferência e saem da data antiga: lance só a diferença no AnyMarket e no ERP. (extra)';
+/** O mesmo para a retirada do Full (`itens_retirada_full.entrou_na_planilha_em`). */
 export const AVISO_PLANILHA_RETIRADA =
-  'Ao concluir de novo, os itens voltam à planilha Volta ao armazém na data da nova conclusão e saem da data antiga: lance só a diferença no AnyMarket e no ERP. (extra)';
+  'A data da primeira conclusão fica na planilha Volta ao armazém: o item que já estava lá não muda de data, e o item novo vem com a data da nova conclusão. Se mudar a quantidade de um item já lançado, lance só a diferença. (extra)';
 
 export type DadosCorrecao = {
   status: StatusDevolucao;

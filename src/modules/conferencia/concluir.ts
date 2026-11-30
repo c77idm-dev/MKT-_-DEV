@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, ne } from 'drizzle-orm';
+import { and, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { devolucoes, eventosHistorico, evidencias, itensDevolucao } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
@@ -73,6 +73,12 @@ export async function concluirConferencia(
       });
     }
 
+    // (extra, E29, revisão) A unidade do Estoque Bom que ainda não estava na planilha Volta ao armazém entra com a data desta
+    // conclusão; a que já estava (conferência reaberta e concluída de novo) mantém a primeira: o estoque não é lançado duas vezes.
+    await tx
+      .update(itensDevolucao)
+      .set({ entrouNaPlanilhaEm: sql`coalesce(${itensDevolucao.entrouNaPlanilhaEm}, ${agora.toISOString()}::timestamptz)` })
+      .where(and(eq(itensDevolucao.devolucaoId, devolucaoId), eq(itensDevolucao.destino, 'BOM'), eq(itensDevolucao.status, 'AGUARDANDO_NF')));
     await tx.update(devolucoes).set({ status: 'AGUARDANDO_NF', conferidaEm: agora, atualizadaEm: agora }).where(eq(devolucoes.id, devolucaoId));
     await registrarEvento(tx, {
       entidade: 'devolucao',

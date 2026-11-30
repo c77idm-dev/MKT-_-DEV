@@ -182,8 +182,9 @@ describe('as outras correções', () => {
   it('reabrir a conferência: um toque, sem apagar nada', async () => {
     const { a } = montar(dados());
     expect(screen.getByText(/Tudo o que foi preenchido fica/)).toBeTruthy();
-    // (extra, revisão da E29) A data na planilha muda: lance só a diferença.
-    expect(screen.getByText(/voltam à planilha Volta ao armazém na data da nova conferência e saem da data antiga: lance só a diferença/)).toBeTruthy();
+    // (extra, revisão da E29) A data da primeira conferência fica na planilha.
+    expect(screen.getByText(/A data da primeira conferência fica na planilha Volta ao armazém: a unidade que já estava lá não muda de data/)).toBeTruthy();
+    expect(screen.queryByText(/lance só a diferença/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Reabrir a conferência' }));
     await vi.waitFor(() => expect(a.reabrir).toHaveBeenCalledTimes(1));
   });

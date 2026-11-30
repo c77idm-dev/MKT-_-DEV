@@ -447,6 +447,8 @@ export async function desfazerChegada(db: Db, devolucaoId: string, usuario: Usua
         eanLido: null,
         produtoRecebidoId: null,
         observacao: null,
+        // A chegada desfeita recomeça tudo: o que estava na planilha sai, e a nova conferência entra com a data dela.
+        entrouNaPlanilhaEm: null,
       })
       .where(eq(itensDevolucao.devolucaoId, dev.id));
     const apagadas = await tx.delete(evidencias).where(eq(evidencias.devolucaoId, dev.id)).returning();

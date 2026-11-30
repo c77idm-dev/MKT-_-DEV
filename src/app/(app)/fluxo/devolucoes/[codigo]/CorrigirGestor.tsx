@@ -10,6 +10,7 @@ import { PRAZO_APAGADAS_DIAS } from '@/modules/apagadas/dominio';
 import type { Perfil } from '@/modules/auth/perfis';
 import { pode } from '@/modules/auth/permissoes';
 import {
+  AVISO_PLANILHA_DESFAZER,
   AVISO_PLANILHA_DEVOLUCAO,
   correcoesPermitidas,
   motivoSemTroca,
@@ -288,7 +289,7 @@ export function PainelCorrigir({ codigo, perfil, dados, acoes }: { codigo: strin
             titulo="Desfazer a chegada"
             descricao="Para a chegada registrada por engano. A trava da conferência é solta. Não vale para o pacote não identificado: nele, apague."
             botao="Desfazer a chegada"
-            pergunta={`Tem certeza? A ${codigo} volta para Pendente de chegada (ou No CD do marketplace, se a chegada veio de lá). Some a chegada (quem e quando), e são descartadas as fotos do pacote, a conferência feita e a contestação que ainda espera o Gestor. ${AVISO_PLANILHA_DEVOLUCAO}`}
+            pergunta={`Tem certeza? A ${codigo} volta para Pendente de chegada (ou No CD do marketplace, se a chegada veio de lá). Some a chegada (quem e quando), e são descartadas as fotos do pacote, a conferência feita e a contestação que ainda espera o Gestor. ${AVISO_PLANILHA_DESFAZER}`}
             confirmar="Sim, desfazer a chegada"
             enviando="Desfazendo…"
           />

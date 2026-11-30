@@ -117,6 +117,13 @@ export const itensDevolucao = pgTable(
     /** Fase 5: o lote de remessa em que a unidade está (CHECK itens_lote_status). */
     loteId: uuid('lote_id').references((): AnyPgColumn => lotes.id, { onDelete: 'set null' }),
     resultadoFornecedor: resultadoFornecedorEnum('resultado_fornecedor'),
+    /**
+     * (extra, E29, revisão) A data em que a unidade entrou na planilha Volta ao armazém, a da primeira conclusão em que
+     * ela foi para o Estoque Bom. Reabrir a conferência e concluir de novo a mantém (o estoque não é lançado duas vezes);
+     * a unidade nova (ou que só virou Bom depois) ganha a data da conclusão em que virou. Vazia: vale a conclusão da
+     * devolução (`conferida_em`), como antes.
+     */
+    entrouNaPlanilhaEm: timestamp('entrou_na_planilha_em', { withTimezone: true }),
     criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

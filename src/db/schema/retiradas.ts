@@ -50,6 +50,11 @@ export const itensRetiradaFull = pgTable(
     eanLido: text('ean_lido'),
     descricao: text('descricao'),
     quantidade: integer('quantidade').notNull(),
+    /**
+     * (extra, E29, revisão) A data em que o item entrou na planilha Volta ao armazém, a da primeira conclusão da retirada
+     * com ele. Reabrir e concluir de novo a mantém; o item novo ganha a da nova conclusão. Vazia: vale `concluida_em`.
+     */
+    entrouNaPlanilhaEm: timestamp('entrou_na_planilha_em', { withTimezone: true }),
     criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
