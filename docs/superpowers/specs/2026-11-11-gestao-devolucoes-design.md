@@ -341,6 +341,11 @@ Regras da conferência:
 | Emitir ou cancelar NF, gerir lotes | | ✓ | ✓ |
 | Importar catálogo, editar produtos e fornecedores | | ✓ | ✓ |
 | Contestações, Configurações, usuários, Falhas, liberar trava | | | ✓ |
+| **(extra, E30)** Decidir o destino (Estoque Bom ou Problema) de cada item da Retirada do Full | ✓ | | ✓ |
+| **(extra, E30)** Ver o destino dos itens da Retirada do Full e a lista "Estoque Problema das retiradas" | ✓ (só o detalhe) | ✓ | ✓ |
+| **(extra, E30)** Trocar o destino de um item da Retirada do Full já conferida | | | ✓ |
+
+**Retirada do Full: destino de cada item (extra, E30).** A Retirada do Full é mercadoria da empresa voltando do armazém do ML, não é devolução (sem NF, sem lote, sem ML). Como na conferência da devolução (§6.3, passo "Destino de cada unidade"), quem recebe decide para onde vai cada item: Estoque Bom ou Estoque Problema. O Problema exige um motivo (os mesmos da devolução, sem "Ausente") e aceita uma observação de até 500 caracteres. A retirada só conclui com todos os itens decididos. Só o item Bom entra na planilha Volta ao armazém. O Problema não vai a lote nem a NF: fica marcado, com motivo e observação, na lista "Estoque Problema das retiradas" (Fiscal e Gestor) para os gestores decidirem depois. O Gestor pode trocar o destino de um item depois de conferida (Corrigir), e o histórico guarda quem decidiu, quando e o antes e o depois. As retiradas já conferidas antes da E30 continuam como Estoque Bom.
 
 ## 7. Integração com o Mercado Livre
 
