@@ -26,6 +26,7 @@ import {
 import { chavePedido, codigosAtivosPorPedido, codigosNaoIdentificadosPorRastreio, mensagemRastreioNaoIdentificado } from './criar';
 import { MOTIVOS_ITEM, rotuloStatus, type DestinoItem, type MotivoItem, type StatusDevolucao, type StatusItem } from './dominio';
 import { ErroDevolucao } from './erros';
+import { travandoComEsperaCurta } from './espera-da-linha';
 import { exigirSemNotaAtiva } from './excecoes';
 import { normalizarRastreio } from './rastreio';
 import { exigirTransicao } from './transicoes';
@@ -66,7 +67,7 @@ function exigirGestor(usuario: UsuarioSessao, mensagem: string): void {
 /** A devolução travada até o fim da transação. Sem `incluirApagada`, a apagada não é achada. */
 async function travar(tx: DbOuTx, id: string, opcoes: { incluirApagada?: boolean } = {}) {
   if (!ehUuid(id)) throw new ErroDevolucao('Devolução não encontrada.');
-  const [d] = await tx
+  const [d] = await travandoComEsperaCurta(tx, () => tx
     .select({
       id: devolucoes.id,
       codigo: devolucoes.codigo,
@@ -88,7 +89,7 @@ async function travar(tx: DbOuTx, id: string, opcoes: { incluirApagada?: boolean
     })
     .from(devolucoes)
     .where(and(eq(devolucoes.id, id), opcoes.incluirApagada ? undefined : devolucaoVisivel))
-    .for('update');
+    .for('update'));
   if (!d) throw new ErroDevolucao('Devolução não encontrada.');
   return d;
 }
@@ -138,9 +139,9 @@ async function exigirContestacaoPermite(tx: DbOuTx, dev: Travada, correcao: 'rea
 }
 
 /**
- * (extra, E29, revisão) Reabrir e desfazer esperam a tarefa `ml.enviar-resultado` que está no meio do envio: com a linha
- * já travada, tomam a mesma trava de aviso do resultado (a tarefa trava a linha e depois o aviso, nesta ordem). Sem isso o
- * "OK" de uma conferência que acabou de ser reaberta chegaria ao ML.
+ * (extra, E29, revisão) Redundante por construção: a tarefa `ml.enviar-resultado` trava a linha da devolução antes da
+ * trava de aviso, e a linha já é nossa quando esta função roda (`travar` esperou por quem estava no meio do envio).
+ * Fica como cinto de segurança, para o caso de a ordem das travas mudar.
  */
 async function esperarResultadoEmVoo(tx: DbOuTx, dev: Travada): Promise<void> {
   if (dev.canal === 'MERCADO_LIVRE') await travaDoResultado(tx, dev.id);

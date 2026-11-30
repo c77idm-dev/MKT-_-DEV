@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql as sqlDrizzle } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { definirConectorParaTestes } from '@/conectores/marketplace/registro';
 import { contestacoesCanal, devolucoes, evidencias, itensDevolucao, lotes, notasFiscais, reclamacoesMl } from '@/db/schema';
@@ -37,6 +37,7 @@ import {
   trocarDestinoItem,
 } from './correcoes';
 import { encerrarPendente } from './excecoes';
+import { definirEsperaDaLinhaParaTestes, travandoComEsperaCurta } from './espera-da-linha';
 import { criarNaoIdentificada, receberPorRastreio } from './recebimento';
 
 const { db, sql } = criarDbTeste();
@@ -968,5 +969,71 @@ describe('(revisão da E29) correções ao mesmo tempo que outra gravação', ()
     const [aberto] = await db.select().from(lotes).where(and(eq(lotes.fornecedorId, fornecedor.id), eq(lotes.status, 'ABERTO')));
     expect(item).toMatchObject({ status: 'EM_LOTE', loteId: aberto.id, destino: 'PROBLEMA', motivo: 'AVARIADO' });
     expect(await db.select().from(lotes).where(eq(lotes.fornecedorId, fornecedor.id))).toHaveLength(1);
+  });
+});
+
+// (revisão da E29) A tarefa do resultado segura a linha enquanto fala com o ML: a correção do Gestor espera pouco e diz por quê.
+describe('(revisão da E29) a linha presa pela tarefa do resultado: a correção do Gestor não fica pendurada', () => {
+  const MENSAGEM = 'Esta devolução está enviando o resultado ao ML. Tente de novo em instantes.';
+
+  async function comLinhaPresa<T>(devolucaoId: string, corpo: () => Promise<T>): Promise<T> {
+    let soltar!: () => void;
+    const segurar = new Promise<void>((resolve) => (soltar = resolve));
+    let travou!: () => void;
+    const jaTravou = new Promise<void>((resolve) => (travou = resolve));
+    const externa = sql.begin(async (tx) => {
+      await tx`select id from devolucoes where id = ${devolucaoId} for update`;
+      travou();
+      await segurar;
+    });
+    await jaTravou;
+    try {
+      return await corpo();
+    } finally {
+      soltar();
+      await externa;
+    }
+  }
+
+  beforeEach(() => definirEsperaDaLinhaParaTestes(300));
+  afterEach(() => definirEsperaDaLinhaParaTestes());
+
+  it('reabrir, desfazer, trocar o estoque, cancelar, apagar e corrigir dados dizem a mensagem em vez de pendurar', async () => {
+    const dev = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
+    const noInicio = await linhaDevolucao(dev.id);
+    const chamadas: [string, () => Promise<unknown>][] = [
+      ['reabrir', () => reabrirConferencia(db, dev.id, gestor, AGORA)],
+      ['desfazer', () => desfazerChegada(db, dev.id, gestor, AGORA)],
+      ['trocar o estoque', () => trocarDestinoItem(db, dev.id, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)],
+      ['cancelar', () => encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)],
+      ['apagar', () => apagarDevolucao(db, dev.id, gestor, AGORA)],
+      ['corrigir dados', () => corrigirDados(db, dev.id, { observacao: 'nova' }, gestor, AGORA)],
+    ];
+    await comLinhaPresa(dev.id, async () => {
+      for (const [nome, chamar] of chamadas) {
+        const inicio = Date.now();
+        await expect(chamar(), nome).rejects.toThrow(MENSAGEM);
+        expect(Date.now() - inicio, nome).toBeLessThan(3000);
+      }
+    });
+    // Nada mudou, e depois de a linha ser solta a mesma correção funciona.
+    expect(await linhaDevolucao(dev.id)).toMatchObject({ status: noInicio.status, observacoes: noInicio.observacoes, apagadaEm: null });
+    await expect(reabrirConferencia(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: null });
+  });
+
+  it('restaurar uma apagada também diz a mensagem', async () => {
+    const dev = await criarDevolucaoChegada(db, operador);
+    await apagarDevolucao(db, dev.id, gestor, AGORA);
+    await comLinhaPresa(dev.id, () => expect(restaurarDevolucao(db, dev.id, gestor, AGORA)).rejects.toThrow(MENSAGEM));
+  });
+
+  it('o lock_timeout vale só para a linha da devolução: depois dela as outras esperas da transação seguem sem limite', async () => {
+    const dev = await criarDevolucaoChegada(db, operador);
+    const configuracao = await db.transaction(async (tx) => {
+      await travandoComEsperaCurta(tx, () => tx.select({ id: devolucoes.id }).from(devolucoes).where(eq(devolucoes.id, dev.id)).for('update'));
+      const [r] = await tx.execute<{ lock_timeout: string }>(sqlDrizzle`select current_setting('lock_timeout') as lock_timeout`);
+      return r.lock_timeout;
+    });
+    expect(configuracao).toBe('0');
   });
 });

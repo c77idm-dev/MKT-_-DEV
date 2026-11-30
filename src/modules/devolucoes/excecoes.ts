@@ -21,6 +21,7 @@ import {
 } from './criar';
 import { LIMITE_UNIDADES_DEVOLUCAO, type StatusDevolucao } from './dominio';
 import { ErroDevolucao } from './erros';
+import { travandoComEsperaCurta } from './espera-da-linha';
 import { exigirTransicao } from './transicoes';
 
 const MENSAGEM_NOTA_ATIVA = {
@@ -68,11 +69,13 @@ export async function encerrarPendente(
   if (motivo.length > 500) throw new ErroDevolucao('Motivo: no máximo 500 caracteres.');
   if (!ehUuid(id)) throw new ErroDevolucao('Devolução não encontrada.');
   await db.transaction(async (tx) => {
-    const [d] = await tx
-      .select({ status: devolucoes.status, conferenteId: devolucoes.conferenteId })
-      .from(devolucoes)
-      .where(and(eq(devolucoes.id, id), devolucaoVisivel))
-      .for('update');
+    const [d] = await travandoComEsperaCurta(tx, () =>
+      tx
+        .select({ status: devolucoes.status, conferenteId: devolucoes.conferenteId })
+        .from(devolucoes)
+        .where(and(eq(devolucoes.id, id), devolucaoVisivel))
+        .for('update'),
+    );
     if (!d) throw new ErroDevolucao('Devolução não encontrada.');
     if (!ENCERRAVEIS.includes(d.status)) {
       throw new ErroDevolucao(
