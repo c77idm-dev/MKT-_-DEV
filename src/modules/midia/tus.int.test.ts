@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { evidencias } from '@/db/schema';
+import { evidencias, itensRetiradaFull } from '@/db/schema';
 import { criarSessao } from '@/modules/auth/sessoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoEmConferencia } from '../../../tests/helpers/fabricas-conferencia';
-import { concluirRetirada, biparProduto, criarRetirada } from '@/modules/retiradas/retiradas';
+import { concluirRetirada, biparProduto, criarRetirada, decidirDestinoItem } from '@/modules/retiradas/retiradas';
 import { sha256DoBuffer } from './hash';
 import { registrarEnvio } from './registro-envio';
 import { criarServidorTus } from './tus';
@@ -73,6 +73,7 @@ describe('upload pelo tus (route handler /api/midia)', () => {
     expect(e).toMatchObject({ idCliente, devolucaoId: null, retiradaId: ret.id, itemRetiradaId: null, tipo: 'FOTO_1_ETIQUETA' });
 
     await biparProduto(db, ret.id, '123', 'Capinha', operador);
+    await decidirDestinoItem(db, ret.id, (await db.select({ id: itensRetiradaFull.id }).from(itensRetiradaFull).where(eq(itensRetiradaFull.retiradaId, ret.id)))[0].id, { destino: 'BOM' }, operador);
     await concluirRetirada(db, ret.id, operador);
     const depois = await enviar(Buffer.from('outra'), { idCliente: randomUUID(), retiradaId: ret.id, tipo: 'FOTO_1_ETIQUETA', tipoConteudo: 'image/jpeg' });
     expect(depois.status).toBe(409);
