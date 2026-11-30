@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { devolucoes, eventosHistorico, evidencias, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
@@ -287,7 +287,18 @@ export async function trocarDestinoItem(
     const antes = { destino: item.destino, motivo: item.motivo, status: item.status, loteCodigo: lote?.codigo ?? null };
     let status: StatusItem = item.status;
     let loteCodigo: string | null = lote?.codigo ?? null;
-    await tx.update(itensDevolucao).set({ destino, motivo: motivoNovo }).where(eq(itensDevolucao.id, itemId));
+    // (revisão da E29) A unidade que vira Bom depois da conclusão já aparece na planilha pela data da conclusão da devolução:
+    // grava-a como a data dela, para reabrir e concluir de novo em outro dia não a mudar de dia (lançamento duplicado).
+    await tx
+      .update(itensDevolucao)
+      .set({
+        destino,
+        motivo: motivoNovo,
+        ...(destino === 'BOM' && dev.conferidaEm
+          ? { entrouNaPlanilhaEm: sql`coalesce(${itensDevolucao.entrouNaPlanilhaEm}, ${dev.conferidaEm.toISOString()}::timestamptz)` }
+          : {}),
+      })
+      .where(eq(itensDevolucao.id, itemId));
 
     if (item.destino === 'BOM' && destino === 'PROBLEMA' && item.status === 'DISPONIVEL_VENDA') {
       const [produto] = item.produtoRecebidoId

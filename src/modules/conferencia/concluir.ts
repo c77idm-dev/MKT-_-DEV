@@ -75,10 +75,14 @@ export async function concluirConferencia(
 
     // (extra, E29, revisão) A unidade do Estoque Bom que ainda não estava na planilha Volta ao armazém entra com a data desta
     // conclusão; a que já estava (conferência reaberta e concluída de novo) mantém a primeira: o estoque não é lançado duas vezes.
+    // A que não é do Estoque Bom (Problema ou ausente) fica sem data: se virar Bom depois, entra na data daquele momento.
     await tx
       .update(itensDevolucao)
-      .set({ entrouNaPlanilhaEm: sql`coalesce(${itensDevolucao.entrouNaPlanilhaEm}, ${agora.toISOString()}::timestamptz)` })
-      .where(and(eq(itensDevolucao.devolucaoId, devolucaoId), eq(itensDevolucao.destino, 'BOM'), eq(itensDevolucao.status, 'AGUARDANDO_NF')));
+      .set({
+        entrouNaPlanilhaEm: sql`case when ${itensDevolucao.destino} = 'BOM' and ${itensDevolucao.status} = 'AGUARDANDO_NF'
+          then coalesce(${itensDevolucao.entrouNaPlanilhaEm}, ${agora.toISOString()}::timestamptz) else null end`,
+      })
+      .where(eq(itensDevolucao.devolucaoId, devolucaoId));
     await tx.update(devolucoes).set({ status: 'AGUARDANDO_NF', conferidaEm: agora, atualizadaEm: agora }).where(eq(devolucoes.id, devolucaoId));
     await registrarEvento(tx, {
       entidade: 'devolucao',

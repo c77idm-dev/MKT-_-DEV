@@ -8,7 +8,7 @@ import { salvarItem } from '@/modules/conferencia/itens';
 import type { EntradaItem } from '@/modules/conferencia/regras';
 import { iniciarConferencia } from '@/modules/conferencia/trava';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
-import { desfazerChegada, reabrirConferencia } from '@/modules/devolucoes/correcoes';
+import { desfazerChegada, reabrirConferencia, trocarDestinoItem } from '@/modules/devolucoes/correcoes';
 import { reabrirRetirada } from '@/modules/retiradas/correcoes';
 import { biparProduto, concluirRetirada } from '@/modules/retiradas/retiradas';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
@@ -66,7 +66,7 @@ describe('devolução: reabrir a conferência e concluir de novo', () => {
     expect(b.entrouNaPlanilhaEm).toEqual(DIA_18);
   });
 
-  it('a unidade que sai do Estoque Bom e volta depois da reabertura continua na data da primeira conclusão', async () => {
+  it('a unidade que saiu do Estoque Bom numa conclusão e volta numa conclusão depois entra na data da conclusão em que voltou', async () => {
     const c = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'A', quantidade: 1 }] });
     await salvarItem(db, c.id, c.itens[0], { ...BOM, serial: 'SN-A' }, operador);
     await criarEvidenciasCompletas(db, c.id, c.itens);
@@ -80,7 +80,24 @@ describe('devolução: reabrir a conferência e concluir de novo', () => {
     await iniciarConferencia(db, c.id, operador, DIA_18);
     await salvarItem(db, c.id, c.itens[0], { ...BOM, serial: 'SN-A' }, operador);
     await concluirConferencia(db, c.id, operador, new Date('2026-11-19T17:00:00Z'));
-    expect(await seriais(D16)).toEqual(['SN-A']);
+    expect(await seriais(D16)).toEqual([]);
+    expect(await seriais({ de: '2026-11-19', ate: '2026-11-19' })).toEqual(['SN-A']);
+  });
+
+  it('a unidade que vira Bom pela troca de estoque depois da conclusão fica na data da conclusão, mesmo se a conferência for reaberta e concluída em outro dia', async () => {
+    const c = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'A', quantidade: 2 }] });
+    await salvarItem(db, c.id, c.itens[0], { ...BOM, serial: 'SN-A' }, operador);
+    await salvarItem(db, c.id, c.itens[1], { ...PROBLEMA, serial: 'SN-B' }, operador);
+    await criarEvidenciasCompletas(db, c.id, c.itens);
+    await concluirConferencia(db, c.id, operador, DIA_16);
+    await trocarDestinoItem(db, c.id, c.itens[1], 'BOM', null, gestor, DIA_16);
+    expect(await seriais(D16)).toEqual(['SN-A', 'SN-B']);
+
+    await reabrirConferencia(db, c.id, gestor, DIA_18);
+    await iniciarConferencia(db, c.id, operador, DIA_18);
+    await concluirConferencia(db, c.id, operador, DIA_18);
+    expect(await seriais(D16)).toEqual(['SN-A', 'SN-B']);
+    expect(await seriais(D18)).toEqual([]);
   });
 
   it('desfazer a chegada recomeça: a nova conferência entra na planilha com a data dela', async () => {
