@@ -1,6 +1,6 @@
 # Andamento e como continuar (para qualquer sessão, em qualquer computador)
 
-Atualizado em 27/11/2026 à noite (E29 construída e revisada duas vezes, na última rodada de correção; no ar continua a `01499ff`, com E27 e E28). Retomado depois da queda da sessão de 19/11 (os fluxos pararam no limite de 5 horas). A integração pelo Bitbrain e a opção C estão no ar na VPS. Em paralelo: produtos do ML com foto, filtro de reputação, dossiê de provas em PDF e catálogo inteiro (esperando o Bitbrain). Mantenha este arquivo em dia ao fechar cada etapa e envie-o ao GitHub.
+Atualizado em 30/11/2026 (E29 pronta, revisada três vezes e no `main`, esperando o deploy; no ar continua a `01499ff`, com E27 e E28). Retomado depois da queda da sessão de 19/11 (os fluxos pararam no limite de 5 horas). A integração pelo Bitbrain e a opção C estão no ar na VPS. Em paralelo: produtos do ML com foto, filtro de reputação, dossiê de provas em PDF e catálogo inteiro (esperando o Bitbrain). Mantenha este arquivo em dia ao fechar cada etapa e envie-o ao GitHub.
 
 ## Onde paramos
 - **E29: Bancada do Operador, Corrigir (Gestor) e Apagadas (27/11, extra). O desenho foi aprovado pelo usuário ("isso", "isso", "top") e está escrito na emenda E29, na branch `bancada-gestor`.**
@@ -21,14 +21,19 @@ Atualizado em 27/11/2026 à noite (E29 construída e revisada duas vezes, na úl
     - na branch `integracao-27-11` (worktree `bitbrain`, 3107, banco `devolucoes_test_f7`), a partir de `bancada-gestor` `6267b17`, com as duas frentes juntas e os itens de junção (filtro das apagadas na fila, links para `/bancada`, a tarefa de lotes ignora as apagadas, o Operador volta à Bancada ao concluir);
     - **1ª revisão (4 olhares + céticos):** 16 achados sérios, 14 confirmados e corrigidos (NF em devolução apagada; câmera trocando o cartão verde; desfazer a chegada apagando provas de contestação já enviada; "OK" e contestação do ML inconsistentes; trocar estoque com unidade de outra devolução; "Full" e "De cliente" juntos; Fotos 1/2 escondidas no celular; códigos DEV-/RF- caindo em "De onde veio"; testes de corrida);
     - **2ª revisão (só leitura), sem nada grave. Corrigidos:** "Ler outro código" lembra todos os descartados; o cartão verde não remonta a cada código; o Operador vê só "Urgente" (sem data); "Registrar chegada" travado durante o envio do Full; a tarefa do resultado do ML relê tudo com a devolução travada (sem deadlock, conferido); cancelar descarta a contestação e o "OK" ainda não enviados; `?ok=` só por chaves próprias;
-    - **bateria completa em `584e075` (antes da última rodada):** typecheck e lint limpos; unidade 1244; integração 753 (7 pulados); e2e 292 de 294 (o `recebimento-camera.spec.ts:258` ficou desatualizado pela correção "o cartão verde não remonta" e está sendo ajustado); e2e do modo Bitbrain 16.
+    - **bateria completa final (30/11), sobre o código que vai ao `main`:** typecheck e lint limpos; unidade 1242; integração 765 (7 pulados); e2e 296 (12 pulados de propósito, 0 falhas); e2e do modo Bitbrain 16.
   - **Decidido pelo usuário (27/11):**
     - "pode": os alertas "Prazo do ML vencendo" e "Entregue sem leitura" ficam só no painel do Gestor; o funcionário vê só o selo "Urgente";
     - cancelar ou extraviar uma devolução já conferida (Aguardando NF) exige **reabrir a conferência antes** (o cancelamento direto sai dessa etapa);
     - reabrir e concluir de novo **mantém a data da primeira conferência** na planilha "Volta ao armazém" (o estoque não entra duas vezes).
-  - **Última rodada de correção (em andamento):** o teste da câmera; `lock_timeout` de 5 s nas ações do Gestor (o ML pode demorar até ~3 min dentro da transação do resultado); cancelar avisa da contestação já pedida e `enviarContestacao` recusa devolução cancelada; as duas decisões acima.
-  - As branches `bancada-operador` e `corrigir-gestor` estão no GitHub. **Juntar `bancada-gestor` (este andamento e o contrato) na integração antes do `main`.**
-  - **Depois:** bateria completa sobre o código final, revisão do que mudou, "Como ficou" da E29, juntar tudo no `main` (só com revisão feita), CI gerar a imagem e deploy na VPS pela sessão Claude web (backup antes; `IMAGEM_TAG=<sha>`; conferir 19 migrações e `/api/saude`; remover a imagem antiga pelo nome; rollback `01499ff`). Depois, conferir no celular com um login de Operador e um de Gestor.
+  - **Última rodada de correção (feita e revisada por um terceiro olhar):**
+    - o teste da câmera ajustado;
+    - `lock_timeout` de 5 s nas ações do Gestor, com a mensagem "Esta devolução está enviando o resultado ao ML. Tente de novo em instantes.";
+    - cancelar ou extraviar descarta a contestação com envio pedido e a que falhou, e avisa; a enviada fica. O envio recusa devolução cancelada;
+    - cancelar depois de conferida (Aguardando NF) exige reabrir antes;
+    - **migração `0019`** (`entrou_na_planilha_em`): reabrir e concluir de novo mantém a data da primeira conferência na planilha "Volta ao armazém". Unidade que sai de Bom na conclusão zera a data; a troca para Bom depois da conclusão guarda a data da conferência. Desfazer a chegada zera a coluna e avisa "lance só a diferença". Mudar a quantidade de item de retirada já lançado continua pedindo lançar só a diferença;
+    - **corrida que sobrou, conhecida e rara:** se o job do ML já leu a devolução como não cancelada, o cancelamento pode confirmar antes de ele enviar. Só se fecha travando a linha no job.
+  - **Próximo: deploy da E29 na VPS** (a integração `integracao-27-11` foi para o `main` em 30/11; o CI gera a imagem). Pela sessão Claude web: backup antes; `IMAGEM_TAG=<sha>`; `dc pull` e `up -d web worker`; conferir **20 migrações** (a `0018` das apagadas e a `0019` da planilha) e `/api/saude`; remover a imagem antiga pelo nome (nunca `docker image prune`); rollback `01499ff`. Depois, conferir no celular com um login de Operador e um de Gestor.
 - **Integração de 24/11: E27 e E28 juntas no `main` em `01499ff` (branch `integracao-24-11`, worktree `bitbrain`, porta 3107, banco `devolucoes_test_f7`) e no ar.**
   - **Conferido de fora em 25/11:**
     - `/api/saude` ok (banco e fila);
