@@ -1,6 +1,6 @@
 # Andamento e como continuar (para qualquer sessão, em qualquer computador)
 
-Atualizado em 30/11/2026 (E29 pronta, revisada três vezes e no `main`, esperando o deploy; no ar continua a `01499ff`, com E27 e E28). Retomado depois da queda da sessão de 19/11 (os fluxos pararam no limite de 5 horas). A integração pelo Bitbrain e a opção C estão no ar na VPS. Em paralelo: produtos do ML com foto, filtro de reputação, dossiê de provas em PDF e catálogo inteiro (esperando o Bitbrain). Mantenha este arquivo em dia ao fechar cada etapa e envie-o ao GitHub.
+Atualizado em 30/11/2026 (E29 no ar na VPS em `ffe9c7b`, com 20 migrações; rollback `01499ff`; falta o teste do usuário no celular). Retomado depois da queda da sessão de 19/11 (os fluxos pararam no limite de 5 horas). A integração pelo Bitbrain e a opção C estão no ar na VPS. Em paralelo: produtos do ML com foto, filtro de reputação, dossiê de provas em PDF e catálogo inteiro (esperando o Bitbrain). Mantenha este arquivo em dia ao fechar cada etapa e envie-o ao GitHub.
 
 ## Onde paramos
 - **E29: Bancada do Operador, Corrigir (Gestor) e Apagadas (27/11, extra). O desenho foi aprovado pelo usuário ("isso", "isso", "top") e está escrito na emenda E29, na branch `bancada-gestor`.**
@@ -33,7 +33,10 @@ Atualizado em 30/11/2026 (E29 pronta, revisada três vezes e no `main`, esperand
     - cancelar depois de conferida (Aguardando NF) exige reabrir antes;
     - **migração `0019`** (`entrou_na_planilha_em`): reabrir e concluir de novo mantém a data da primeira conferência na planilha "Volta ao armazém". Unidade que sai de Bom na conclusão zera a data; a troca para Bom depois da conclusão guarda a data da conferência. Desfazer a chegada zera a coluna e avisa "lance só a diferença". Mudar a quantidade de item de retirada já lançado continua pedindo lançar só a diferença;
     - **corrida que sobrou, conhecida e rara:** se o job do ML já leu a devolução como não cancelada, o cancelamento pode confirmar antes de ele enviar. Só se fecha travando a linha no job.
-  - **Próximo: deploy da E29 na VPS** (a integração `integracao-27-11` foi para o `main` em 30/11; o CI gera a imagem). Pela sessão Claude web: backup antes; `IMAGEM_TAG=<sha>`; `dc pull` e `up -d web worker`; conferir **20 migrações** (a `0018` das apagadas e a `0019` da planilha) e `/api/saude`; remover a imagem antiga pelo nome (nunca `docker image prune`); rollback `01499ff`. Depois, conferir no celular com um login de Operador e um de Gestor.
+  - **NO AR desde 30/11 (deploy feito pela sessão Claude web, sem voltar atrás):** imagem `ffe9c7b` (tag completa `ffe9c7b63ec51badc1472231214a750a062c26a3`), web e worker "Up (healthy)", **20 migrações** (`0018_apagadas`, `0019_data_da_planilha`), `/api/saude` ok, `/login` 200; conferido de fora (`/bancada` redireciona ao login).
+    - **Backup antes:** `/opt/devolucoes/backup-antes-e29-20261130-1639.sql` (913 KB, chmod 600). É `pg_dump -Fc`, apesar do nome `.sql`: restaura com `pg_restore`, não com `psql`.
+    - **Rollback:** `IMAGEM_TAG=01499ff12c480c2908680bbabde5116f947260a8` (precisa da tag completa; a curta não existe localmente). As colunas novas das migrações não atrapalham a versão antiga.
+    - **Falta (usuário, no celular):** login de Operador (cai na Bancada; "Chegou um pacote"; conferir) e de Gestor (apagar e restaurar; trocar Bom ↔ Problema; reabrir e concluir mantendo a data da planilha). E o que já estava pendente: o link "Abrir a venda no ML" e o vídeo do dossiê num iPhone e num Android.
 - **Integração de 24/11: E27 e E28 juntas no `main` em `01499ff` (branch `integracao-24-11`, worktree `bitbrain`, porta 3107, banco `devolucoes_test_f7`) e no ar.**
   - **Conferido de fora em 25/11:**
     - `/api/saude` ok (banco e fila);
