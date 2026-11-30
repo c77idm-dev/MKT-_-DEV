@@ -379,6 +379,49 @@ describe('dividir e juntar o item (E30, extra)', () => {
     expect((await itens(outra.id)).map((i) => [i.quantidade, i.destino, i.motivo])).toEqual([[5, 'PROBLEMA', 'USADO']]);
   });
 
+  async function fotoDoItem(retiradaId: string, itemId: string) {
+    await db.insert(evidencias).values({
+      retiradaId,
+      itemRetiradaId: itemId,
+      tipo: 'FOTO_3_PRODUTO',
+      tipoConteudo: 'image/jpeg',
+      caminho: `retiradas/${retiradaId}/${itemId}.jpg`,
+      provedor: 'disco',
+      tamanhoOriginal: 10,
+      tamanho: 10,
+      sha256Original: 'b'.repeat(64),
+      sha256Final: 'b'.repeat(64),
+      situacaoProcessamento: 'PRONTA',
+      idCliente: randomUUID(),
+      processadoEm: DIA_16,
+    });
+  }
+  const fotosDe = async (itemId: string) => (await db.select().from(evidencias).where(eq(evidencias.itemRetiradaId, itemId))).length;
+
+  it('juntar move a foto da linha que sai para a que fica quando esta não tem foto; se tem, a que sai é descartada', async () => {
+    const r = await cinco();
+    const { novoItemId } = await dividirItem(db, r.id, r.item.id, { quantidade: 2, motivo: 'USADO' }, operador);
+    await fotoDoItem(r.id, novoItemId);
+    await juntarItem(db, r.id, novoItemId, operador);
+    expect(await fotosDe(r.item.id)).toBe(1);
+
+    const outra = await cinco();
+    const d = await dividirItem(db, outra.id, outra.item.id, { quantidade: 2, motivo: 'USADO' }, operador);
+    await fotoDoItem(outra.id, outra.item.id);
+    await fotoDoItem(outra.id, d.novoItemId);
+    await juntarItem(db, outra.id, d.novoItemId, operador);
+    expect(await fotosDe(outra.item.id)).toBe(1);
+  });
+
+  it('juntar com observação diferente volta a "não decidido" e zera motivo, observação e data da planilha da linha que fica', async () => {
+    const r = await cinco();
+    const { novoItemId } = await dividirItem(db, r.id, r.item.id, { quantidade: 2, motivo: 'USADO', observacao: 'a' }, operador);
+    await decidirDestinoItem(db, r.id, r.item.id, { destino: 'PROBLEMA', motivo: 'USADO', observacao: 'b' }, operador);
+    await db.update(itensRetiradaFull).set({ entrouNaPlanilhaEm: DIA_16 }).where(eq(itensRetiradaFull.id, r.item.id));
+    await juntarItem(db, r.id, novoItemId, operador);
+    expect((await itens(r.id)).map((i) => [i.quantidade, i.destino, i.motivo, i.observacao, i.entrouNaPlanilhaEm])).toEqual([[5, null, null, null, null]]);
+  });
+
   it('bipar o EAN de novo soma na linha que não é Problema, sem criar uma 3ª linha', async () => {
     const r = await cinco();
     await dividirItem(db, r.id, r.item.id, { quantidade: 1, motivo: 'USADO' }, operador);

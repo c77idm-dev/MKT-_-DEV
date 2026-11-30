@@ -328,8 +328,9 @@ export async function dividirItem(
 
 /**
  * (extra, E30) Desfaz a divisão: junta esta linha na outra linha do mesmo produto (a mais antiga), somando as
- * quantidades (até 9999). A linha que sai perde a foto dela. Se os destinos eram diferentes, a linha que fica volta a "não
- * decidido" (o Operador decide de novo); se eram iguais, fica como estava.
+ * quantidades (até 9999). A foto da linha que sai passa para a que fica se esta não tiver foto; se tiver, a da linha que sai
+ * é apagada (nunca se perde a única foto). Se o destino, o motivo ou a observação eram diferentes, a linha que fica volta a
+ * "não decidido" (sem motivo, observação nem data da planilha) e o Operador decide de novo; se eram iguais, fica como estava.
  */
 export async function juntarItem(db: Db, retiradaId: string, itemId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirOperador(usuario);
@@ -348,15 +349,21 @@ export async function juntarItem(db: Db, retiradaId: string, itemId: string, usu
     if (!ficando) throw new ErroRetirada('Não há outra linha deste produto para juntar.');
     const soma = ficando.quantidade + saindo.quantidade;
     if (soma > QUANTIDADE_MAXIMA) throw new ErroRetirada(`A soma passaria de ${QUANTIDADE_MAXIMA} unidades.`);
-    const igual = ficando.destino === saindo.destino && ficando.motivo === saindo.motivo;
-    const fotos = await tx
-      .select({ caminho: evidencias.caminho, provedor: evidencias.provedor, temporario: evidencias.caminhoTemporario })
-      .from(evidencias)
-      .where(eq(evidencias.itemRetiradaId, saindo.id));
+    const igual = ficando.destino === saindo.destino && ficando.motivo === saindo.motivo && ficando.observacao === saindo.observacao;
+    const [fotoDaQueFica] = await tx.select({ id: evidencias.id }).from(evidencias).where(eq(evidencias.itemRetiradaId, ficando.id)).limit(1);
+    let fotos: { caminho: string | null; provedor: string | null; temporario: string | null }[] = [];
+    if (fotoDaQueFica) {
+      fotos = await tx
+        .select({ caminho: evidencias.caminho, provedor: evidencias.provedor, temporario: evidencias.caminhoTemporario })
+        .from(evidencias)
+        .where(eq(evidencias.itemRetiradaId, saindo.id));
+    } else {
+      await tx.update(evidencias).set({ itemRetiradaId: ficando.id }).where(eq(evidencias.itemRetiradaId, saindo.id));
+    }
     await tx.delete(itensRetiradaFull).where(eq(itensRetiradaFull.id, saindo.id));
     await tx
       .update(itensRetiradaFull)
-      .set({ quantidade: soma, ...(igual ? {} : { destino: null, motivo: null }) })
+      .set({ quantidade: soma, ...(igual ? {} : { destino: null, motivo: null, observacao: null, entrouNaPlanilhaEm: null }) })
       .where(eq(itensRetiradaFull.id, ficando.id));
     await registrarEvento(tx, {
       entidade: 'retirada_full',
