@@ -13,7 +13,7 @@ import { criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fab
 import { criarEvidenciasCompletas } from '../../../tests/helpers/fabricas-conferencia';
 import { buscarDevolucoes } from './busca';
 import { encerrarPendente, identificarDevolucao } from './excecoes';
-import { criarNaoIdentificada } from './recebimento';
+import { criarNaoIdentificada, devolucaoPeloCodigo } from './recebimento';
 import { validarProdutosInformados } from './produtos-informados';
 
 // (extra, E32) O Operador recebe sozinho o pacote desconhecido de outro marketplace: informa os produtos (EAN e quantidade),
@@ -182,6 +182,15 @@ describe('o Operador sozinho: receber, conferir, concluir Bom e Problema (E32)',
     const criada = await criarNaoIdentificada(db, 'BRSHOPEE6666', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 3 }]));
     const { devolucoes: achadas } = await buscarDevolucoes(db, {}, { status: ['AGUARDANDO_CONFERENCIA'], agora: AGORA });
     expect(achadas).toMatchObject([{ codigo: criada.codigo, naoIdentificada: true, unidades: 3, canal: 'SHOPEE' }]);
+  });
+});
+
+describe('o código DEV digitado no Recebimento (E32)', () => {
+  it('traz o número de unidades: com produtos informados a não identificada pode ser conferida; sem eles, não', async () => {
+    const com = await criarNaoIdentificada(db, 'BRCOMUNID01', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 2 }]));
+    const sem = await criarNaoIdentificada(db, 'BRSEMUNID01', operador, AGORA, 'SHOPEE');
+    expect(await devolucaoPeloCodigo(db, com.codigo)).toMatchObject({ naoIdentificada: true, unidades: 2 });
+    expect(await devolucaoPeloCodigo(db, sem.codigo)).toMatchObject({ naoIdentificada: true, unidades: 0 });
   });
 });
 

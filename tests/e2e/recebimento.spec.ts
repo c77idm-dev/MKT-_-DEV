@@ -169,6 +169,9 @@ test('rastreio desconhecido: "De onde veio este pacote?" e "Devolução de clien
   await page.getByRole('button', { name: 'Devolução de cliente' }).click();
   await page.waitForTimeout(800); // (E31) a escolha do marketplace também tem a trava
   await page.getByRole('button', { name: 'Não sei' }).click();
+  // (E32) "Quais produtos vieram?": aqui sem informar produtos (o caminho da E31).
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Registrar sem informar produtos (o Gestor liga depois)' }).click();
   await expect(page.getByRole('status')).toContainText('Pacote não identificado registrado');
   await page.getByTestId('cartao-resultado').getByRole('link').click();
   await expect(page.getByText('Não identificada').first()).toBeVisible();

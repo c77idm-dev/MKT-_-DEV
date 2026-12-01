@@ -339,7 +339,14 @@ export async function darChegadaPeloPedido(
  */
 export async function devolucaoPeloCodigo(db: DbOuTx, codigo: string) {
   const [d] = await db
-    .select({ codigo: devolucoes.codigo, status: devolucoes.status, naoIdentificada: devolucoes.naoIdentificada, conferenteId: devolucoes.conferenteId })
+    .select({
+      codigo: devolucoes.codigo,
+      status: devolucoes.status,
+      naoIdentificada: devolucoes.naoIdentificada,
+      conferenteId: devolucoes.conferenteId,
+      // (extra, E32) Com unidades (o Operador informou os produtos), a não identificada já pode ser conferida.
+      unidades: sql<number>`(select count(*)::int from itens_devolucao i where i.devolucao_id = devolucoes.id)`,
+    })
     .from(devolucoes)
     .where(and(eq(devolucoes.codigo, codigo), devolucaoVisivel))
     .limit(1);

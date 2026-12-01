@@ -469,7 +469,7 @@ describe('(extra, revisão da E29) o código desconhecido pela câmera com o car
 
 describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) digitado no campo', () => {
   it('nunca vira "De onde veio este pacote?": nada é procurado nem registrado', async () => {
-    mocks.devolucaoPeloCodigo.mockResolvedValue({ codigo: 'DEV-000123', status: 'AGUARDANDO_CONFERENCIA', naoIdentificada: false, conferenteId: null });
+    mocks.devolucaoPeloCodigo.mockResolvedValue({ codigo: 'DEV-000123', status: 'AGUARDANDO_CONFERENCIA', naoIdentificada: false, conferenteId: null, unidades: 1 });
     const estado = await registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: ' dev-000123 ' }));
     expect(estado).toMatchObject({ tipo: 'codigo_interno', titulo: 'Esta é a devolução DEV-000123', conferir: 'DEV-000123', codigos: ['DEV-000123'] });
     expect(mocks.devolucaoPeloCodigo).toHaveBeenCalledWith({ db: true }, 'DEV-000123');
@@ -478,7 +478,7 @@ describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) digi
 
   it('cada situação da devolução: espera o pacote, em conferência (de quem leu ou de outro), cancelada, outra etapa e não encontrada', async () => {
     const ler = async (status: string, extra: Record<string, unknown> = {}) => {
-      mocks.devolucaoPeloCodigo.mockResolvedValue({ codigo: 'DEV-000123', status, naoIdentificada: false, conferenteId: null, ...extra });
+      mocks.devolucaoPeloCodigo.mockResolvedValue({ codigo: 'DEV-000123', status, naoIdentificada: false, conferenteId: null, unidades: 1, ...extra });
       return registrarChegadaAcao(INICIAL, form({ intencao: 'receber', rastreio: 'DEV-000123' }));
     };
     expect(await ler('PENDENTE_CHEGADA')).toMatchObject({
@@ -487,7 +487,9 @@ describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) digi
     });
     expect(await ler('EM_CONFERENCIA', { conferenteId: 'u1' })).toMatchObject({ mensagem: 'Está em conferência com você.', conferir: 'DEV-000123' });
     expect(await ler('EM_CONFERENCIA', { conferenteId: 'outro' })).not.toHaveProperty('conferir');
-    expect(await ler('AGUARDANDO_CONFERENCIA', { naoIdentificada: true })).not.toHaveProperty('conferir');
+    expect(await ler('AGUARDANDO_CONFERENCIA', { naoIdentificada: true, unidades: 0 })).not.toHaveProperty('conferir');
+    // (E32) Com as unidades que o Operador informou, a não identificada já pode ser conferida.
+    expect(await ler('AGUARDANDO_CONFERENCIA', { naoIdentificada: true, unidades: 2 })).toMatchObject({ conferir: 'DEV-000123' });
     expect(await ler('CANCELADA')).toMatchObject({ titulo: 'Fale com o Gestor', mensagem: 'DEV-000123 está cancelada. Separe o pacote e avise o Gestor.' });
     expect(await ler('AGUARDANDO_NF')).toMatchObject({ titulo: 'Devolução DEV-000123', mensagem: 'Status: Aguardando NF.' });
     mocks.devolucaoPeloCodigo.mockResolvedValue(null);

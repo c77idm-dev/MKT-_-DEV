@@ -88,7 +88,7 @@ async function estadoDoCodigoInterno(db: ReturnType<typeof obterDb>, interno: Co
     case 'EXTRAVIADA':
       return { ...base, titulo: 'Fale com o Gestor', mensagem: `${d.codigo} está ${status.toLowerCase()}. Separe o pacote e avise o Gestor.`, codigos: [d.codigo] };
     case 'AGUARDANDO_CONFERENCIA':
-      if (d.naoIdentificada) {
+      if (d.naoIdentificada && d.unidades === 0) {
         return { ...base, titulo: `Esta é a devolução ${d.codigo}`, mensagem: 'Pacote não identificado: o Gestor liga ao pedido antes da conferência.', codigos: [d.codigo] };
       }
       return { ...base, titulo: `Esta é a devolução ${d.codigo}`, mensagem: 'Já chegou e espera a conferência.', codigos: [d.codigo], conferir: d.codigo };

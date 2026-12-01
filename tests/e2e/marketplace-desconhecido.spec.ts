@@ -29,6 +29,10 @@ async function receberComoDeCliente(page: Page, rastreio: string, escolha: strin
   await expect(grupo).toBeVisible();
   await page.waitForTimeout(TRAVA_MS);
   await grupo.getByRole('button', { name: escolha, exact: true }).click();
+  // (E32) "Quais produtos vieram?": nestes testes da E31, sem informar produtos (o Gestor liga depois).
+  await expect(page.getByTestId('produtos-do-pacote')).toBeVisible();
+  await page.waitForTimeout(TRAVA_MS);
+  await page.getByRole('button', { name: 'Registrar sem informar produtos (o Gestor liga depois)' }).click();
   const cartao = page.getByTestId('cartao-resultado');
   await expect(cartao).toContainText('Pacote não identificado registrado');
   return cartao;

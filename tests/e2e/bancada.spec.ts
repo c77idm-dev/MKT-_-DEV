@@ -151,6 +151,9 @@ test('código desconhecido: "De onde veio este pacote?"; "Do armazém do ML (Ful
   await expect(escolha).toBeVisible();
   await page.waitForTimeout(800);
   await escolha.getByRole('button', { name: 'Não sei' }).click();
+  // (E32) "Quais produtos vieram?": aqui sem informar produtos (o caminho da E31).
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Registrar sem informar produtos (o Gestor liga depois)' }).click();
   const cartao = page.getByTestId('cartao-resultado');
   await expect(cartao).toContainText('Pacote não identificado registrado');
   await expect(cartao.getByRole('button', { name: /^Conferir/ })).toHaveCount(0);
