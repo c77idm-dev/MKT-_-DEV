@@ -148,13 +148,17 @@ describe('identificarDevolucao (spec §5.2: o Gestor liga o pacote ao pedido)', 
     await expect(identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'P1', rastreio: 'ni-a', itens: [] }, gestor)).resolves.toBeUndefined();
   });
 
-  it('limita o total de unidades da devolução a 200, contando as que o pacote já tem', async () => {
+  it('limita o total de unidades da devolução a 200; (E32) com unidades já criadas, itens novos são recusados em vez de somar', async () => {
     const pacote = await criarNaoIdentificada(db, 'NI-C', operador);
+    await expect(
+      identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'P3', itens: [{ sku: 'B', quantidade: '50' }, { sku: 'C', quantidade: '50' }, { sku: 'D', quantidade: '50' }, { sku: 'E', quantidade: '50' }, { sku: 'F', quantidade: '1' }] }, gestor),
+    ).rejects.toThrow(/no máximo 200 unidades/);
+    // O pacote que já tem unidades (por exemplo, as que o Operador informou) só liga o pedido.
     await identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'P2', itens: [{ sku: 'A', quantidade: '50' }] }, gestor);
     await db.update(devolucoes).set({ naoIdentificada: true }).where(eq(devolucoes.id, pacote.id));
-    await expect(
-      identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'P3', itens: [{ sku: 'B', quantidade: '50' }, { sku: 'C', quantidade: '50' }, { sku: 'D', quantidade: '50' }, { sku: 'E', quantidade: '1' }] }, gestor),
-    ).rejects.toThrow(/no máximo 200 unidades/);
+    await expect(identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'P3', itens: [{ sku: 'B', quantidade: '1' }] }, gestor)).rejects.toThrow(
+      'já tem 50 unidades (informadas no Recebimento)',
+    );
   });
 
   it('id inexistente diz "Devolução não encontrada."', async () => {
