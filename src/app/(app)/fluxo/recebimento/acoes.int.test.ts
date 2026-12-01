@@ -133,3 +133,35 @@ describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) no "
     expect(await db.select().from(devolucoes)).toEqual([]);
   });
 });
+
+describe('(extra, E32) a ação com os produtos informados pelo Operador', () => {
+  function comProdutos(campos: Record<string, string>, produtos: [string, string][]): FormData {
+    const dados = form(campos);
+    for (const [ean, quantidade] of produtos) {
+      dados.append('produtoEan', ean);
+      dados.append('produtoQuantidade', quantidade);
+    }
+    return dados;
+  }
+
+  it('cria a devolução com as unidades, diz quantas e devolve a marca "comUnidades"; o segundo envio do mesmo rastreio é recusado', async () => {
+    const { criarProdutoTeste } = await import('../../../../../tests/helpers/fabricas');
+    await criarProdutoTeste(db, { sku: 'FONE-01', ean: '7891000100103', descricao: 'Fone Bluetooth' });
+    const dados = () => comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'BRACAO000001', canal: 'SHOPEE', pedido: 'SHP-5' }, [['7891000100103', '2'], ['7890000000009', '1']]);
+    const r = await registrarChegadaAcao({ tipo: 'inicial' }, dados());
+    expect(r).toMatchObject({ tipo: 'sucesso', titulo: 'Chegada registrada', naoIdentificada: { comUnidades: true } });
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('3 unidades');
+    const [d] = await db.select({ canal: devolucoes.canal, naoIdentificada: devolucoes.naoIdentificada, pedidos: devolucoes.pedidosExternos }).from(devolucoes);
+    expect(d).toEqual({ canal: 'SHOPEE', naoIdentificada: true, pedidos: ['SHP-5'] });
+    expect(await registrarChegadaAcao({ tipo: 'inicial' }, dados())).toMatchObject({ tipo: 'erro' });
+    expect(await db.select({ id: devolucoes.id }).from(devolucoes)).toHaveLength(1);
+  });
+
+  it('quantidade inválida é recusada sem criar nada; a descrição do EAN diz "sem cadastro" quando não acha', async () => {
+    const r = await registrarChegadaAcao({ tipo: 'inicial' }, comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'BRACAO000002', canal: 'AMAZON' }, [['7891', '100']]));
+    expect(r).toMatchObject({ tipo: 'erro' });
+    expect(await db.select({ id: devolucoes.id }).from(devolucoes)).toEqual([]);
+    const { descricaoDoEanAcao } = await import('./acoes');
+    expect(await descricaoDoEanAcao('7890000000009')).toEqual({ descricao: null, sku: null });
+  });
+});
