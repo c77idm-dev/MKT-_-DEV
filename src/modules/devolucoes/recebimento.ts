@@ -6,7 +6,7 @@ import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from './codigo-interno';
-import type { StatusDevolucao } from './dominio';
+import type { Canal, StatusDevolucao } from './dominio';
 import { ErroDevolucao } from './erros';
 import { padraoRastreioDoEnvioML, pedidosDoCodigo } from './etiqueta-ml';
 import { normalizarRastreio } from './rastreio';
@@ -346,6 +346,8 @@ export async function devolucaoPeloCodigo(db: DbOuTx, codigo: string) {
 
 /**
  * Rastreio sem cadastro (spec §6.2): nasce em "Aguardando conferência", marcada como não identificada, sem canal.
+ * (extra, E31) `canal`: o marketplace que o Operador escolheu ("De onde veio este pacote?"); sem ele ("Não sei") fica vazio.
+ * Com ou sem canal o pacote continua não identificado: o Gestor liga ao pedido e às unidades antes da conferência.
  * (extra, revisão da E29) O código do sistema (DEV-… ou RF-…) não vira não identificada.
  */
 export async function criarNaoIdentificada(
@@ -353,6 +355,7 @@ export async function criarNaoIdentificada(
   rastreioBruto: string,
   usuario: UsuarioSessao,
   agora: Date = new Date(),
+  canal: Canal | null = null,
 ): Promise<{ id: string; codigo: string }> {
   exigirTransicao(
     { de: null, para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil, naoIdentificada: true },
@@ -370,6 +373,7 @@ export async function criarNaoIdentificada(
       .insert(devolucoes)
       .values({
         origem: 'MANUAL',
+        canal,
         rastreio,
         status: 'AGUARDANDO_CONFERENCIA',
         naoIdentificada: true,
@@ -387,7 +391,7 @@ export async function criarNaoIdentificada(
       de: null,
       para: 'AGUARDANDO_CONFERENCIA',
       usuarioId: usuario.id,
-      dados: { rastreio },
+      dados: { rastreio, ...(canal ? { canal } : {}) },
       em: agora,
     });
     return criada;

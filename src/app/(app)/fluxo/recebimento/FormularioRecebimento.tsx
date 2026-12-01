@@ -7,6 +7,7 @@ import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, R
 import { useManterFilaAtiva } from '@/components/midia/useFilaEnvios';
 import { useLeitorCamera } from '@/components/leitor/useLeitorCamera';
 import { useTravaToqueDuplo } from '@/components/venda/useTravaToqueDuplo';
+import { CANAIS, ROTULO_CANAL, type Canal } from '@/modules/devolucoes/dominio';
 import { BotaoConferir } from '../conferencia/BotaoConferir';
 import { criarRetiradaAcao, type EstadoNovaRetirada } from '../retiradas-full/acoes';
 import { registrarChegadaAcao, type EstadoRecebimento } from './acoes';
@@ -81,10 +82,43 @@ function BotaoRetiradaFull({
   );
 }
 
-/** (E29) "De cliente, sem cadastro": registra a não identificada, como o Recebimento já fazia; o Gestor liga ao pedido depois. */
-function BotaoNaoIdentificada({ rastreio, acao, pendente }: { rastreio: string; acao: (dados: FormData) => void; pendente: boolean }) {
+/**
+ * (E29, E31) "Devolução de cliente": não registra nada ainda, abre a escolha do marketplace (`EscolhaDoMarketplace`). O
+ * botão da escolha cai no mesmo lugar deste: por isso ela só vale 0,7 s depois de aparecer (trava do toque duplo).
+ */
+function BotaoDevolucaoDeCliente({ aoEscolher, desabilitado }: { aoEscolher: () => void; desabilitado: boolean }) {
   const cedoDemais = useTravaToqueDuplo();
-  const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: 'De cliente, sem cadastro', dica: 'vira não identificada e o Gestor liga depois' });
+  const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: 'Devolução de cliente', dica: 'escolha o marketplace; o Gestor liga ao pedido depois' });
+  return (
+    <button
+      type="button"
+      disabled={desabilitado}
+      aria-labelledby={rotulo}
+      aria-describedby={dica}
+      onClick={() => {
+        if (!cedoDemais()) aoEscolher();
+      }}
+      className={BOTAO_ORIGEM}
+    >
+      {conteudo}
+    </button>
+  );
+}
+
+/** (extra, E31) Os marketplaces da escolha, na ordem da tela: o primeiro é o Mercado Livre. "Não sei" vem por último. */
+const ESCOLHAS_DE_MARKETPLACE: { canal: Canal | ''; rotulo: string }[] = [
+  ...CANAIS.map((canal) => ({ canal, rotulo: ROTULO_CANAL[canal] })),
+  { canal: '', rotulo: 'Não sei' },
+];
+
+/**
+ * (extra, E31) Um marketplace da escolha: registra o pacote como não identificado com o canal escolhido (`canal` vazio =
+ * "Não sei": a não identificada sem canal, como antes). Cada botão tem a própria trava do toque duplo (a escolha acaba
+ * de aparecer no lugar dos dois botões de origem).
+ */
+function BotaoMarketplace({ rastreio, canal, rotulo, acao, pendente }: { rastreio: string; canal: Canal | ''; rotulo: string; acao: (dados: FormData) => void; pendente: boolean }) {
+  const cedoDemais = useTravaToqueDuplo();
+  const id = useId();
   return (
     <form
       action={acao}
@@ -94,17 +128,64 @@ function BotaoNaoIdentificada({ rastreio, acao, pendente }: { rastreio: string; 
     >
       <input type="hidden" name="intencao" value="criar_nao_identificada" />
       <input type="hidden" name="rastreio" value={rastreio} />
-      <button type="submit" disabled={pendente} aria-labelledby={rotulo} aria-describedby={dica} className={BOTAO_ORIGEM}>
-        {conteudo}
+      {canal && <input type="hidden" name="canal" value={canal} />}
+      <button type="submit" disabled={pendente} aria-labelledby={`${id}-rotulo`} aria-describedby={canal ? undefined : `${id}-dica`} className={`${BOTAO_ORIGEM} min-h-16`}>
+        <span id={`${id}-rotulo`} className="text-base font-bold">
+          {rotulo}
+        </span>
+        {!canal && (
+          <span id={`${id}-dica`} className="text-sm text-texto-2">
+            fica sem marketplace; o Gestor identifica
+          </span>
+        )}
       </button>
     </form>
+  );
+}
+
+export const TITULO_DO_MARKETPLACE = 'De qual marketplace?';
+
+/**
+ * (extra, E31) A escolha do marketplace de uma devolução de cliente com código desconhecido. O pacote entra em "Aguardando
+ * conferência" com o canal escolhido, marcado como não identificado: o Gestor liga ao pedido e às unidades, e dali em
+ * diante os passos são os de qualquer devolução. Só o Mercado Livre tem conexão automática; aqui, nem com ele o sistema
+ * consulta o ML (o código não tem devolução cadastrada).
+ */
+function EscolhaDoMarketplace({ rastreio, acao, pendente, aoVoltar }: { rastreio: string; acao: (dados: FormData) => void; pendente: boolean; aoVoltar: () => void }) {
+  const id = useId();
+  const cedoDemais = useTravaToqueDuplo();
+  return (
+    <div role="group" aria-labelledby={id} data-testid="escolha-marketplace" className="flex flex-col gap-2">
+      <h3 id={id} className="text-lg font-bold">
+        {TITULO_DO_MARKETPLACE}
+      </h3>
+      <p className="text-sm text-atencao">
+        Só o Mercado Livre tem conexão automática. Para o código que o sistema não conhece, nenhum marketplace é consultado: o Gestor liga o pedido e as
+        unidades, mesmo no Mercado Livre (extra).
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {ESCOLHAS_DE_MARKETPLACE.map((e) => (
+          <BotaoMarketplace key={e.canal || 'nao-sei'} rastreio={rastreio} canal={e.canal} rotulo={e.rotulo} acao={acao} pendente={pendente} />
+        ))}
+      </div>
+      <button
+        type="button"
+        disabled={pendente}
+        onClick={() => {
+          if (!cedoDemais()) aoVoltar();
+        }}
+        className={`${BOTAO_SECUNDARIO} min-h-11 w-full`}
+      >
+        Voltar
+      </button>
+    </div>
   );
 }
 
 export const TITULO_DE_ONDE_VEIO = 'De onde veio este pacote?';
 
 /**
- * (E29) Código que não é de nenhuma devolução: a pessoa diz de onde o pacote veio, com dois botões do mesmo tamanho. O
+ * (E29) Código que não é de nenhuma devolução: a pessoa diz de onde o pacote veio, com dois botões do mesmo tamanho (E31: o segundo abre a escolha do marketplace). O
  * sistema não descobre sozinho: o envio da retirada do Full não é das contas do vendedor (404 do ML no teste de 27/11)
  * e o código tem o mesmo formato de um envio de devolução; como toda devolução do ML está no sistema, quase sempre é
  * Full. Os dois botões só valem 0,7 s depois de a pergunta aparecer: ela empurra o "Registrar chegada" para baixo.
@@ -127,6 +208,8 @@ function DeOndeVeio({
   // galpão, o mesmo pacote viraria Retirada do Full e não identificada). Se a retirada voltar com erro, libera de novo.
   const [estadoFull, acaoFull, pendenteFull] = useActionState(criarRetiradaAcao, SEM_ERRO_RETIRADA);
   const ocupado = pendente || pendenteFull;
+  // (extra, E31) "Devolução de cliente" abre a escolha do marketplace no lugar dos dois botões.
+  const [escolhendo, setEscolhendo] = useState(false);
   const cedoDemais = useTravaToqueDuplo();
   // (extra, revisão da E29) O "Registrar chegada" e o campo, lá embaixo, também esperam a retirada ser criada: o mesmo
   // pacote não vira Retirada do Full e, ao mesmo tempo, outra chegada.
@@ -145,10 +228,14 @@ function DeOndeVeio({
           Nenhuma devolução com o código <span className="break-all font-mono">{rastreio}</span>.
         </p>
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <BotaoRetiradaFull rastreio={rastreio} estado={estadoFull} acao={acaoFull} desabilitado={ocupado} />
-        <BotaoNaoIdentificada rastreio={rastreio} acao={acao} pendente={ocupado} />
-      </div>
+      {escolhendo ? (
+        <EscolhaDoMarketplace rastreio={rastreio} acao={acao} pendente={ocupado} aoVoltar={() => setEscolhendo(false)} />
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <BotaoRetiradaFull rastreio={rastreio} estado={estadoFull} acao={acaoFull} desabilitado={ocupado} />
+          <BotaoDevolucaoDeCliente aoEscolher={() => setEscolhendo(true)} desabilitado={ocupado} />
+        </div>
+      )}
       {/* (extra, revisão da E29) A câmera leu outro código (o EAN do produto, por exemplo): a pessoa volta a ler, sem
           responder. Com a pergunta na tela a câmera não manda nada; sem esta saída, só o teclado do celular. */}
       <button

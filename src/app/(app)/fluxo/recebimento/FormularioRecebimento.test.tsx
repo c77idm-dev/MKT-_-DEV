@@ -81,6 +81,14 @@ function passarTrava() {
   act(() => vi.advanceTimersByTime(TRAVA_TOQUE_DUPLO_MS));
 }
 
+/** (E31) "Devolução de cliente" abre a escolha do marketplace; o botão escolhido vale 0,7 s depois de aparecer. */
+async function escolherMarketplace(nome: string) {
+  passarTrava();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Devolução de cliente' })));
+  passarTrava();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: nome })));
+}
+
 describe('"Chegou um pacote" (Bancada, E29)', () => {
   it('no começo só o botão grande; o toque abre o campo e, no celular, a câmera', () => {
     mocks.pontoFino = false;
@@ -179,7 +187,7 @@ describe('depois da chegada (Bancada, E29)', () => {
     render(<FormularioRecebimento />);
     await lerPeloCampo('XYZ');
     passarTrava();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'De cliente, sem cadastro' })));
+    await escolherMarketplace('Não sei');
     expect(screen.queryByRole('button', { name: /^Conferir/ })).toBeNull();
     expect(screen.getByText('Fotos do pacote')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Próximo pacote' })).toBeTruthy();
@@ -204,11 +212,11 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     const pergunta = screen.getByRole('region', { name: 'De onde veio este pacote?' });
     expect(pergunta.textContent).toContain('48609944489');
     const full = within(pergunta).getByRole('button', { name: 'Do armazém do ML (Full)' });
-    const cliente = within(pergunta).getByRole('button', { name: 'De cliente, sem cadastro' });
+    const cliente = within(pergunta).getByRole('button', { name: 'Devolução de cliente' });
     expect(full.className).toBe(cliente.className);
     expect(full.getAttribute('aria-describedby')).toBeTruthy();
     expect(document.getElementById(full.getAttribute('aria-describedby') ?? '')?.textContent).toBe("remetente MELI e 'Ret. ID' na etiqueta");
-    expect(document.getElementById(cliente.getAttribute('aria-describedby') ?? '')?.textContent).toBe('vira não identificada e o Gestor liga depois');
+    expect(document.getElementById(cliente.getAttribute('aria-describedby') ?? '')?.textContent).toBe('escolha o marketplace; o Gestor liga ao pedido depois');
     // Nada do cartão antigo.
     expect(screen.queryByText('Rastreio não encontrado')).toBeNull();
   });
@@ -227,15 +235,57 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     expect(mocks.registrar).toHaveBeenCalledTimes(1);
   });
 
-  it('"De cliente, sem cadastro" registra a não identificada com o código lido', async () => {
+  it('(E31) "Devolução de cliente" não registra nada: abre a escolha do marketplace (toque duplo travado), com o Voltar', async () => {
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BRXYZ' }];
     render(<FormularioRecebimento />);
     await lerPeloCampo('BRXYZ');
-    const cliente = screen.getByRole('button', { name: 'De cliente, sem cadastro' });
+    const cliente = screen.getByRole('button', { name: 'Devolução de cliente' });
     await act(async () => fireEvent.click(cliente));
-    expect(mocks.registrar).toHaveBeenCalledTimes(1); // toque duplo
+    expect(screen.queryByTestId('escolha-marketplace')).toBeNull(); // toque duplo
     passarTrava();
     await act(async () => fireEvent.click(cliente));
+    const escolha = screen.getByRole('group', { name: 'De qual marketplace?' });
+    expect(within(escolha).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Mercado Livre',
+      'Amazon',
+      'Shopee',
+      'Magalu',
+      'TikTok Shop',
+      'Shein',
+      'Não seifica sem marketplace; o Gestor identifica',
+      'Voltar',
+    ]);
+    expect(mocks.registrar).toHaveBeenCalledTimes(1);
+    // A escolha acaba de aparecer: o toque duplo não cai em nenhum marketplace.
+    await act(async () => fireEvent.click(within(escolha).getByRole('button', { name: 'Shopee' })));
+    expect(mocks.registrar).toHaveBeenCalledTimes(1);
+    passarTrava();
+    await act(async () => fireEvent.click(within(escolha).getByRole('button', { name: 'Voltar' })));
+    expect(screen.queryByTestId('escolha-marketplace')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })).toBeTruthy();
+  });
+
+  it.each([
+    ['Mercado Livre', 'MERCADO_LIVRE'],
+    ['Amazon', 'AMAZON'],
+    ['Shopee', 'SHOPEE'],
+    ['Magalu', 'MAGALU'],
+    ['TikTok Shop', 'TIKTOK_SHOP'],
+    ['Shein', 'SHEIN'],
+  ])('(E31) "%s" registra a não identificada com o código lido e o canal %s', async (nome, canal) => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BRXYZ' }];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BRXYZ');
+    await escolherMarketplace(nome);
+    expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toEqual({ intencao: 'criar_nao_identificada', rastreio: 'BRXYZ', canal });
+    expect(mocks.criarRetirada).not.toHaveBeenCalled();
+  });
+
+  it('(E31) "Não sei" registra a não identificada sem canal, como antes', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BRXYZ' }];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BRXYZ');
+    await escolherMarketplace('Não sei');
     expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toEqual({ intencao: 'criar_nao_identificada', rastreio: 'BRXYZ' });
     expect(mocks.criarRetirada).not.toHaveBeenCalled();
   });
@@ -332,7 +382,7 @@ describe('(extra, revisão da E29) a câmera com o cartão na tela e depois do "
 });
 
 describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
-  it('com "Do armazém do ML (Full)" sendo enviado, "De cliente, sem cadastro" fica travado (e o inverso)', async () => {
+  it('com "Do armazém do ML (Full)" sendo enviado, "Devolução de cliente" fica travado (e o inverso)', async () => {
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
     // A promessa fica pendente até o fim do teste e então é resolvida: uma ação assíncrona pendente prende as transições
     // seguintes do React (os outros testes do arquivo).
@@ -343,22 +393,23 @@ describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
     passarTrava();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })));
     expect(mocks.criarRetirada).toHaveBeenCalledTimes(1);
-    expect((screen.getByRole('button', { name: 'De cliente, sem cadastro' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Devolução de cliente' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Ler outro código (extra)' }) as HTMLButtonElement).disabled).toBe(true);
     // Com erro, a retirada libera de novo a outra escolha.
     await act(async () => resolver({ erro: 'Código da etiqueta longo demais.' }));
-    expect((screen.getByRole('button', { name: 'De cliente, sem cadastro' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Devolução de cliente' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('o inverso: com "De cliente, sem cadastro" sendo enviado, "Do armazém do ML (Full)" fica travado', async () => {
+  it('o inverso: com a escolha do marketplace sendo enviada, os outros marketplaces e o Voltar ficam travados', async () => {
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BRXYZ' }];
     render(<FormularioRecebimento />);
     await lerPeloCampo('BRXYZ');
     passarTrava();
     let resolver!: (valor: EstadoRecebimento) => void;
     mocks.registrar.mockImplementation(() => new Promise((r) => (resolver = r)));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'De cliente, sem cadastro' })));
-    expect((screen.getByRole('button', { name: 'Do armazém do ML (Full)' }) as HTMLButtonElement).disabled).toBe(true);
+    await escolherMarketplace('Shopee');
+    expect((screen.getByRole('button', { name: 'Amazon' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Voltar' }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => resolver({ tipo: 'erro', mensagem: 'x' }));
   });
 
@@ -398,7 +449,7 @@ describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
     const { rerender } = render(<FormularioRecebimento />);
     await lerPeloCampo('XYZ');
     passarTrava();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'De cliente, sem cadastro' })));
+    await escolherMarketplace('Não sei');
     expect(mocks.fechar).toHaveBeenCalledTimes(1);
     mocks.situacao = 'parada';
     rerender(<FormularioRecebimento />);

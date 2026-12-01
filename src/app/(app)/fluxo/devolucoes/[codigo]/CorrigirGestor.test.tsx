@@ -43,6 +43,7 @@ function dados(mudancas: Partial<DadosCorrecao> = {}): DadosCorrecao {
     origem: 'MANUAL',
     devolucaoExternaId: null,
     rastreio: 'BR123',
+    canal: 'SHOPEE',
     observacoes: 'caixa amassada',
     notaAtiva: null,
     contestacao: null,
@@ -241,8 +242,27 @@ describe('as outras correções', () => {
     const enviado = a.corrigirDados.mock.calls[0][1];
     expect(enviado.get('observacoes')).toBe('caixa amassada');
     expect(enviado.get('rastreio')).toBe('BR123');
+    expect(enviado.get('canal')).toBe('SHOPEE');
     expect(enviado.getAll('item')).toEqual(['i1', 'i2']);
     expect([enviado.get('sku-i1'), enviado.get('obs-i1'), enviado.get('sku-i2')]).toEqual(['SKU-1', 'riscado', null]);
+  });
+
+  it('(E31) corrigir dados: o marketplace é uma lista com os seis canais; sem canal, começa em "A identificar"', () => {
+    const { a } = montar(dados({ canal: null, naoIdentificada: true, status: 'AGUARDANDO_CONFERENCIA' }));
+    const form = screen.getByRole('form', { name: 'Corrigir dados' });
+    const campo = within(form).getByLabelText('Marketplace') as HTMLSelectElement;
+    expect(campo.value).toBe('');
+    expect(Array.from(campo.options).map((o) => o.text)).toEqual(['A identificar', 'Mercado Livre', 'Amazon', 'Shopee', 'Magalu', 'TikTok Shop', 'Shein']);
+    fireEvent.change(campo, { target: { value: 'SHEIN' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Salvar correções' }));
+    return vi.waitFor(() => expect(a.corrigirDados.mock.calls[0][1].get('canal')).toBe('SHEIN'));
+  });
+
+  it('(E31) corrigir dados: o marketplace do ML não se edita', () => {
+    montar(dados({ origem: 'API', devolucaoExternaId: '555', canal: 'MERCADO_LIVRE' }));
+    const form = screen.getByRole('form', { name: 'Corrigir dados' });
+    expect(within(form).queryByLabelText('Marketplace')).toBeNull();
+    expect(within(form).getByText('O marketplace vem do Mercado Livre: a sincronização o mantém.')).toBeTruthy();
   });
 
   it('corrigir dados: o rastreio do ML não se edita', () => {

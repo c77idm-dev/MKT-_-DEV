@@ -143,6 +143,8 @@ export async function corrigirDadosAcao(id: string, codigo: string, _anterior: E
   const campos: CamposCorrigiveis = {
     ...(dados.has('observacoes') ? { observacao: textoDoForm(dados, 'observacoes') } : {}),
     ...(dados.has('rastreio') ? { rastreio: textoDoForm(dados, 'rastreio') } : {}),
+    // (extra, E31) Vazio = o "A identificar" que o Gestor não mexeu: o canal não é enviado.
+    ...(textoDoForm(dados, 'canal') ? { canal: textoDoForm(dados, 'canal') } : {}),
     itens: pedidos.map((itemId) => {
       const sku = skus.get(itemId);
       return {

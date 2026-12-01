@@ -17,7 +17,7 @@ import {
   type DadosCorrecao,
   type UnidadeCorrecao,
 } from '@/modules/devolucoes/correcoes-permitidas';
-import { MOTIVOS_ITEM, ROTULO_DESTINO, ROTULO_MOTIVO, ROTULO_STATUS_ITEM, type DestinoItem } from '@/modules/devolucoes/dominio';
+import { CANAIS, MOTIVOS_ITEM, ROTULO_CANAL, ROTULO_DESTINO, ROTULO_MOTIVO, ROTULO_STATUS_ITEM, type DestinoItem } from '@/modules/devolucoes/dominio';
 import type { EstadoAcaoGestor } from './acoes';
 import { FormularioEncerrar } from './AcoesGestor';
 
@@ -160,7 +160,7 @@ export function FormularioReabrir({ acao }: { acao: Acao }) {
  * Item 4 da E29: as observações, o rastreio (só o que não veio do ML) e, por unidade conferida, o produto recebido (pelo
  * SKU do cadastro) e a observação. A unidade num lote não troca de produto (o lote é do fornecedor dele).
  */
-export function FormularioCorrigirDados({ acao, dados, editarRastreio }: { acao: Acao; dados: DadosCorrecao; editarRastreio: boolean }) {
+export function FormularioCorrigirDados({ acao, dados, editarRastreio, editarCanal }: { acao: Acao; dados: DadosCorrecao; editarRastreio: boolean; editarCanal: boolean }) {
   const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, 'erros-corrigir-dados');
   const unidades = dados.unidades.filter((u) => u.status !== 'PENDENTE' && u.status !== 'AUSENTE');
   return (
@@ -186,6 +186,24 @@ export function FormularioCorrigirDados({ acao, dados, editarRastreio }: { acao:
             className={`${CAMPO} min-h-24 py-2`}
           />
         </div>
+        {/* (extra, E31) O marketplace: o Operador escolhe ao receber um pacote desconhecido; aqui o Gestor corrige. */}
+        {editarCanal ? (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="corrigir-canal" className={ROTULO}>
+              Marketplace
+            </label>
+            <select id="corrigir-canal" name="canal" defaultValue={dados.canal ?? ''} className={CAMPO}>
+              {!dados.canal && <option value="">A identificar</option>}
+              {CANAIS.map((c) => (
+                <option key={c} value={c}>
+                  {ROTULO_CANAL[c]}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <p className="text-sm text-texto-2">O marketplace vem do Mercado Livre: a sincronização o mantém.</p>
+        )}
         {editarRastreio ? (
           <div className="flex flex-col gap-1.5">
             <label htmlFor="corrigir-rastreio" className={ROTULO}>
@@ -294,7 +312,7 @@ export function PainelCorrigir({ codigo, perfil, dados, acoes }: { codigo: strin
             enviando="Desfazendo…"
           />
         )}
-        <FormularioCorrigirDados acao={acoes.corrigirDados} dados={dados} editarRastreio={p.editarRastreio} />
+        <FormularioCorrigirDados acao={acoes.corrigirDados} dados={dados} editarRastreio={p.editarRastreio} editarCanal={p.editarCanal} />
         {p.apagar && (
           <FormularioConfirmado
             acao={acoes.apagar}

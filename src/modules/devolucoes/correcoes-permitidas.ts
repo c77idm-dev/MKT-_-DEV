@@ -1,5 +1,5 @@
 import { ROTULO_STATUS_LOTE, type StatusLote } from '../lotes/dominio';
-import type { DestinoItem, MotivoItem, Origem, StatusDevolucao, StatusItem } from './dominio';
+import type { Canal, DestinoItem, MotivoItem, Origem, StatusDevolucao, StatusItem } from './dominio';
 
 /**
  * Corrigir (Gestor) (extra, emenda E29): o que a seção mostra para cada status. É só a tela: quem decide é o servidor
@@ -84,6 +84,8 @@ export type DadosCorrecao = {
   origem: Origem;
   devolucaoExternaId: string | null;
   rastreio: string | null;
+  /** (extra, E31) O marketplace; vazio na não identificada que o Operador marcou "Não sei". */
+  canal: Canal | null;
   observacoes: string | null;
   /** A NF de devolução em processamento ou autorizada (a rejeitada e a cancelada não seguram nada). */
   notaAtiva: 'PROCESSANDO' | 'AUTORIZADA' | null;
@@ -101,6 +103,8 @@ export type CorrecoesPermitidas = {
   dicaEncerrar: string | null;
   apagar: boolean;
   editarRastreio: boolean;
+  /** (extra, E31) O marketplace só muda onde a origem não é a API do ML (a mesma regra do rastreio). */
+  editarCanal: boolean;
   /** Por que reabrir, desfazer, cancelar ou apagar sumiram (NF ativa, unidade em lote ou a contestação do ML). */
   bloqueio: string | null;
 };
@@ -137,6 +141,7 @@ export function correcoesPermitidas(d: DadosCorrecao): CorrecoesPermitidas {
     dicaEncerrar: d.status === 'AGUARDANDO_NF' ? DICA_CANCELAR_CONFERIDA : null,
     apagar: livre,
     editarRastreio: d.origem !== 'API' && d.devolucaoExternaId === null,
+    editarCanal: d.origem !== 'API' && d.devolucaoExternaId === null,
     bloqueio,
   };
 }

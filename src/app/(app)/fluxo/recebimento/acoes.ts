@@ -6,7 +6,7 @@ import { formatarDataHora } from '@/lib/formatar';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { codigoInterno, type CodigoInterno } from '@/modules/devolucoes/codigo-interno';
-import { rotuloStatus } from '@/modules/devolucoes/dominio';
+import { ehCanal, ROTULO_CANAL, rotuloStatus } from '@/modules/devolucoes/dominio';
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { normalizarRastreio } from '@/modules/devolucoes/rastreio';
 import {
@@ -174,13 +174,17 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
   const db = obterDb();
   try {
     if (intencao === 'criar_nao_identificada') {
-      const criada = await criarNaoIdentificada(db, rastreio, usuario);
+      // (extra, E31) `canal`: o marketplace escolhido; ausente ou "Não sei" = vazio, como antes. Valor inválido é recusado.
+      const canalTexto = String(dados.get('canal') ?? '');
+      if (canalTexto && !ehCanal(canalTexto)) return { tipo: 'erro', mensagem: 'Marketplace desconhecido. Escolha de novo.' };
+      const canal = canalTexto && ehCanal(canalTexto) ? canalTexto : null;
+      const criada = await criarNaoIdentificada(db, rastreio, usuario, new Date(), canal);
       revalidatePath('/fluxo');
       revalidatePath('/bancada'); // (E29) a fila da Bancada
       return {
         tipo: 'sucesso',
         titulo: 'Pacote não identificado registrado',
-        mensagem: `${criada.codigo} foi para "Pedidos Chegados - Aguardando Conferência", marcada como não identificada. Tire a Foto 1 e a Foto 2 abaixo; o Gestor liga ao pedido depois.`,
+        mensagem: `${criada.codigo} foi para "Pedidos Chegados - Aguardando Conferência", marcada como não identificada${canal ? ` (marketplace: ${ROTULO_CANAL[canal]})` : ''}. Tire a Foto 1 e a Foto 2 abaixo; o Gestor liga ao pedido depois.`,
         codigos: [criada.codigo],
         naoIdentificada: { id: criada.id, codigo: criada.codigo },
       };

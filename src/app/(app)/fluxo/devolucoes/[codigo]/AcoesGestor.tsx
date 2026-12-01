@@ -20,7 +20,7 @@ import {
   ROTULO,
 } from '@/components/estilos';
 import { useEnvioFormulario } from '@/components/useEnvioFormulario';
-import type { StatusDevolucao } from '@/modules/devolucoes/dominio';
+import type { Canal, StatusDevolucao } from '@/modules/devolucoes/dominio';
 import type { EstadoAcaoGestor } from './acoes';
 
 type Acao = (anterior: EstadoAcaoGestor, dados: FormData) => Promise<EstadoAcaoGestor>;
@@ -236,7 +236,7 @@ export function FormularioEncerrar({ acao, status }: { acao: Acao; status: Statu
 }
 
 /** Spec §5.2: o Gestor liga o pacote não identificado ao pedido certo e a marca sai. */
-export function FormularioIdentificar({ acao }: { acao: Acao }) {
+export function FormularioIdentificar({ acao, canal = null }: { acao: Acao; canal?: Canal | null }) {
   const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] });
   return (
     <form onSubmit={aoEnviar} aria-labelledby="titulo-identificar" className={`${CARTAO} flex flex-col gap-3`}>
@@ -244,7 +244,7 @@ export function FormularioIdentificar({ acao }: { acao: Acao }) {
         Identificar devolução
       </h2>
       <p className="text-sm text-texto-2">Ligue este pacote ao pedido certo. A marca &quot;Não identificada&quot; sai.</p>
-      <SelectCanal id="identificar-canal" />
+      <SelectCanal id="identificar-canal" inicial={canal ?? ''} />
       <CampoTexto nome="pedido" id="identificar-pedido" rotulo="Número do pedido (obrigatório)" obrigatorio mono maximo={60} />
       <CampoTexto nome="reclamacao" id="identificar-reclamacao" rotulo="ID da reclamação" mono maximo={60} />
       <CampoTexto nome="transportadora" id="identificar-transportadora" rotulo="Transportadora" maximo={60} />

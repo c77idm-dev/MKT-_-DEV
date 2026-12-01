@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
-import { devolucoes, eventosHistorico, evidencias, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
+import { contestacoesCanal, devolucoes, eventosHistorico, evidencias, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
@@ -24,7 +24,7 @@ import {
   situacaoContestacao,
 } from './correcoes-permitidas';
 import { chavePedido, codigosAtivosPorPedido, codigosNaoIdentificadosPorRastreio, mensagemRastreioNaoIdentificado } from './criar';
-import { MOTIVOS_ITEM, rotuloStatus, type DestinoItem, type MotivoItem, type StatusDevolucao, type StatusItem } from './dominio';
+import { type Canal, ehCanal, MOTIVOS_ITEM, ROTULO_CANAL, rotuloStatus, type DestinoItem, type MotivoItem, type StatusDevolucao, type StatusItem } from './dominio';
 import { ErroDevolucao } from './erros';
 import { travandoComEsperaCurta } from './espera-da-linha';
 import { exigirSemNotaAtiva } from './excecoes';
@@ -49,6 +49,11 @@ export type CamposCorrigiveis = {
   observacao?: string;
   /** Só nas que não vieram do ML (origem MANUAL ou PLANILHA, sem vínculo com a devolução do ML). Vazio limpa. */
   rastreio?: string;
+  /**
+   * (extra, E31) O marketplace (código de CANAIS). Só nas que não vieram do ML (origem MANUAL ou PLANILHA, sem vínculo
+   * com a devolução do ML); não se limpa: vazio é recusado. Sai de MERCADO_LIVRE só sem contestação do ML.
+   */
+  canal?: string;
   /** Por unidade: o produto recebido (id do cadastro) e a observação. Vazio limpa a observação. */
   itens?: { itemId: string; produtoRecebidoId?: string; observacao?: string }[];
 };
@@ -525,6 +530,8 @@ export async function corrigirDados(
   const observacoes = campos.observacao === undefined ? undefined : textoOuNulo(campos.observacao, LIMITE_OBSERVACOES, 'Observações');
   const rastreio = campos.rastreio === undefined ? undefined : normalizarRastreio(campos.rastreio) || null;
   if (rastreio && rastreio.length > LIMITE_RASTREIO) throw new ErroDevolucao('Código de rastreamento longo demais.');
+  const canalNovo = campos.canal === undefined ? undefined : campos.canal.trim();
+  if (canalNovo !== undefined && !ehCanal(canalNovo)) throw new ErroDevolucao(canalNovo ? 'Marketplace desconhecido.' : 'Escolha o marketplace: o canal não fica vazio.');
   const itens = (campos.itens ?? []).map((c) => {
     if (!ehUuid(c.itemId)) throw new ErroDevolucao('Unidade não encontrada nesta devolução.');
     if (c.produtoRecebidoId !== undefined && !ehUuid(c.produtoRecebidoId)) throw new ErroDevolucao('Produto não encontrado no cadastro.');
@@ -554,6 +561,25 @@ export async function corrigirDados(
       }
       antes.rastreio = dev.rastreio;
       depois.rastreio = rastreio;
+    }
+
+    if (canalNovo !== undefined && ehCanal(canalNovo) && canalNovo !== dev.canal) {
+      // (extra, E31) O canal do ML vem da sincronização: trocá-lo aqui seria desfeito, e a devolução do ML tem ficha, prazo e resultado.
+      if (dev.origem === 'API' || dev.devolucaoExternaId) throw new ErroDevolucao('O marketplace desta devolução vem do Mercado Livre: a sincronização o mantém.');
+      if (dev.canal === 'MERCADO_LIVRE') {
+        const [contestacao] = await tx.select({ id: contestacoesCanal.id }).from(contestacoesCanal).where(eq(contestacoesCanal.devolucaoId, dev.id)).limit(1);
+        if (contestacao) throw new ErroDevolucao('Esta devolução tem contestação do Mercado Livre: o marketplace não muda.');
+      }
+      // O pedido é único por (canal, pedido) entre as devoluções em andamento: a mudança não pode criar a repetida.
+      if (!ENCERRADAS.includes(dev.status) && dev.pedidos.length > 0) {
+        const outras = await codigosAtivosPorPedido(tx, dev.pedidos.map((pedido) => ({ canal: canalNovo, pedido })));
+        for (const pedido of dev.pedidos) {
+          const outra = outras.get(chavePedido(canalNovo, pedido));
+          if (outra && outra !== dev.codigo) throw new ErroDevolucao(`O pedido ${pedido} já tem a devolução ${outra} em ${ROTULO_CANAL[canalNovo]}.`);
+        }
+      }
+      antes.canal = dev.canal;
+      depois.canal = canalNovo;
     }
 
     const unidadesAntes: Record<number, Record<string, unknown>> = {};
@@ -621,6 +647,7 @@ export async function corrigirDados(
       .set({
         ...('observacoes' in depois ? { observacoes: depois.observacoes as string | null } : {}),
         ...('rastreio' in depois ? { rastreio: depois.rastreio as string | null } : {}),
+        ...('canal' in depois && ehCanal(String(depois.canal)) ? { canal: depois.canal as Canal } : {}),
         atualizadaEm: agora,
       })
       .where(eq(devolucoes.id, dev.id));

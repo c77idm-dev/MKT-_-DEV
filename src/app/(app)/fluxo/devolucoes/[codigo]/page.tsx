@@ -241,7 +241,7 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
         </ol>
       </section>
 
-      {ehGestor && !apagada && d.naoIdentificada && <FormularioIdentificar acao={identificarAcao.bind(null, d.id, d.codigo)} />}
+      {ehGestor && !apagada && d.naoIdentificada && <FormularioIdentificar acao={identificarAcao.bind(null, d.id, d.codigo)} canal={d.canal} />}
       {/* (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido (o cancelar da E24 está dentro, por último). */}
       {ehGestor && !apagada && <SecaoCorrigir devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />}
     </div>

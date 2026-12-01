@@ -25,6 +25,7 @@ function dados(mudancas: Partial<DadosCorrecao> = {}): DadosCorrecao {
     origem: 'MANUAL',
     devolucaoExternaId: null,
     rastreio: 'BR123',
+    canal: 'SHOPEE',
     observacoes: null,
     notaAtiva: null,
     contestacao: null,
@@ -73,6 +74,13 @@ describe('correcoesPermitidas (E29: cada correção só quando o status deixa)',
     expect(correcoesPermitidas(dados({ origem: 'PLANILHA' })).editarRastreio).toBe(true);
     expect(correcoesPermitidas(dados({ origem: 'API' })).editarRastreio).toBe(false);
     expect(correcoesPermitidas(dados({ devolucaoExternaId: '123' })).editarRastreio).toBe(false);
+  });
+
+  it('(E31) o marketplace segue a mesma regra do rastreio: não se edita o que veio do ML', () => {
+    expect(correcoesPermitidas(dados()).editarCanal).toBe(true);
+    expect(correcoesPermitidas(dados({ canal: null, naoIdentificada: true })).editarCanal).toBe(true);
+    expect(correcoesPermitidas(dados({ origem: 'API' })).editarCanal).toBe(false);
+    expect(correcoesPermitidas(dados({ devolucaoExternaId: '123' })).editarCanal).toBe(false);
   });
 
   it('explica o que segura reabrir, desfazer e apagar', () => {

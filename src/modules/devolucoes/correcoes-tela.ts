@@ -19,6 +19,7 @@ export async function obterDadosCorrecao(db: DbOuTx, devolucaoId: string): Promi
       origem: devolucoes.origem,
       devolucaoExternaId: devolucoes.devolucaoExternaId,
       rastreio: devolucoes.rastreio,
+      canal: devolucoes.canal,
       observacoes: devolucoes.observacoes,
     })
     .from(devolucoes)
