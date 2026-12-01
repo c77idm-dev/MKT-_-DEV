@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
-import { devolucoes } from '@/db/schema';
+import { devolucoes, itensDevolucao } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
@@ -10,6 +10,8 @@ import type { Canal, StatusDevolucao } from './dominio';
 import { ErroDevolucao } from './erros';
 import { padraoRastreioDoEnvioML, pedidosDoCodigo } from './etiqueta-ml';
 import { normalizarRastreio } from './rastreio';
+import { chavePedido, codigosAtivosPorPedido } from './criar';
+import { resolverProdutosInformados, type ProdutoInformado } from './produtos-informados';
 import { exigirTransicao } from './transicoes';
 
 /**
@@ -345,9 +347,19 @@ export async function devolucaoPeloCodigo(db: DbOuTx, codigo: string) {
 }
 
 /**
+ * (extra, E32) O que o Operador informa ao receber um pacote desconhecido: os produtos (EAN e quantidade, já validados) e,
+ * opcionalmente, o número do pedido do marketplace, guardado só como referência.
+ */
+export type ProdutosDoPacote = { itens: ProdutoInformado[]; pedido?: string };
+
+/**
  * Rastreio sem cadastro (spec §6.2): nasce em "Aguardando conferência", marcada como não identificada, sem canal.
  * (extra, E31) `canal`: o marketplace que o Operador escolheu ("De onde veio este pacote?"); sem ele ("Não sei") fica vazio.
- * Com ou sem canal o pacote continua não identificado: o Gestor liga ao pedido e às unidades antes da conferência.
+ * Sem `produtos` o pacote continua sem unidades: o Gestor liga ao pedido e às unidades antes da conferência.
+ * (extra, E32) Com `produtos` (o Operador informa EAN e quantidade), a devolução já nasce com uma unidade por peça e a
+ * conferência pode começar: a marca "Não identificada" fica até o Gestor ligar o pedido (ele não recria as unidades). O
+ * evento é `recebimento_sem_cadastro_produtos_informados`. O pedido informado, se houver e o canal não for o ML (que a
+ * sincronização liga sozinha), vai para `pedidos_externos` só como referência: nada é ligado a outra devolução.
  * (extra, revisão da E29) O código do sistema (DEV-… ou RF-…) não vira não identificada.
  */
 export async function criarNaoIdentificada(
@@ -356,19 +368,25 @@ export async function criarNaoIdentificada(
   usuario: UsuarioSessao,
   agora: Date = new Date(),
   canal: Canal | null = null,
-): Promise<{ id: string; codigo: string }> {
+  produtos?: ProdutosDoPacote,
+): Promise<{ id: string; codigo: string; unidades: number; pedidoJaTem?: string }> {
   exigirTransicao(
     { de: null, para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil, naoIdentificada: true },
     'Seu perfil não pode registrar um pacote não identificado.',
   );
   const rastreio = rastreioOuErro(rastreioBruto);
   if (codigoInterno(rastreio)) throw new ErroDevolucao(MENSAGEM_CODIGO_INTERNO);
+  const pedido = produtos?.pedido?.trim() ?? '';
+  if (pedido.length > 60) throw new ErroDevolucao('Número do pedido: no máximo 60 caracteres.');
+  const guardarPedido = pedido !== '' && canal !== null && canal !== 'MERCADO_LIVRE';
   return db.transaction(async (tx) => {
     // Trava por rastreio, espaço 1 (a gestão de usuários usa o 2); sem índice único: várias devoluções podem dividir um rastreio). Serializa duas leituras
     // simultâneas de um código novo: a segunda enxerga a linha da primeira e recusa.
     await tx.execute(sql`select pg_advisory_xact_lock(1, hashtext(${rastreio}))`);
     const existente = await maisRecentePorRastreio(tx, rastreio);
     if (existente) throw new ErroDevolucao(`Já existe a devolução ${existente.codigo} com este rastreio. Registre a chegada por ela.`);
+    const resolvidos = produtos ? await resolverProdutosInformados(tx, produtos.itens) : [];
+    const pedidoJaTem = guardarPedido && canal ? (await codigosAtivosPorPedido(tx, [{ canal, pedido }])).get(chavePedido(canal, pedido)) : undefined;
     const [criada] = await tx
       .insert(devolucoes)
       .values({
@@ -377,6 +395,7 @@ export async function criarNaoIdentificada(
         rastreio,
         status: 'AGUARDANDO_CONFERENCIA',
         naoIdentificada: true,
+        ...(guardarPedido ? { pedidosExternos: [pedido] } : {}),
         criadoPor: usuario.id,
         criadaEm: agora,
         recebidaEm: agora,
@@ -384,16 +403,30 @@ export async function criarNaoIdentificada(
         atualizadaEm: agora,
       })
       .returning({ id: devolucoes.id, codigo: devolucoes.codigo });
+    const linhas = resolvidos.flatMap((r) => Array.from({ length: r.quantidade }, () => ({ sku: r.sku, produtoEsperadoId: r.produtoId })));
+    if (linhas.length > 0) {
+      await tx.insert(itensDevolucao).values(linhas.map((l, i) => ({ devolucaoId: criada.id, unidade: i + 1, sku: l.sku, produtoEsperadoId: l.produtoEsperadoId })));
+    }
     await registrarEvento(tx, {
       entidade: 'devolucao',
       entidadeId: criada.id,
-      acao: 'criada_nao_identificada',
+      acao: linhas.length > 0 ? 'recebimento_sem_cadastro_produtos_informados' : 'criada_nao_identificada',
       de: null,
       para: 'AGUARDANDO_CONFERENCIA',
       usuarioId: usuario.id,
-      dados: { rastreio, ...(canal ? { canal } : {}) },
+      dados: {
+        rastreio,
+        ...(canal ? { canal } : {}),
+        ...(linhas.length > 0
+          ? {
+              unidades: linhas.length,
+              produtos: resolvidos.map((r) => ({ ean: r.ean, quantidade: r.quantidade, sku: r.sku, semCadastro: r.semCadastro })),
+              ...(pedido ? { pedidoInformado: pedido } : {}),
+            }
+          : {}),
+      },
       em: agora,
     });
-    return criada;
+    return { ...criada, unidades: linhas.length, ...(pedidoJaTem ? { pedidoJaTem } : {}) };
   });
 }

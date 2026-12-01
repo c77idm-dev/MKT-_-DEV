@@ -236,7 +236,11 @@ export function FormularioEncerrar({ acao, status }: { acao: Acao; status: Statu
 }
 
 /** Spec §5.2: o Gestor liga o pacote não identificado ao pedido certo e a marca sai. */
-export function FormularioIdentificar({ acao, canal = null }: { acao: Acao; canal?: Canal | null }) {
+/**
+ * `unidades` (extra, E32): as unidades que o Operador já criou ao informar os produtos no Recebimento; com elas, a identificação
+ * só liga o pedido (os itens não aparecem). `pedido`: o que o Operador anotou, como ponto de partida.
+ */
+export function FormularioIdentificar({ acao, canal = null, unidades = 0, pedido = '' }: { acao: Acao; canal?: Canal | null; unidades?: number; pedido?: string }) {
   const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] });
   return (
     <form onSubmit={aoEnviar} aria-labelledby="titulo-identificar" className={`${CARTAO} flex flex-col gap-3`}>
@@ -244,11 +248,16 @@ export function FormularioIdentificar({ acao, canal = null }: { acao: Acao; cana
         Identificar devolução
       </h2>
       <p className="text-sm text-texto-2">Ligue este pacote ao pedido certo. A marca &quot;Não identificada&quot; sai.</p>
+      {unidades > 0 && (
+        <p className="text-sm text-texto-2" data-testid="identificar-unidades-informadas">
+          O Operador já informou {unidades} {unidades === 1 ? 'unidade' : 'unidades'} no Recebimento (extra): elas ficam como estão; ligar o pedido não as recria. Para mudar as unidades, use Corrigir.
+        </p>
+      )}
       <SelectCanal id="identificar-canal" inicial={canal ?? ''} />
-      <CampoTexto nome="pedido" id="identificar-pedido" rotulo="Número do pedido (obrigatório)" obrigatorio mono maximo={60} />
+      <CampoTexto nome="pedido" id="identificar-pedido" rotulo="Número do pedido (obrigatório)" obrigatorio mono maximo={60} valorInicial={pedido} />
       <CampoTexto nome="reclamacao" id="identificar-reclamacao" rotulo="ID da reclamação" mono maximo={60} />
       <CampoTexto nome="transportadora" id="identificar-transportadora" rotulo="Transportadora" maximo={60} />
-      <CamposItens iniciais={[]} permitirVazio />
+      {unidades === 0 && <CamposItens iniciais={[]} permitirVazio />}
       <ListaErros erros={estado.erros} />
       <RodapeFormulario>
         <button type="submit" disabled={pendente} className={BOTAO_PRIMARIO}>

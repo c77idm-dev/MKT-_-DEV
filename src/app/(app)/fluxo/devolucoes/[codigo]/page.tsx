@@ -116,6 +116,12 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
       </div>
 
       {ok && <MensagemSucesso texto={ok} />}
+      {d.naoIdentificada && d.itens.length > 0 && !apagada && (
+        <p role="note" data-testid="produtos-informados-operador" className={ALERTA_ATENCAO}>
+          Pedido não ligado: {d.criadoPorNome ?? 'o Operador'} informou {d.itens.length} {d.itens.length === 1 ? 'unidade' : 'unidades'} ao receber o
+          pacote{d.canal ? ` (marketplace: ${ROTULO_CANAL[d.canal]})` : ''} (extra). A conferência não espera o Gestor; ligar o pedido é opcional e não recria as unidades.
+        </p>
+      )}
       {aviso && (
         <p role="note" className={ALERTA_ATENCAO}>
           {aviso}
@@ -241,7 +247,7 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
         </ol>
       </section>
 
-      {ehGestor && !apagada && d.naoIdentificada && <FormularioIdentificar acao={identificarAcao.bind(null, d.id, d.codigo)} canal={d.canal} />}
+      {ehGestor && !apagada && d.naoIdentificada && <FormularioIdentificar acao={identificarAcao.bind(null, d.id, d.codigo)} canal={d.canal} unidades={d.itens.length} pedido={d.pedidos[0] ?? ''} />}
       {/* (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido (o cancelar da E24 está dentro, por último). */}
       {ehGestor && !apagada && <SecaoCorrigir devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />}
     </div>

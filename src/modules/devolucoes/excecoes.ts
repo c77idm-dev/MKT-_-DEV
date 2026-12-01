@@ -119,10 +119,18 @@ export async function encerrarPendente(
   });
 }
 
+async function codigoDaDevolucao(db: DbOuTx, id: string): Promise<string | null> {
+  const [d] = await db.select({ codigo: devolucoes.codigo }).from(devolucoes).where(eq(devolucoes.id, id)).limit(1);
+  return d?.codigo ?? null;
+}
+
 /**
  * Spec §5.2: depois que o pedido certo é descoberto, o Gestor liga o pacote não identificado a ele e a marca sai.
  * Preenche canal, pedido, reclamação, transportadora e (opcionalmente) os itens. "Juntar duas devoluções" fica para depois.
  * O UPDATE é condicional a `nao_identificada`: se dois Gestores identificam ao mesmo tempo, só um vence.
+ * (extra, E32) Se o Operador já informou os produtos no Recebimento, as unidades existem e ficam como estão: a identificação
+ * liga canal e pedido (o pedido de referência do Operador é substituído) e recusa itens novos; a própria devolução não conta
+ * como "outra" com o mesmo pedido.
  */
 export async function identificarDevolucao(
   db: DbOuTx,
@@ -137,7 +145,7 @@ export async function identificarDevolucao(
   if (!dados) throw new ErroDevolucao(erros.join('; '));
   // Conferência de pedido duplicado fora da transação: padrão aceito (PF7), a corrida é estreita e o Gestor revê.
   const outra = (await codigosAtivosPorPedido(db, [{ canal: dados.canal, pedido: dados.pedido }])).get(chavePedido(dados.canal, dados.pedido));
-  if (outra) {
+  if (outra && outra !== (await codigoDaDevolucao(db, id))) {
     throw new ErroDevolucao(`O pedido já tem a devolução ${outra}. Se ela ainda está pendente de chegada, cancele-a e tente de novo.`);
   }
   // Rastreio informado que já é de OUTRO pacote não identificado ativo: o próprio pacote não conta.
@@ -165,6 +173,17 @@ export async function identificarDevolucao(
       const [existe] = await tx.select({ id: devolucoes.id }).from(devolucoes).where(and(eq(devolucoes.id, id), devolucaoVisivel)).limit(1);
       if (!existe) throw new ErroDevolucao('Devolução não encontrada.');
       throw new ErroDevolucao('Esta devolução já foi identificada.');
+    }
+    // (extra, E32) Unidades já criadas (o Operador informou os produtos no Recebimento): identificar só liga o pedido e não
+    // recria nada; itens informados aqui seriam somados às que existem, então são recusados (a transação desfaz o resto).
+    const [{ existentes }] = await tx
+      .select({ existentes: sql<number>`count(*)::int` })
+      .from(itensDevolucao)
+      .where(eq(itensDevolucao.devolucaoId, id));
+    if (existentes > 0 && unidades.length > 0) {
+      throw new ErroDevolucao(
+        `Esta devolução já tem ${existentes} ${existentes === 1 ? 'unidade' : 'unidades'} (informadas no Recebimento): deixe os itens em branco. Para mudar as unidades, use Corrigir.`,
+      );
     }
     if (unidades.length > 0) {
       const [{ maior }] = await tx

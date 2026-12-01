@@ -14,6 +14,7 @@ import { registrarChegadaAcao, type EstadoRecebimento } from './acoes';
 import { EscolhaDoPedido, instrucaoDaEscolha, TITULO_ESCOLHA } from './EscolhaDoPedido';
 import { cartaoDescartado, chaveDoCartaoNaTela, podeAceitarLeitura } from './guarda';
 import { avisoAindaEsperam, mensagemComNota } from './mensagens';
+import { ProdutosDoPacote } from './ProdutosDoPacote';
 
 const INICIAL: EstadoRecebimento = { tipo: 'inicial' };
 const SEM_ERRO_RETIRADA: EstadoNovaRetirada = { erro: null };
@@ -112,34 +113,32 @@ const ESCOLHAS_DE_MARKETPLACE: { canal: Canal | ''; rotulo: string }[] = [
 ];
 
 /**
- * (extra, E31) Um marketplace da escolha: registra o pacote como não identificado com o canal escolhido (`canal` vazio =
- * "Não sei": a não identificada sem canal, como antes). Cada botão tem a própria trava do toque duplo (a escolha acaba
- * de aparecer no lugar dos dois botões de origem).
+ * (extra, E31) Um marketplace da escolha (`canal` vazio = "Não sei"). (extra, E32) O toque não registra mais: abre
+ * "Quais produtos vieram?" com o marketplace escolhido. A trava do toque duplo é a de sempre (a escolha acaba de aparecer).
  */
-function BotaoMarketplace({ rastreio, canal, rotulo, acao, pendente }: { rastreio: string; canal: Canal | ''; rotulo: string; acao: (dados: FormData) => void; pendente: boolean }) {
+function BotaoMarketplace({ canal, rotulo, aoEscolher, pendente }: { canal: Canal | ''; rotulo: string; aoEscolher: (canal: Canal | '') => void; pendente: boolean }) {
   const cedoDemais = useTravaToqueDuplo();
   const id = useId();
   return (
-    <form
-      action={acao}
-      onSubmit={(evento) => {
-        if (cedoDemais()) evento.preventDefault();
+    <button
+      type="button"
+      disabled={pendente}
+      onClick={() => {
+        if (!cedoDemais()) aoEscolher(canal);
       }}
+      aria-labelledby={`${id}-rotulo`}
+      aria-describedby={canal ? undefined : `${id}-dica`}
+      className={`${BOTAO_ORIGEM} min-h-16`}
     >
-      <input type="hidden" name="intencao" value="criar_nao_identificada" />
-      <input type="hidden" name="rastreio" value={rastreio} />
-      {canal && <input type="hidden" name="canal" value={canal} />}
-      <button type="submit" disabled={pendente} aria-labelledby={`${id}-rotulo`} aria-describedby={canal ? undefined : `${id}-dica`} className={`${BOTAO_ORIGEM} min-h-16`}>
-        <span id={`${id}-rotulo`} className="text-base font-bold">
-          {rotulo}
+      <span id={`${id}-rotulo`} className="text-base font-bold">
+        {rotulo}
+      </span>
+      {!canal && (
+        <span id={`${id}-dica`} className="text-sm text-texto-2">
+          fica sem marketplace; o Gestor identifica
         </span>
-        {!canal && (
-          <span id={`${id}-dica`} className="text-sm text-texto-2">
-            fica sem marketplace; o Gestor identifica
-          </span>
-        )}
-      </button>
-    </form>
+      )}
+    </button>
   );
 }
 
@@ -151,7 +150,7 @@ export const TITULO_DO_MARKETPLACE = 'De qual marketplace?';
  * diante os passos são os de qualquer devolução. Só o Mercado Livre tem conexão automática; aqui, nem com ele o sistema
  * consulta o ML (o código não tem devolução cadastrada).
  */
-function EscolhaDoMarketplace({ rastreio, acao, pendente, aoVoltar }: { rastreio: string; acao: (dados: FormData) => void; pendente: boolean; aoVoltar: () => void }) {
+function EscolhaDoMarketplace({ aoEscolher, pendente, aoVoltar }: { aoEscolher: (canal: Canal | '') => void; pendente: boolean; aoVoltar: () => void }) {
   const id = useId();
   const cedoDemais = useTravaToqueDuplo();
   return (
@@ -160,12 +159,12 @@ function EscolhaDoMarketplace({ rastreio, acao, pendente, aoVoltar }: { rastreio
         {TITULO_DO_MARKETPLACE}
       </h3>
       <p className="text-sm text-atencao">
-        Só o Mercado Livre tem conexão automática. Para o código que o sistema não conhece, nenhum marketplace é consultado: o Gestor liga o pedido e as
-        unidades, mesmo no Mercado Livre (extra).
+        Só o Mercado Livre tem conexão automática. Para o código que o sistema não conhece, nenhum marketplace é consultado: depois da escolha, você informa
+        os produtos que vieram e já confere (extra).
       </p>
       <div className="grid gap-2 sm:grid-cols-2">
         {ESCOLHAS_DE_MARKETPLACE.map((e) => (
-          <BotaoMarketplace key={e.canal || 'nao-sei'} rastreio={rastreio} canal={e.canal} rotulo={e.rotulo} acao={acao} pendente={pendente} />
+          <BotaoMarketplace key={e.canal || 'nao-sei'} canal={e.canal} rotulo={e.rotulo} aoEscolher={aoEscolher} pendente={pendente} />
         ))}
       </div>
       <button
@@ -196,12 +195,14 @@ function DeOndeVeio({
   pendente,
   aoLerOutro,
   aoEnviarRetirada,
+  aoAbrirProdutos,
 }: {
   rastreio: string;
   acao: (dados: FormData) => void;
   pendente: boolean;
   aoLerOutro: () => void;
   aoEnviarRetirada: (enviando: boolean) => void;
+  aoAbrirProdutos: (abertos: boolean) => void;
 }) {
   const id = useId();
   // (extra, revisão da E29) Um pacote, uma resposta: enquanto uma das duas é enviada, nada mais vale (na rede lenta do
@@ -210,6 +211,14 @@ function DeOndeVeio({
   const ocupado = pendente || pendenteFull;
   // (extra, E31) "Devolução de cliente" abre a escolha do marketplace no lugar dos dois botões.
   const [escolhendo, setEscolhendo] = useState(false);
+  // (extra, E32) O marketplace escolhido ('' = "Não sei"): abre "Quais produtos vieram?".
+  const [canalEscolhido, setCanalEscolhido] = useState<Canal | '' | null>(null);
+  // (extra, E32) O pai fecha a câmera dele enquanto os produtos estão abertos.
+  const produtosAbertos = canalEscolhido !== null;
+  useEffect(() => {
+    aoAbrirProdutos(produtosAbertos);
+    return () => aoAbrirProdutos(false);
+  }, [produtosAbertos, aoAbrirProdutos]);
   const cedoDemais = useTravaToqueDuplo();
   // (extra, revisão da E29) O "Registrar chegada" e o campo, lá embaixo, também esperam a retirada ser criada: o mesmo
   // pacote não vira Retirada do Full e, ao mesmo tempo, outra chegada.
@@ -228,8 +237,10 @@ function DeOndeVeio({
           Nenhuma devolução com o código <span className="break-all font-mono">{rastreio}</span>.
         </p>
       </div>
-      {escolhendo ? (
-        <EscolhaDoMarketplace rastreio={rastreio} acao={acao} pendente={ocupado} aoVoltar={() => setEscolhendo(false)} />
+      {canalEscolhido !== null ? (
+        <ProdutosDoPacote rastreio={rastreio} canal={canalEscolhido} acao={acao} pendente={ocupado} aoVoltar={() => setCanalEscolhido(null)} />
+      ) : escolhendo ? (
+        <EscolhaDoMarketplace aoEscolher={setCanalEscolhido} pendente={ocupado} aoVoltar={() => setEscolhendo(false)} />
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
           <BotaoRetiradaFull rastreio={rastreio} estado={estadoFull} acao={acaoFull} desabilitado={ocupado} />
@@ -456,6 +467,7 @@ function Resultado({
   aoProximo,
   aoLerOutro,
   aoEnviarRetirada,
+  aoAbrirProdutos,
   anuncio,
 }: {
   estado: EstadoRecebimento;
@@ -464,6 +476,7 @@ function Resultado({
   aoProximo: () => void;
   aoLerOutro: () => void;
   aoEnviarRetirada: (enviando: boolean) => void;
+  aoAbrirProdutos: (abertos: boolean) => void;
   /** (extra, revisão da E29) O que o leitor de tela ouve quando a tela fica pronta para o próximo pacote. */
   anuncio: string | null;
 }) {
@@ -479,7 +492,7 @@ function Resultado({
             <AcoesDaChegada
               key={JSON.stringify(estado)}
               codigos={estado.codigos}
-              naoIdentificada={Boolean(estado.naoIdentificada)}
+              naoIdentificada={Boolean(estado.naoIdentificada) && !estado.naoIdentificada?.comUnidades}
               aoProximo={aoProximo}
             />
           )}
@@ -496,6 +509,7 @@ function Resultado({
           pendente={pendente}
           aoLerOutro={aoLerOutro}
           aoEnviarRetirada={aoEnviarRetirada}
+          aoAbrirProdutos={aoAbrirProdutos}
         />
       )}
       {estado.tipo === 'codigo_interno' && (
@@ -552,6 +566,8 @@ export function FormularioRecebimento() {
   const [ignorado, setIgnorado] = useState<{ de: EstadoRecebimento; codigo: string; motivo: 'anterior' | 'outro-codigo' } | null>(null);
   // (extra, revisão da E29) A Retirada do Full está sendo criada (DeOndeVeio): o "Registrar chegada" e o campo esperam.
   const [retiradaEnviando, setRetiradaEnviando] = useState(false);
+  // (extra, E32) "Quais produtos vieram?" está aberta: ela tem o próprio leitor, então a câmera daqui fica fechada (uma câmera por vez).
+  const [produtosAbertos, setProdutosAbertos] = useState(false);
   const formularioRef = useRef<HTMLFormElement>(null);
   const campoRef = useRef<HTMLInputElement>(null);
   // (extra, E25) Botão escondido que a câmera usa para mandar o formulário com `origem=camera` (ver mesmaLeituraDaCamera).
@@ -590,6 +606,9 @@ export function FormularioRecebimento() {
   }, []);
   const { videoRef, situacao, erro: erroCamera, abrir, fechar } = useLeitorCamera(aoLer);
   const cameraAberta = situacao !== 'parada';
+  useEffect(() => {
+    if (produtosAbertos && cameraAberta) fechar();
+  }, [produtosAbertos, cameraAberta, fechar]);
   const botaoCameraRef = useRef<HTMLButtonElement>(null);
   const primeiraRenderRef = useRef(true);
   // (extra, revisão da E29) A câmera fechada para as Fotos 1 e 2 da não identificada: o foco vai para as fotos.
@@ -732,6 +751,7 @@ export function FormularioRecebimento() {
             aoProximo={proximoPacote}
             aoLerOutro={lerOutroCodigo}
             aoEnviarRetirada={setRetiradaEnviando}
+            aoAbrirProdutos={setProdutosAbertos}
             anuncio={anuncio && anuncio.de === estado ? anuncio.texto : null}
           />
         )}
@@ -788,7 +808,7 @@ export function FormularioRecebimento() {
             )}
           </p>
         )}
-        {aberto && !cameraAberta && botaoCamera}
+        {aberto && !cameraAberta && !produtosAbertos && botaoCamera}
         {erroCamera && (
           <p role="alert" className={ALERTA_ERRO}>
             {erroCamera}

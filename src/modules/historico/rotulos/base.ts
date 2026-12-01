@@ -2,6 +2,7 @@
 export const ROTULOS_BASE: Record<string, string> = {
   criada: 'Devolução cadastrada',
   criada_nao_identificada: 'Pacote não identificado registrado',
+  recebimento_sem_cadastro_produtos_informados: 'Pacote desconhecido recebido, com os produtos informados pelo Operador (extra)',
   recebida: 'Chegada registrada',
   identificada: 'Devolução identificada',
   cancelada: 'Devolução cancelada',

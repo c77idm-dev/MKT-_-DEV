@@ -38,10 +38,11 @@ function cartao(d: ResumoDevolucao): CartaoFila {
   return {
     id: d.id,
     codigo: d.codigo,
-    titulo: d.naoIdentificada ? 'Pacote não identificado' : (produto ?? 'Sem itens cadastrados'),
+    titulo: d.naoIdentificada && d.unidades === 0 ? 'Pacote não identificado' : (produto ?? 'Sem itens cadastrados'),
     chegouEm: d.recebidaEm,
     urgenteML: d.selos.some((s) => s.texto.startsWith(SELO_URGENTE)),
-    naoIdentificada: d.naoIdentificada,
+    // (extra, E32) Só espera o Gestor o que não tem unidades: com os produtos informados pelo Operador, tem "Conferir".
+    naoIdentificada: d.naoIdentificada && d.unidades === 0,
     foto: d.fotoProduto ?? null,
     selos: selosDaBancada(d.selos),
   };

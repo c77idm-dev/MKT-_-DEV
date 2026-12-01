@@ -98,10 +98,10 @@ export async function SecaoConferencia({ devolucaoId, codigo, status, usuario }:
       {/* (extra) Dossiê de provas em PDF: só depois da conferência (antes, a rota responde 409). */}
       {d.conferidaEm && <BotaoDossie codigo={codigo} />}
 
-      {status === 'AGUARDANDO_CONFERENCIA' && podeConferir && d.naoIdentificada && (
+      {status === 'AGUARDANDO_CONFERENCIA' && podeConferir && d.naoIdentificada && d.itens.length === 0 && (
         <p className={ALERTA_ATENCAO}>Pacote não identificado: o Gestor identifica o pedido antes da conferência.</p>
       )}
-      {status === 'AGUARDANDO_CONFERENCIA' && podeConferir && !d.naoIdentificada && d.itens.length > 0 && (
+      {status === 'AGUARDANDO_CONFERENCIA' && podeConferir && d.itens.length > 0 && (
         <FormularioIniciarConferencia acao={iniciarConferenciaAcao.bind(null, devolucaoId, codigo)} />
       )}
       {status === 'EM_CONFERENCIA' && souConferente && (

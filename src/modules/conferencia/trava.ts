@@ -55,10 +55,12 @@ export async function iniciarConferencia(db: Db, devolucaoId: string, usuario: U
     if (d.status !== 'AGUARDANDO_CONFERENCIA') {
       throw new ErroConferencia(`A devolução ${d.codigo} está ${rotuloStatus(d.status).toLowerCase()}: não dá para conferir.`);
     }
-    if (d.naoIdentificada) {
+    const [{ unidades }] = await tx.select({ unidades: count() }).from(itensDevolucao).where(eq(itensDevolucao.devolucaoId, devolucaoId));
+    // (extra, E32) O pacote não identificado só espera o Gestor enquanto não tem unidades: com os produtos informados pelo
+    // Operador no Recebimento, a conferência começa sem ele.
+    if (d.naoIdentificada && unidades === 0) {
       throw new ErroConferencia('Pacote não identificado: o Gestor identifica o pedido antes da conferência.');
     }
-    const [{ unidades }] = await tx.select({ unidades: count() }).from(itensDevolucao).where(eq(itensDevolucao.devolucaoId, devolucaoId));
     if (unidades === 0) throw new ErroConferencia('A devolução não tem unidades para conferir.');
     await tx
       .update(devolucoes)

@@ -93,6 +93,8 @@ export function statusDaEtapa(numero: number): StatusDevolucao[] {
 
 /** Máximo de unidades de um mesmo SKU numa linha (formulário e planilha). */
 export const LIMITE_QUANTIDADE = 50;
+/** (extra, E32) Quantidade por produto que o Operador informa ao receber um pacote desconhecido: de 1 a 99. */
+export const LIMITE_QUANTIDADE_INFORMADA = 99;
 
 /**
  * (extra) Máximo de unidades no total de uma devolução. Uma planilha mal mapeada poderia juntar milhares de linhas num pedido só

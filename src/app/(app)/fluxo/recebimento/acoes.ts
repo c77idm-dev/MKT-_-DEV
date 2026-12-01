@@ -16,6 +16,7 @@ import {
   receberPorRastreio,
   type ResultadoRecebimento,
 } from '@/modules/devolucoes/recebimento';
+import { descricaoDoEan, produtosDoFormulario, validarProdutosInformados } from '@/modules/devolucoes/produtos-informados';
 import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/ficha-venda';
 import { obterRetirada } from '@/modules/retiradas/consultas';
 import { ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
@@ -39,7 +40,8 @@ export type EstadoRecebimento =
       mensagem: string;
       codigos: string[];
       nota?: string;
-      naoIdentificada?: { id: string; codigo: string };
+      /** `comUnidades` (extra, E32): o Operador informou os produtos; a conferência não espera o Gestor. */
+      naoIdentificada?: { id: string; codigo: string; comUnidades?: true };
       aindaEsperam?: string[];
     }
   | { tipo: 'aviso'; titulo: string; mensagem: string; codigos: string[]; nota?: string; jaChegou?: true; aindaEsperam?: string[] }
@@ -178,13 +180,28 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
       const canalTexto = String(dados.get('canal') ?? '');
       if (canalTexto && !ehCanal(canalTexto)) return { tipo: 'erro', mensagem: 'Marketplace desconhecido. Escolha de novo.' };
       const canal = canalTexto && ehCanal(canalTexto) ? canalTexto : null;
-      const criada = await criarNaoIdentificada(db, rastreio, usuario, new Date(), canal);
+      // (extra, E32) Os produtos que o Operador informou (EAN e quantidade); "sem produtos" registra como na E31.
+      const semProdutos = dados.get('semProdutos') === '1';
+      const informados = semProdutos ? [] : produtosDoFormulario(dados);
+      const produtos = informados.length > 0 ? { itens: validarProdutosInformados(informados), pedido: String(dados.get('pedido') ?? '') } : undefined;
+      const criada = await criarNaoIdentificada(db, rastreio, usuario, new Date(), canal, produtos);
       revalidatePath('/fluxo');
       revalidatePath('/bancada'); // (E29) a fila da Bancada
+      const marketplace = canal ? ` (marketplace: ${ROTULO_CANAL[canal]})` : '';
+      if (criada.unidades > 0) {
+        const aviso = criada.pedidoJaTem ? ` O pedido informado já tem a devolução ${criada.pedidoJaTem}: o Gestor confere (extra).` : '';
+        return {
+          tipo: 'sucesso',
+          titulo: 'Chegada registrada',
+          mensagem: `${criada.codigo} foi para "Pedidos Chegados - Aguardando Conferência" com ${criada.unidades} ${criada.unidades === 1 ? 'unidade' : 'unidades'}${marketplace}, pelos produtos que você informou (extra). Tire a Foto 1 e a Foto 2 abaixo e confira: não precisa esperar o Gestor.${aviso}`,
+          codigos: [criada.codigo],
+          naoIdentificada: { id: criada.id, codigo: criada.codigo, comUnidades: true },
+        };
+      }
       return {
         tipo: 'sucesso',
         titulo: 'Pacote não identificado registrado',
-        mensagem: `${criada.codigo} foi para "Pedidos Chegados - Aguardando Conferência", marcada como não identificada${canal ? ` (marketplace: ${ROTULO_CANAL[canal]})` : ''}. Tire a Foto 1 e a Foto 2 abaixo; o Gestor liga ao pedido depois.`,
+        mensagem: `${criada.codigo} foi para "Pedidos Chegados - Aguardando Conferência", marcada como não identificada${marketplace}. Tire a Foto 1 e a Foto 2 abaixo; o Gestor liga ao pedido depois.`,
         codigos: [criada.codigo],
         naoIdentificada: { id: criada.id, codigo: criada.codigo },
       };
@@ -217,4 +234,11 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
     if (erro instanceof ErroDevolucao) return { tipo: 'erro', mensagem: erro.message };
     throw erro;
   }
+}
+
+/** (extra, E32) A descrição do produto do EAN lido, para a lista "Quais produtos vieram?" ("sem cadastro" quando não acha). */
+export async function descricaoDoEanAcao(ean: string): Promise<{ descricao: string | null; sku: string | null }> {
+  await exigirPermissao('operar_devolucoes');
+  const achado = await descricaoDoEan(obterDb(), String(ean).slice(0, 100));
+  return { descricao: achado?.descricao ?? null, sku: achado?.sku ?? null };
 }
