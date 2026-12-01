@@ -216,7 +216,7 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     expect(full.className).toBe(cliente.className);
     expect(full.getAttribute('aria-describedby')).toBeTruthy();
     expect(document.getElementById(full.getAttribute('aria-describedby') ?? '')?.textContent).toBe("remetente MELI e 'Ret. ID' na etiqueta");
-    expect(document.getElementById(cliente.getAttribute('aria-describedby') ?? '')?.textContent).toBe('escolha o marketplace; o Gestor liga ao pedido depois');
+    expect(document.getElementById(cliente.getAttribute('aria-describedby') ?? '')?.textContent).toBe('escolha o marketplace a seguir');
     // Nada do cartão antigo.
     expect(screen.queryByText('Rastreio não encontrado')).toBeNull();
   });

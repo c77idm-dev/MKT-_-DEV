@@ -273,6 +273,7 @@ As etapas e os nomes na tela seguem o organograma do PDF.
 ### 6.2 Pedidos Chegados: Aguardando Conferência
 - A tela de **Recebimento** lê o rastreio pela câmera (ou por digitação) e registra a chegada: data, hora e usuário.
 - Se não achar o rastreio, oferece criar uma devolução "não identificada", com Foto 1 e Foto 2.
+- (extra, E31) Em "De onde veio este pacote?", a "Devolução de cliente" pede o marketplace: Mercado Livre, Amazon, Shopee, Magalu, TikTok Shop, Shein ou "Não sei" (sem canal, como antes). A devolução criada leva o canal escolhido e continua não identificada até o Gestor ligar o pedido e as unidades; dali em diante os passos são os de qualquer devolução. Só o Mercado Livre tem conexão automática: nos outros canais, e em código desconhecido mesmo com o ML escolhido, nada é consultado nem enviado ao marketplace. O Gestor corrige o marketplace em Corrigir (Gestor).
 
 ### 6.3 Em Conferência / Triagem & Registro de Evidências (celular)
 

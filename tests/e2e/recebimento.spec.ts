@@ -157,7 +157,7 @@ test('(extra, E25) recebe pelo número do envio do ML que está dentro do rastre
   await semRolagemLateral(page);
 });
 
-test('rastreio desconhecido: "De onde veio este pacote?" e "De cliente, sem cadastro" registra o pacote não identificado (E29)', async ({ page }) => {
+test('rastreio desconhecido: "De onde veio este pacote?" e "Devolução de cliente" > "Não sei" registra o pacote não identificado (E29)', async ({ page }) => {
   const rastreio = codigoUnico('NI');
   await entrarComo(page, USUARIOS_E2E.operador);
   await abrirReceberPacote(page);
@@ -166,7 +166,9 @@ test('rastreio desconhecido: "De onde veio este pacote?" e "De cliente, sem cada
   await expect(page.getByRole('status')).toContainText(`De onde veio este pacote? Nenhuma devolução com o código ${rastreio}.`);
   await semRolagemLateral(page);
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
-  await page.getByRole('button', { name: 'De cliente, sem cadastro' }).click();
+  await page.getByRole('button', { name: 'Devolução de cliente' }).click();
+  await page.waitForTimeout(800); // (E31) a escolha do marketplace também tem a trava
+  await page.getByRole('button', { name: 'Não sei' }).click();
   await expect(page.getByRole('status')).toContainText('Pacote não identificado registrado');
   await page.getByTestId('cartao-resultado').getByRole('link').click();
   await expect(page.getByText('Não identificada').first()).toBeVisible();

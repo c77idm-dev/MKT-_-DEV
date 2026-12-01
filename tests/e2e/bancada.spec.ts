@@ -102,7 +102,7 @@ test('"Próximo pacote" limpa a tela e volta ao campo', async ({ page }, testInf
   if (testInfo.project.name === 'computador') await expect(campo).toBeFocused();
 });
 
-test('código desconhecido: "De onde veio este pacote?"; "Do armazém do ML (Full)" abre a retirada e "De cliente, sem cadastro" cria a não identificada', async ({
+test('código desconhecido: "De onde veio este pacote?"; "Do armazém do ML (Full)" abre a retirada e "Devolução de cliente" > "Não sei" cria a não identificada', async ({
   page,
 }) => {
   const etiqueta = codigoUnico('FULLB');
@@ -114,9 +114,9 @@ test('código desconhecido: "De onde veio este pacote?"; "Do armazém do ML (Ful
   const pergunta = page.getByRole('region', { name: 'De onde veio este pacote?' });
   await expect(pergunta).toContainText(etiqueta);
   const full = pergunta.getByRole('button', { name: 'Do armazém do ML (Full)' });
-  const cliente = pergunta.getByRole('button', { name: 'De cliente, sem cadastro' });
+  const cliente = pergunta.getByRole('button', { name: 'Devolução de cliente' });
   await expect(full).toHaveAccessibleDescription("remetente MELI e 'Ret. ID' na etiqueta");
-  await expect(cliente).toHaveAccessibleDescription('vira não identificada e o Gestor liga depois');
+  await expect(cliente).toHaveAccessibleDescription('escolha o marketplace a seguir');
   // Os dois do mesmo tamanho.
   const [a, b] = [(await full.boundingBox())!, (await cliente.boundingBox())!];
   expect(Math.round(a.width)).toBe(Math.round(b.width));
@@ -145,15 +145,20 @@ test('código desconhecido: "De onde veio este pacote?"; "Do armazém do ML (Ful
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
   await expect(pergunta).toContainText(desconhecido);
   await page.waitForTimeout(800);
-  await pergunta.getByRole('button', { name: 'De cliente, sem cadastro' }).click();
+  await pergunta.getByRole('button', { name: 'Devolução de cliente' }).click();
+  // (E31) A escolha do marketplace; "Não sei" é a não identificada sem canal, como antes.
+  const escolha = page.getByRole('group', { name: 'De qual marketplace?' });
+  await expect(escolha).toBeVisible();
+  await page.waitForTimeout(800);
+  await escolha.getByRole('button', { name: 'Não sei' }).click();
   const cartao = page.getByTestId('cartao-resultado');
   await expect(cartao).toContainText('Pacote não identificado registrado');
   await expect(cartao.getByRole('button', { name: /^Conferir/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Fotos do pacote' })).toBeVisible();
   const criada = await comBanco(async (db) =>
-    db.select({ naoIdentificada: devolucoes.naoIdentificada, status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.rastreio, desconhecido)),
+    db.select({ naoIdentificada: devolucoes.naoIdentificada, status: devolucoes.status, canal: devolucoes.canal }).from(devolucoes).where(eq(devolucoes.rastreio, desconhecido)),
   );
-  expect(criada).toEqual([{ naoIdentificada: true, status: 'AGUARDANDO_CONFERENCIA' }]);
+  expect(criada).toEqual([{ naoIdentificada: true, status: 'AGUARDANDO_CONFERENCIA', canal: null }]);
   await semRolagemLateral(page);
 });
 
@@ -173,7 +178,7 @@ test('(Apagadas) o rastreio de uma devolução apagada dá "De onde veio este pa
   const pergunta = page.getByRole('region', { name: 'De onde veio este pacote?' });
   await expect(pergunta).toContainText(rastreio);
   await expect(pergunta.getByRole('button', { name: 'Do armazém do ML (Full)' })).toBeVisible();
-  await expect(pergunta.getByRole('button', { name: 'De cliente, sem cadastro' })).toBeVisible();
+  await expect(pergunta.getByRole('button', { name: 'Devolução de cliente' })).toBeVisible();
   await expect(page.getByTestId('cartao-resultado')).toHaveCount(0);
   await semRolagemLateral(page);
   const apagada = await comBanco(async (db) => {

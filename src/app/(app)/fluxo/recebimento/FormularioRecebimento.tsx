@@ -88,7 +88,7 @@ function BotaoRetiradaFull({
  */
 function BotaoDevolucaoDeCliente({ aoEscolher, desabilitado }: { aoEscolher: () => void; desabilitado: boolean }) {
   const cedoDemais = useTravaToqueDuplo();
-  const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: 'Devolução de cliente', dica: 'escolha o marketplace; o Gestor liga ao pedido depois' });
+  const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: 'Devolução de cliente', dica: 'escolha o marketplace a seguir' });
   return (
     <button
       type="button"

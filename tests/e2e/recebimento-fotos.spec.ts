@@ -13,7 +13,10 @@ test('pacote não identificado: registra e já tira a Foto 1 e a Foto 2 (spec §
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
   // (E29) "De onde veio este pacote?": de cliente, sem cadastro (o botão vale 0,7 s depois de aparecer).
   await page.waitForTimeout(800);
-  await page.getByRole('button', { name: 'De cliente, sem cadastro' }).click();
+  await page.getByRole('button', { name: 'Devolução de cliente' }).click();
+  // (E31) A escolha do marketplace: "Não sei" (o botão vale 0,7 s depois de aparecer).
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Não sei' }).click();
   await expect(page.getByRole('heading', { name: 'Fotos do pacote' })).toBeVisible();
   await semRolagemLateral(page);
   await page.getByLabel('Tirar Foto 1', { exact: true }).setInputFiles(await fotoDeTeste('etiqueta.jpg'));

@@ -36,7 +36,7 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
   const botaoFull = page.getByRole('button', { name: 'Do armazém do ML (Full)' });
   await expect(botaoFull).toBeVisible();
-  await expect(page.getByRole('button', { name: 'De cliente, sem cadastro' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Devolução de cliente' })).toBeVisible();
   expect((await botaoFull.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await semRolagemLateral(page);
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
