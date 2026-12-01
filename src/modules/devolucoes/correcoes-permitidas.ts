@@ -120,6 +120,9 @@ const BLOQUEIO_NOTA = {
   PROCESSANDO: 'A NF de devolução está em processamento: espere o resultado antes de reabrir, desfazer a chegada, cancelar ou apagar.',
 } as const;
 
+/** (extra, E32) O canal só se corrige antes da conclusão: depois, o resultado do ML e a contestação já dependem dele. */
+export const CANAL_EDITAVEL: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
+
 export function correcoesPermitidas(d: DadosCorrecao): CorrecoesPermitidas {
   const semNota = d.notaAtiva === null;
   const emLote = d.unidades.find((u) => u.loteCodigo !== null);
@@ -141,7 +144,7 @@ export function correcoesPermitidas(d: DadosCorrecao): CorrecoesPermitidas {
     dicaEncerrar: d.status === 'AGUARDANDO_NF' ? DICA_CANCELAR_CONFERIDA : null,
     apagar: livre,
     editarRastreio: d.origem !== 'API' && d.devolucaoExternaId === null,
-    editarCanal: d.origem !== 'API' && d.devolucaoExternaId === null,
+    editarCanal: d.origem !== 'API' && d.devolucaoExternaId === null && CANAL_EDITAVEL.includes(d.status),
     bloqueio,
   };
 }

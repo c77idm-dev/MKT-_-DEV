@@ -16,6 +16,7 @@ import { apagarTemporario } from '@/modules/midia/temporarios';
 import { AVISO_NADA_MUDOU, AVISOS_CORRECAO } from './avisos-correcao';
 import { contestacaoDa, descartarContestacao } from './contestacao-correcao';
 import {
+  CANAL_EDITAVEL,
   comoMudarAusente,
   MENSAGEM_NAO_ALOCADA,
   mensagemUnidadeEmLote,
@@ -566,6 +567,7 @@ export async function corrigirDados(
     if (canalNovo !== undefined && ehCanal(canalNovo) && canalNovo !== dev.canal) {
       // (extra, E31) O canal do ML vem da sincronização: trocá-lo aqui seria desfeito, e a devolução do ML tem ficha, prazo e resultado.
       if (dev.origem === 'API' || dev.devolucaoExternaId) throw new ErroDevolucao('O marketplace desta devolução vem do Mercado Livre: a sincronização o mantém.');
+      if (!CANAL_EDITAVEL.includes(dev.status)) throw new ErroDevolucao('Reabra a conferência para mudar o marketplace: depois de concluída, o resultado e a contestação já dependem dele.');
       if (dev.canal === 'MERCADO_LIVRE') {
         const [contestacao] = await tx.select({ id: contestacoesCanal.id }).from(contestacoesCanal).where(eq(contestacoesCanal.devolucaoId, dev.id)).limit(1);
         if (contestacao) throw new ErroDevolucao('Esta devolução tem contestação do Mercado Livre: o marketplace não muda.');

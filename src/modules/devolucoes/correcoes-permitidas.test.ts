@@ -77,10 +77,11 @@ describe('correcoesPermitidas (E29: cada correção só quando o status deixa)',
   });
 
   it('(E31) o marketplace segue a mesma regra do rastreio: não se edita o que veio do ML', () => {
-    expect(correcoesPermitidas(dados()).editarCanal).toBe(true);
-    expect(correcoesPermitidas(dados({ canal: null, naoIdentificada: true })).editarCanal).toBe(true);
-    expect(correcoesPermitidas(dados({ origem: 'API' })).editarCanal).toBe(false);
-    expect(correcoesPermitidas(dados({ devolucaoExternaId: '123' })).editarCanal).toBe(false);
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_CONFERENCIA' })).editarCanal).toBe(true);
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_CONFERENCIA', canal: null, naoIdentificada: true })).editarCanal).toBe(true);
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_CONFERENCIA', origem: 'API' })).editarCanal).toBe(false);
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_CONFERENCIA', devolucaoExternaId: '123' })).editarCanal).toBe(false);
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_NF' })).editarCanal).toBe(false);
   });
 
   it('explica o que segura reabrir, desfazer e apagar', () => {

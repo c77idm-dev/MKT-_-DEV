@@ -489,6 +489,16 @@ describe('4. corrigirDados', () => {
     await expect(corrigirDados(db, manual.id, { canal: 'MAGALU' }, operador, AGORA)).rejects.toThrow('Só o Gestor corrige os dados da devolução.');
   });
 
+  it('(E32) o canal só se corrige antes da conclusão: de Aguardando NF em diante a ação recusa e pede para reabrir', async () => {
+    const dev = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE' });
+    await db.update(devolucoes).set({ status: 'AGUARDANDO_NF' }).where(eq(devolucoes.id, dev.id));
+    await expect(corrigirDados(db, dev.id, { canal: 'MERCADO_LIVRE' }, gestor, AGORA)).rejects.toThrow('Reabra a conferência para mudar o marketplace');
+    expect((await linhaDevolucao(dev.id)).canal).toBe('SHOPEE');
+    await db.update(devolucoes).set({ status: 'EM_CONFERENCIA' }).where(eq(devolucoes.id, dev.id));
+    await corrigirDados(db, dev.id, { canal: 'MAGALU' }, gestor, AGORA);
+    expect((await linhaDevolucao(dev.id)).canal).toBe('MAGALU');
+  });
+
   it('(E31) devolução manual do ML com contestação não muda de canal; sem contestação muda (sem ficha do ML, a conclusão não manda nada ao ML)', async () => {
     const comContestacao = await criarDevolucaoTeste(db, operador, { canal: 'MERCADO_LIVRE' });
     await db.insert(contestacoesCanal).values({ devolucaoId: comContestacao.id, motivoCanal: 'SRF2', mensagem: 'y', status: 'AGUARDANDO_GESTOR' });
