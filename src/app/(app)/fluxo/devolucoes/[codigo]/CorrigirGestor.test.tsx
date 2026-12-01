@@ -217,6 +217,8 @@ describe('as outras correções', () => {
   it('corrigir dados: observações, rastreio e, por unidade conferida, o produto recebido e a observação', async () => {
     const { a } = montar(
       dados({
+        // (E32) O canal só se corrige antes da conclusão.
+        status: 'EM_CONFERENCIA',
         unidades: [
           unidade({ id: 'i1', unidade: 1, observacao: 'ok' }),
           unidade({ id: 'i2', unidade: 2, status: 'EM_LOTE', destino: 'PROBLEMA', motivo: 'USADO', loteCodigo: 'LOT-000003', loteStatus: 'ABERTO' }),

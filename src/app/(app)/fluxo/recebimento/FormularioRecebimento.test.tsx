@@ -11,13 +11,14 @@ const mocks = vi.hoisted(() => ({
   registrar: vi.fn(),
   criarRetirada: vi.fn(),
   abrirConferencia: vi.fn(),
+  descricaoDoEan: vi.fn(),
   abrir: vi.fn(),
   fechar: vi.fn(),
   situacao: 'parada' as 'parada' | 'abrindo' | 'lendo',
   aoLer: null as null | ((codigo: string) => void),
   pontoFino: true,
 }));
-vi.mock('./acoes', () => ({ registrarChegadaAcao: mocks.registrar }));
+vi.mock('./acoes', () => ({ registrarChegadaAcao: mocks.registrar, descricaoDoEanAcao: mocks.descricaoDoEan }));
 vi.mock('../retiradas-full/acoes', () => ({ criarRetiradaAcao: mocks.criarRetirada }));
 vi.mock('../conferencia/acoes', () => ({ abrirConferenciaAcao: mocks.abrirConferencia }));
 vi.mock('@/components/leitor/useLeitorCamera', () => ({
@@ -60,6 +61,7 @@ beforeEach(() => {
   mocks.registrar.mockReset().mockImplementation(async (anterior: EstadoRecebimento) => (mocks.respostas.shift() as EstadoRecebimento | undefined) ?? anterior);
   mocks.criarRetirada.mockReset().mockResolvedValue({ erro: null });
   mocks.abrirConferencia.mockReset().mockResolvedValue({ erros: [] });
+  mocks.descricaoDoEan.mockReset().mockImplementation(async (ean: string) => (ean === '7891000100103' ? { descricao: 'Fone Bluetooth', sku: 'FONE-1' } : { descricao: null, sku: null }));
   mocks.abrir.mockReset();
   mocks.fechar.mockReset();
   window.matchMedia = ((consulta: string) => ({ matches: consulta === '(pointer: fine)' ? mocks.pontoFino : false })) as unknown as typeof window.matchMedia;
@@ -81,12 +83,27 @@ function passarTrava() {
   act(() => vi.advanceTimersByTime(TRAVA_TOQUE_DUPLO_MS));
 }
 
-/** (E31) "Devolução de cliente" abre a escolha do marketplace; o botão escolhido vale 0,7 s depois de aparecer. */
-async function escolherMarketplace(nome: string) {
+const SEM_PRODUTOS = 'Registrar sem informar produtos (o Gestor liga depois)';
+
+/** (E31) "Devolução de cliente" abre a escolha do marketplace; o botão escolhido vale 0,7 s depois de aparecer. (E32) Ele abre "Quais produtos vieram?". */
+async function abrirProdutos(nome: string) {
   passarTrava();
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Devolução de cliente' })));
   passarTrava();
   await act(async () => fireEvent.click(screen.getByRole('button', { name: nome })));
+  passarTrava();
+}
+
+/** (E31, E32) O caminho da E31: escolhe o marketplace e registra sem informar produtos (o Gestor liga depois). */
+async function escolherMarketplace(nome: string) {
+  await abrirProdutos(nome);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: SEM_PRODUTOS })));
+}
+
+/** (E32) Digita um EAN no campo da lista e soma. */
+async function somarEan(ean: string) {
+  fireEvent.change(screen.getByLabelText('EAN do produto'), { target: { value: ean } });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Adicionar' })));
 }
 
 describe('"Chegou um pacote" (Bancada, E29)', () => {
@@ -258,6 +275,7 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     expect(mocks.registrar).toHaveBeenCalledTimes(1);
     // A escolha acaba de aparecer: o toque duplo não cai em nenhum marketplace.
     await act(async () => fireEvent.click(within(escolha).getByRole('button', { name: 'Shopee' })));
+    expect(screen.queryByTestId('produtos-do-pacote')).toBeNull();
     expect(mocks.registrar).toHaveBeenCalledTimes(1);
     passarTrava();
     await act(async () => fireEvent.click(within(escolha).getByRole('button', { name: 'Voltar' })));
@@ -277,7 +295,13 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     render(<FormularioRecebimento />);
     await lerPeloCampo('BRXYZ');
     await escolherMarketplace(nome);
-    expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toEqual({ intencao: 'criar_nao_identificada', rastreio: 'BRXYZ', canal });
+    expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toEqual({
+      intencao: 'criar_nao_identificada',
+      rastreio: 'BRXYZ',
+      canal,
+      ...(canal === 'MERCADO_LIVRE' ? {} : { pedido: '' }),
+      semProdutos: '1',
+    });
     expect(mocks.criarRetirada).not.toHaveBeenCalled();
   });
 
@@ -286,7 +310,7 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     render(<FormularioRecebimento />);
     await lerPeloCampo('BRXYZ');
     await escolherMarketplace('Não sei');
-    expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toEqual({ intencao: 'criar_nao_identificada', rastreio: 'BRXYZ' });
+    expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toEqual({ intencao: 'criar_nao_identificada', rastreio: 'BRXYZ', pedido: '', semProdutos: '1' });
     expect(mocks.criarRetirada).not.toHaveBeenCalled();
   });
 });
@@ -400,16 +424,19 @@ describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
     expect((screen.getByRole('button', { name: 'Devolução de cliente' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('o inverso: com a escolha do marketplace sendo enviada, os outros marketplaces e o Voltar ficam travados', async () => {
+  it('o inverso: com os produtos sendo enviados, o registro, o "sem produtos" e o Voltar ficam travados', async () => {
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BRXYZ' }];
     render(<FormularioRecebimento />);
     await lerPeloCampo('BRXYZ');
-    passarTrava();
+    await abrirProdutos('Shopee');
+    await somarEan('7891000100103');
     let resolver!: (valor: EstadoRecebimento) => void;
     mocks.registrar.mockImplementation(() => new Promise((r) => (resolver = r)));
-    await escolherMarketplace('Shopee');
-    expect((screen.getByRole('button', { name: 'Amazon' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Voltar' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Registrar chegada e conferir' })));
+    const produtos = within(screen.getByTestId('produtos-do-pacote'));
+    expect((produtos.getByRole('button', { name: 'Registrando…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((produtos.getByRole('button', { name: SEM_PRODUTOS }) as HTMLButtonElement).disabled).toBe(true);
+    expect((produtos.getByRole('button', { name: 'Voltar' }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => resolver({ tipo: 'erro', mensagem: 'x' }));
   });
 
@@ -450,11 +477,13 @@ describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
     await lerPeloCampo('XYZ');
     passarTrava();
     await escolherMarketplace('Não sei');
-    expect(mocks.fechar).toHaveBeenCalledTimes(1);
+    // (E32) Ao abrir "Quais produtos vieram?" a câmera daqui fecha (a lista tem o próprio leitor); depois do registro, de novo.
+    expect(mocks.fechar).toHaveBeenCalled();
+    const chamadas = mocks.fechar.mock.calls.length;
     mocks.situacao = 'parada';
     rerender(<FormularioRecebimento />);
     expect(screen.getByText('Fotos do pacote')).toBeTruthy();
-    expect(mocks.fechar).toHaveBeenCalledTimes(1);
+    expect(mocks.fechar).toHaveBeenCalledTimes(chamadas);
   });
 });
 
@@ -586,5 +615,112 @@ describe('(extra, revisão da E29) "Registrar chegada" enquanto a Retirada do Fu
     await act(async () => resolver({ erro: 'Código da etiqueta longo demais.' }));
     expect((screen.getByRole('button', { name: 'Registrar chegada' }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText('Código de Rastreamento') as HTMLInputElement).readOnly).toBe(false);
+  });
+});
+
+describe('(extra, E32) "Quais produtos vieram?": o Operador informa os produtos do pacote desconhecido', () => {
+  async function abrirDoShopee(canal = 'Shopee') {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BRSHOPEE1' }];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BRSHOPEE1');
+    await abrirProdutos(canal);
+  }
+  const produtos = () => within(screen.getByTestId('produtos-do-pacote'));
+
+  it('mostra o marketplace, o leitor e o campo do EAN; o registro só vale com um produto', async () => {
+    await abrirDoShopee();
+    expect(screen.getByRole('heading', { name: 'Quais produtos vieram?' })).toBeTruthy();
+    expect(produtos().getByText('Shopee')).toBeTruthy();
+    expect(produtos().getByRole('button', { name: 'Ler código de barras' })).toBeTruthy();
+    expect((produtos().getByRole('button', { name: 'Registrar chegada e conferir' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(produtos().getByText('Nenhum produto ainda. Leia ou digite o EAN.')).toBeTruthy();
+  });
+
+  it('o EAN do cadastro mostra a descrição; o sem cadastro entra assim mesmo; o mesmo EAN soma', async () => {
+    await abrirDoShopee();
+    await somarEan('7891000100103');
+    await somarEan('7890000000000');
+    const linhas = screen.getAllByTestId('produto-informado');
+    expect(linhas[0].textContent).toContain('Fone Bluetooth');
+    expect(linhas[1].textContent).toContain('Sem cadastro');
+    expect(linhas[1].textContent).toContain('entra mesmo assim');
+    await somarEan('7891000100103');
+    expect(screen.getAllByTestId('produto-informado')).toHaveLength(2);
+    expect((within(screen.getAllByTestId('produto-informado')[0]).getByRole('textbox') as HTMLInputElement).value).toBe('2');
+    expect(screen.getByText('Total: 3 unidades')).toBeTruthy();
+  });
+
+  it('quantidade fora de 1 a 99 trava o registro; Remover tira a linha', async () => {
+    await abrirDoShopee();
+    await somarEan('7891000100103');
+    const campo = within(screen.getByTestId('produto-informado')).getByRole('textbox');
+    fireEvent.change(campo, { target: { value: '0' } });
+    expect(screen.getByText('Quantidade inválida: use um número de 1 a 99.')).toBeTruthy();
+    expect((produtos().getByRole('button', { name: 'Registrar chegada e conferir' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(campo, { target: { value: '100' } });
+    expect((produtos().getByRole('button', { name: 'Registrar chegada e conferir' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(campo, { target: { value: '99' } });
+    expect((produtos().getByRole('button', { name: 'Registrar chegada e conferir' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(produtos().getByRole('button', { name: /^Remover/ }));
+    expect(screen.queryByTestId('produto-informado')).toBeNull();
+  });
+
+  it('envia o canal, os produtos, as quantidades e o pedido opcional', async () => {
+    await abrirDoShopee();
+    await somarEan('7891000100103');
+    await somarEan('7890000000000');
+    fireEvent.click(produtos().getAllByRole('button', { name: /^Aumentar a quantidade/ })[1]);
+    fireEvent.change(produtos().getByLabelText('Número do pedido (opcional, extra)'), { target: { value: 'SP-9' } });
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: 'Registrar chegada e conferir' })));
+    const dados = mocks.registrar.mock.calls[1][1] as FormData;
+    expect(dados.get('intencao')).toBe('criar_nao_identificada');
+    expect(dados.get('canal')).toBe('SHOPEE');
+    expect(dados.getAll('produtoEan')).toEqual(['7891000100103', '7890000000000']);
+    expect(dados.getAll('produtoQuantidade')).toEqual(['1', '2']);
+    expect(dados.get('pedido')).toBe('SP-9');
+    expect(dados.get('semProdutos')).toBeNull();
+  });
+
+  it('"Não sei" também informa os produtos (sem canal); no Mercado Livre não pede o pedido', async () => {
+    await abrirDoShopee('Não sei');
+    await somarEan('7891000100103');
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: 'Registrar chegada e conferir' })));
+    const dados = mocks.registrar.mock.calls[1][1] as FormData;
+    expect(dados.get('canal')).toBeNull();
+    expect(dados.getAll('produtoEan')).toEqual(['7891000100103']);
+    cleanup();
+    mocks.registrar.mockClear();
+    await abrirDoShopee('Mercado Livre');
+    expect(screen.queryByLabelText('Número do pedido (opcional, extra)')).toBeNull();
+  });
+
+  it('o toque duplo logo depois de abrir não registra; o Voltar volta à escolha do marketplace', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BRSHOPEE1' }];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BRSHOPEE1');
+    passarTrava();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Devolução de cliente' })));
+    passarTrava();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Shopee' })));
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: SEM_PRODUTOS })));
+    expect(mocks.registrar).toHaveBeenCalledTimes(1);
+    passarTrava();
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: 'Voltar' })));
+    expect(screen.getByTestId('escolha-marketplace')).toBeTruthy();
+  });
+
+  it('com os produtos informados, o cartão verde tem "Conferir agora" e as fotos', async () => {
+    mocks.respostas = [
+      { tipo: 'nao_encontrada', rastreio: 'XYZ' },
+      { tipo: 'sucesso', titulo: 'Chegada registrada', mensagem: 'DEV-000009 …', codigos: ['DEV-000009'], naoIdentificada: { id: 'n', codigo: 'DEV-000009', comUnidades: true } },
+    ];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('XYZ');
+    await abrirProdutos('Shopee');
+    await somarEan('7891000100103');
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: 'Registrar chegada e conferir' })));
+    passarTrava();
+    expect(screen.getByRole('button', { name: /^Conferir agora/ })).toBeTruthy();
+    expect(screen.getByText('Fotos do pacote')).toBeTruthy();
   });
 });

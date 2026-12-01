@@ -337,7 +337,7 @@ describe('registrarChegadaAcao na Bancada (E29)', () => {
 
   it('a não identificada ("Devolução de cliente") também', async () => {
     const { criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
-    vi.mocked(criarNaoIdentificada).mockResolvedValue({ id: 'n', codigo: 'DEV-000009' });
+    vi.mocked(criarNaoIdentificada).mockResolvedValue({ id: 'n', codigo: 'DEV-000009', unidades: 0 });
     await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ' }));
     expect(mocks.revalidar).toHaveBeenCalledWith('/bancada');
   });
@@ -347,7 +347,7 @@ describe('(extra, E31) a não identificada com o marketplace escolhido', () => {
   it('manda o canal escolhido ao serviço e o diz na mensagem; sem canal ("Não sei"), como antes', async () => {
     const { criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
     vi.mocked(criarNaoIdentificada).mockClear();
-    vi.mocked(criarNaoIdentificada).mockResolvedValue({ id: 'n', codigo: 'DEV-000009' });
+    vi.mocked(criarNaoIdentificada).mockResolvedValue({ id: 'n', codigo: 'DEV-000009', unidades: 0 });
     const r = await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'SHOPEE' }));
     expect(vi.mocked(criarNaoIdentificada).mock.calls[0][4]).toBe('SHOPEE');
     expect(r).toMatchObject({ tipo: 'sucesso', naoIdentificada: { id: 'n', codigo: 'DEV-000009' } });
@@ -366,6 +366,62 @@ describe('(extra, E31) a não identificada com o marketplace escolhido', () => {
       mensagem: 'Marketplace desconhecido. Escolha de novo.',
     });
     expect(criarNaoIdentificada).not.toHaveBeenCalled();
+  });
+});
+
+describe('(extra, E32) a não identificada com os produtos informados pelo Operador', () => {
+  async function criar() {
+    const { criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
+    vi.mocked(criarNaoIdentificada).mockClear();
+    return vi.mocked(criarNaoIdentificada);
+  }
+  function comProdutos(campos: Record<string, string>, eans: string[], quantidades: string[]): FormData {
+    const dados = form(campos);
+    eans.forEach((e) => dados.append('produtoEan', e));
+    quantidades.forEach((q) => dados.append('produtoQuantidade', q));
+    return dados;
+  }
+
+  it('manda os produtos validados (o mesmo EAN soma) e o pedido ao serviço; a mensagem diz as unidades e que não espera o Gestor', async () => {
+    const criarNaoIdentificada = await criar();
+    criarNaoIdentificada.mockResolvedValue({ id: 'n', codigo: 'DEV-000009', unidades: 3 });
+    const r = await registrarChegadaAcao(
+      INICIAL,
+      comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'SHOPEE', pedido: 'SP-1' }, ['789 1', '7892', '7891'], ['1', '1', '1']),
+    );
+    expect(criarNaoIdentificada.mock.calls[0][4]).toBe('SHOPEE');
+    expect(criarNaoIdentificada.mock.calls[0][5]).toEqual({
+      itens: [
+        { ean: '7891', quantidade: 2 },
+        { ean: '7892', quantidade: 1 },
+      ],
+      pedido: 'SP-1',
+    });
+    expect(r).toMatchObject({ tipo: 'sucesso', titulo: 'Chegada registrada', naoIdentificada: { id: 'n', codigo: 'DEV-000009', comUnidades: true } });
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('3 unidades');
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('não precisa esperar o Gestor');
+  });
+
+  it('quantidade fora de 1 a 99 e EAN longo demais são recusados sem criar nada', async () => {
+    const criarNaoIdentificada = await criar();
+    for (const quantidade of ['0', '100', 'a', '1.5', '']) {
+      const r = await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'SHOPEE' }, ['7891'], [quantidade]));
+      expect(r.tipo).toBe('erro');
+    }
+    const longo = await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ' }, ['1'.repeat(51)], ['1']));
+    expect(longo).toMatchObject({ tipo: 'erro', mensagem: 'Leia ou digite o código de barras (até 50 caracteres).' });
+    expect(criarNaoIdentificada).not.toHaveBeenCalled();
+  });
+
+  it('"sem informar produtos" ignora os campos e registra como na E31; o pedido já com devolução vira aviso', async () => {
+    const criarNaoIdentificada = await criar();
+    criarNaoIdentificada.mockResolvedValue({ id: 'n', codigo: 'DEV-000009', unidades: 0 });
+    const dados = comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'SHOPEE', semProdutos: '1' }, ['7891'], ['1']);
+    await registrarChegadaAcao(INICIAL, dados);
+    expect(criarNaoIdentificada.mock.calls[0][5]).toBeUndefined();
+    criarNaoIdentificada.mockResolvedValue({ id: 'n', codigo: 'DEV-000010', unidades: 1, pedidoJaTem: 'DEV-000003' });
+    const r = await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ2', canal: 'SHOPEE', pedido: 'P1' }, ['7891'], ['1']));
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('já tem a devolução DEV-000003');
   });
 });
 

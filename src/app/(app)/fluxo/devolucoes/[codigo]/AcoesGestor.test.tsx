@@ -252,4 +252,17 @@ describe('FormularioIdentificar (E31): o marketplace que o Operador escolheu já
     render(<FormularioIdentificar acao={acao} canal={null} />);
     expect((screen.getByLabelText('Canal (obrigatório)') as HTMLSelectElement).value).toBe('');
   });
+
+  it('(E32) com unidades que o Operador já informou, só liga o pedido: avisa, traz o pedido anotado e esconde os itens', () => {
+    render(<FormularioIdentificar acao={acao} canal="SHOPEE" unidades={3} pedido="SP-9" />);
+    expect(screen.getByTestId('identificar-unidades-informadas').textContent).toContain('3 unidades');
+    expect((screen.getByLabelText('Número do pedido (obrigatório)') as HTMLInputElement).value).toBe('SP-9');
+    expect(screen.queryByText('Adicionar item')).toBeNull();
+  });
+
+  it('(E32) sem unidades, os campos de item continuam', () => {
+    render(<FormularioIdentificar acao={acao} canal={null} />);
+    expect(screen.queryByTestId('identificar-unidades-informadas')).toBeNull();
+    expect(screen.getByText('Adicionar item')).toBeTruthy();
+  });
 });
