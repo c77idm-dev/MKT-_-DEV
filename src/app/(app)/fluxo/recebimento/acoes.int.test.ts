@@ -55,7 +55,7 @@ describe('Bancada: a leitura do rastreio de uma devolução apagada (E29, Apagad
     expect(await linha(apagada.id)).toEqual({ status: 'PENDENTE_CHEGADA', recebidaEm: null, apagadaEm: AGORA });
   });
 
-  it('"De cliente, sem cadastro" cria a não identificada nova; a apagada com o mesmo rastreio fica como estava', async () => {
+  it('"Devolução de cliente" (Não sei) cria a não identificada nova, sem canal; a apagada com o mesmo rastreio fica como estava', async () => {
     const apagada = await criarDevolucaoTeste(db, operador, { rastreio: 'BRAPAGADA0002' });
     await db.update(devolucoes).set({ apagadaEm: AGORA, apagadaPor: gestor.id }).where(eq(devolucoes.id, apagada.id));
 
@@ -67,6 +67,39 @@ describe('Bancada: a leitura do rastreio de uma devolução apagada (E29, Apagad
     if (r.tipo !== 'sucesso') throw new Error('esperava o cartão verde');
     expect(r.codigos).not.toContain(apagada.codigo);
     expect(await linha(apagada.id)).toEqual({ status: 'PENDENTE_CHEGADA', recebidaEm: null, apagadaEm: AGORA });
+  });
+});
+
+describe('(extra, E31) "Devolução de cliente": o marketplace escolhido vai para a devolução criada', () => {
+  it.each([
+    ['SHOPEE', 'Shopee'],
+    ['MERCADO_LIVRE', 'Mercado Livre'],
+  ])('%s: a devolução nasce com o canal e a mensagem diz %s; "Não sei" nasce sem canal', async (canal, rotulo) => {
+    const r = await registrarChegadaAcao({ tipo: 'inicial' }, form({ rastreio: `BR${canal}9`, intencao: 'criar_nao_identificada', canal }));
+    if (r.tipo !== 'sucesso' || !r.naoIdentificada) throw new Error('esperava o cartão verde da não identificada');
+    expect(r.mensagem).toContain(`(marketplace: ${rotulo})`);
+    const [d] = await db.select({ canal: devolucoes.canal, naoIdentificada: devolucoes.naoIdentificada }).from(devolucoes).where(eq(devolucoes.id, r.naoIdentificada.id));
+    expect(d).toEqual({ canal, naoIdentificada: true });
+
+    const semCanal = await registrarChegadaAcao({ tipo: 'inicial' }, form({ rastreio: `BRSEM${canal}9`, intencao: 'criar_nao_identificada' }));
+    if (semCanal.tipo !== 'sucesso' || !semCanal.naoIdentificada) throw new Error('esperava o cartão verde da não identificada');
+    const [n] = await db.select({ canal: devolucoes.canal }).from(devolucoes).where(eq(devolucoes.id, semCanal.naoIdentificada.id));
+    expect(n.canal).toBeNull();
+  });
+
+  it('um canal inventado no formulário é recusado e nada é criado', async () => {
+    expect(await registrarChegadaAcao({ tipo: 'inicial' }, form({ rastreio: 'BRINVENTADO1', intencao: 'criar_nao_identificada', canal: 'OLX' }))).toEqual({
+      tipo: 'erro',
+      mensagem: 'Marketplace desconhecido. Escolha de novo.',
+    });
+    expect(await db.select({ id: devolucoes.id }).from(devolucoes)).toEqual([]);
+  });
+
+  it('a devolução que o Gestor já cadastrou (Shopee) é achada pelo código: chegada normal, canal dela, sem a pergunta', async () => {
+    const cadastrada = await criarDevolucaoTeste(db, gestor, { canal: 'SHOPEE', rastreio: 'BRJACADASTRADA1' });
+    expect(await registrarChegadaAcao({ tipo: 'inicial' }, form({ rastreio: 'BRJACADASTRADA1' }))).toMatchObject({ tipo: 'sucesso', codigos: [cadastrada.codigo] });
+    const [d] = await db.select({ canal: devolucoes.canal, naoIdentificada: devolucoes.naoIdentificada, status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.id, cadastrada.id));
+    expect(d).toEqual({ canal: 'SHOPEE', naoIdentificada: false, status: 'AGUARDANDO_CONFERENCIA' });
   });
 });
 

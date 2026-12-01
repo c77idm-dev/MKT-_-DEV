@@ -457,6 +457,49 @@ describe('4. corrigirDados', () => {
     );
   });
 
+  it('(E31) o canal: o Gestor corrige o marketplace da devolução manual e da não identificada "Não sei"; o histórico guarda antes e depois', async () => {
+    const manual = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE' });
+    await corrigirDados(db, manual.id, { canal: 'MAGALU' }, gestor, AGORA);
+    expect((await linhaDevolucao(manual.id)).canal).toBe('MAGALU');
+    expect(await ultimoEvento(manual.id, 'dados_corrigidos')).toMatchObject({ dados: { antes: { canal: 'SHOPEE' }, depois: { canal: 'MAGALU' } } });
+    await expect(corrigirDados(db, manual.id, { canal: 'MAGALU' }, gestor, AGORA)).resolves.toEqual({ aviso: 'Nenhum dado mudou.' });
+
+    const naoSei = await criarNaoIdentificada(db, 'BRNAOSEI0001', operador, AGORA);
+    expect((await linhaDevolucao(naoSei.id)).canal).toBeNull();
+    await corrigirDados(db, naoSei.id, { canal: 'TIKTOK_SHOP' }, gestor, AGORA);
+    expect(await linhaDevolucao(naoSei.id)).toMatchObject({ canal: 'TIKTOK_SHOP', naoIdentificada: true });
+    expect(await ultimoEvento(naoSei.id, 'dados_corrigidos')).toMatchObject({ dados: { antes: { canal: null }, depois: { canal: 'TIKTOK_SHOP' } } });
+  });
+
+  it('(E31) o canal não fica vazio nem inventado; o que vem do ML não muda; o pedido não repete no canal novo; só o Gestor corrige', async () => {
+    const manual = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE', pedido: 'PED-CANAL-1' });
+    await expect(corrigirDados(db, manual.id, { canal: '' }, gestor, AGORA)).rejects.toThrow('Escolha o marketplace: o canal não fica vazio.');
+    await expect(corrigirDados(db, manual.id, { canal: 'OLX' }, gestor, AGORA)).rejects.toThrow('Marketplace desconhecido.');
+    expect((await linhaDevolucao(manual.id)).canal).toBe('SHOPEE');
+
+    const doML = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }] });
+    await expect(corrigirDados(db, doML.id, { canal: 'SHOPEE' }, gestor, AGORA)).rejects.toThrow(
+      'O marketplace desta devolução vem do Mercado Livre: a sincronização o mantém.',
+    );
+
+    // O mesmo pedido já em andamento no canal novo.
+    const outra = await criarDevolucaoTeste(db, operador, { canal: 'AMAZON', pedido: 'PED-CANAL-1' });
+    await expect(corrigirDados(db, manual.id, { canal: 'AMAZON' }, gestor, AGORA)).rejects.toThrow(`O pedido PED-CANAL-1 já tem a devolução ${outra.codigo} em Amazon.`);
+
+    await expect(corrigirDados(db, manual.id, { canal: 'MAGALU' }, operador, AGORA)).rejects.toThrow('Só o Gestor corrige os dados da devolução.');
+  });
+
+  it('(E31) devolução manual do ML com contestação não muda de canal; sem contestação muda (sem ficha do ML, a conclusão não manda nada ao ML)', async () => {
+    const comContestacao = await criarDevolucaoTeste(db, operador, { canal: 'MERCADO_LIVRE' });
+    await db.insert(contestacoesCanal).values({ devolucaoId: comContestacao.id, motivoCanal: 'SRF2', mensagem: 'y', status: 'AGUARDANDO_GESTOR' });
+    await expect(corrigirDados(db, comContestacao.id, { canal: 'SHOPEE' }, gestor, AGORA)).rejects.toThrow(
+      'Esta devolução tem contestação do Mercado Livre: o marketplace não muda.',
+    );
+    const semContestacao = await criarDevolucaoTeste(db, operador, { canal: 'MERCADO_LIVRE' });
+    await corrigirDados(db, semContestacao.id, { canal: 'SHEIN' }, gestor, AGORA);
+    expect((await linhaDevolucao(semContestacao.id)).canal).toBe('SHEIN');
+  });
+
   it('recusa unidade de outra devolução, unidade ausente, produto inexistente e unidade já em lote', async () => {
     const fornecedor = await criarFornecedorCompletoTeste(db);
     const produto = await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: fornecedor.cnpj });

@@ -335,11 +335,37 @@ describe('registrarChegadaAcao na Bancada (E29)', () => {
     expect(mocks.revalidar).toHaveBeenCalledWith('/bancada');
   });
 
-  it('a não identificada ("De cliente, sem cadastro") também', async () => {
+  it('a não identificada ("Devolução de cliente") também', async () => {
     const { criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
     vi.mocked(criarNaoIdentificada).mockResolvedValue({ id: 'n', codigo: 'DEV-000009' });
     await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ' }));
     expect(mocks.revalidar).toHaveBeenCalledWith('/bancada');
+  });
+});
+
+describe('(extra, E31) a não identificada com o marketplace escolhido', () => {
+  it('manda o canal escolhido ao serviço e o diz na mensagem; sem canal ("Não sei"), como antes', async () => {
+    const { criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
+    vi.mocked(criarNaoIdentificada).mockClear();
+    vi.mocked(criarNaoIdentificada).mockResolvedValue({ id: 'n', codigo: 'DEV-000009' });
+    const r = await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'SHOPEE' }));
+    expect(vi.mocked(criarNaoIdentificada).mock.calls[0][4]).toBe('SHOPEE');
+    expect(r).toMatchObject({ tipo: 'sucesso', naoIdentificada: { id: 'n', codigo: 'DEV-000009' } });
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('(marketplace: Shopee)');
+
+    const semCanal = await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ' }));
+    expect(vi.mocked(criarNaoIdentificada).mock.calls[1][4]).toBeNull();
+    expect(semCanal.tipo === 'sucesso' && semCanal.mensagem).not.toContain('marketplace');
+  });
+
+  it('recusa um canal que não existe, sem registrar nada', async () => {
+    const { criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
+    vi.mocked(criarNaoIdentificada).mockClear();
+    expect(await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'OLX' }))).toEqual({
+      tipo: 'erro',
+      mensagem: 'Marketplace desconhecido. Escolha de novo.',
+    });
+    expect(criarNaoIdentificada).not.toHaveBeenCalled();
   });
 });
 

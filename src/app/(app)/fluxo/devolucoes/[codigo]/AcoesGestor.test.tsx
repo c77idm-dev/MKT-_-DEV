@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StatusDevolucao } from '@/modules/devolucoes/dominio';
 import type { EstadoAcaoGestor } from './acoes';
-import { FormularioEncerrar, TRAVA_CONFIRMACAO_MS } from './AcoesGestor';
+import { FormularioEncerrar, FormularioIdentificar, TRAVA_CONFIRMACAO_MS } from './AcoesGestor';
 
 // O código vem da rota (useParams); cada teste pode trocar o que a URL traz.
 const rota = vi.hoisted(() => ({ codigo: 'DEV-000437' }));
@@ -239,5 +239,17 @@ describe('FormularioEncerrar (spec §5.2: Pendente de chegada → Cancelada ou E
     await act(async () => terminar({ erros: ['Esta devolução não está mais pendente de chegada.'] }));
     expect(screen.getByRole('radio', { name: 'Extraviada' }).matches(':disabled')).toBe(false);
     expect(screen.getByLabelText('Motivo').matches(':disabled')).toBe(false);
+  });
+});
+
+describe('FormularioIdentificar (E31): o marketplace que o Operador escolheu já vem marcado', () => {
+  const acao = vi.fn(async (): Promise<EstadoAcaoGestor> => ({ erros: [] }));
+
+  it('com canal, o campo começa nele; sem canal ("Não sei"), começa sem escolha', () => {
+    const { unmount } = render(<FormularioIdentificar acao={acao} canal="SHOPEE" />);
+    expect((screen.getByLabelText('Canal (obrigatório)') as HTMLSelectElement).value).toBe('SHOPEE');
+    unmount();
+    render(<FormularioIdentificar acao={acao} canal={null} />);
+    expect((screen.getByLabelText('Canal (obrigatório)') as HTMLSelectElement).value).toBe('');
   });
 });
