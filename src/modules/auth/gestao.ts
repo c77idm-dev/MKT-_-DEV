@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
-import { sessoes, usuarios } from '@/db/schema';
+import { empresas, sessoes, usuarios, usuariosEmpresas } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { ehPerfil, type Perfil } from './perfis';
@@ -104,5 +104,70 @@ export async function definirAtivo(db: DbOuTx, alvoId: string, ativo: boolean, a
       acao: ativo ? 'usuario_reativado' : 'usuario_desativado',
       usuarioId: ator.id,
     });
+  });
+}
+
+// --- (extra, E34; contrato §8.5) As empresas de cada Operador (`usuarios_empresas`). ---
+
+/** As empresas vinculadas a cada usuário (ids), para a tela de Usuários. Gestor e Fiscal não têm vínculo: veem todas. */
+export async function empresasDosUsuarios(db: DbOuTx): Promise<Map<string, string[]>> {
+  const linhas = await db
+    .select({ usuarioId: usuariosEmpresas.usuarioId, empresaId: usuariosEmpresas.empresaId })
+    .from(usuariosEmpresas)
+    .innerJoin(empresas, eq(empresas.id, usuariosEmpresas.empresaId))
+    .orderBy(asc(empresas.nome));
+  const mapa = new Map<string, string[]>();
+  for (const l of linhas) mapa.set(l.usuarioId, [...(mapa.get(l.usuarioId) ?? []), l.empresaId]);
+  return mapa;
+}
+
+/**
+ * O Gestor define as empresas de um Operador (pode ser mais de uma; nenhuma = "Peça ao Gestor para liberar uma empresa").
+ * Só empresas ativas e fora do balde "A classificar". Troca o conjunto inteiro numa transação e grava um evento
+ * `usuario_empresas_alteradas` com o antes e o depois. A trava dos gestores (perfil e ativo) não se aplica.
+ */
+export async function definirEmpresasDoUsuario(
+  db: DbOuTx,
+  alvoId: string,
+  empresaIds: readonly string[],
+  ator: UsuarioSessao,
+  agora: Date = new Date(),
+): Promise<{ mudou: boolean }> {
+  exigirGestor(ator);
+  if (!ehUuid(alvoId)) throw new ErroGestaoUsuario('Usuário não encontrado.');
+  if (empresaIds.some((id) => !ehUuid(id))) throw new ErroGestaoUsuario('Empresa não encontrada.');
+  const depois = [...new Set(empresaIds)];
+  return db.transaction(async (tx) => {
+    const [alvo] = await tx.select({ perfil: usuarios.perfil }).from(usuarios).where(eq(usuarios.id, alvoId)).for('update');
+    if (!alvo) throw new ErroGestaoUsuario('Usuário não encontrado.');
+    if (alvo.perfil !== 'OPERADOR') throw new ErroGestaoUsuario('Gestor e Fiscal acessam todas as empresas: o vínculo é só do Operador.');
+    if (depois.length > 0) {
+      const validas = await tx
+        .select({ id: empresas.id })
+        .from(empresas)
+        .where(and(inArray(empresas.id, depois), eq(empresas.ativa, true), eq(empresas.aClassificar, false)));
+      if (validas.length !== depois.length) throw new ErroGestaoUsuario('Empresa não encontrada ou inativa.');
+    }
+    const antes = (await tx.select({ id: usuariosEmpresas.empresaId }).from(usuariosEmpresas).where(eq(usuariosEmpresas.usuarioId, alvoId))).map(
+      (l) => l.id,
+    );
+    const sair = antes.filter((id) => !depois.includes(id));
+    const entrar = depois.filter((id) => !antes.includes(id));
+    if (sair.length === 0 && entrar.length === 0) return { mudou: false };
+    if (sair.length > 0) {
+      await tx.delete(usuariosEmpresas).where(and(eq(usuariosEmpresas.usuarioId, alvoId), inArray(usuariosEmpresas.empresaId, sair)));
+    }
+    if (entrar.length > 0) {
+      await tx.insert(usuariosEmpresas).values(entrar.map((empresaId) => ({ usuarioId: alvoId, empresaId, criadoPor: ator.id, criadoEm: agora })));
+    }
+    await registrarEvento(tx, {
+      entidade: 'usuario',
+      entidadeId: alvoId,
+      acao: 'usuario_empresas_alteradas',
+      usuarioId: ator.id,
+      em: agora,
+      dados: { antes: [...antes].sort(), depois: [...depois].sort(), entraram: entrar, sairam: sair },
+    });
+    return { mudou: true };
   });
 }

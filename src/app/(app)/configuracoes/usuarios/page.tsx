@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CARTAO, LINK_VOLTAR } from '@/components/estilos';
 import { obterDb } from '@/db';
-import { listarUsuarios } from '@/modules/auth/gestao';
+import { empresasDosUsuarios, listarUsuarios } from '@/modules/auth/gestao';
+import { empresasDoUsuario } from '@/modules/empresas/acesso';
+import { EmpresasDoUsuario } from './EmpresasDoUsuario';
 import { ROTULO_PERFIL } from '@/modules/auth/perfis';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { AcoesUsuario } from './AcoesUsuario';
@@ -12,7 +14,10 @@ export const metadata: Metadata = { title: 'Usuários · Gestão de Devoluções
 
 export default async function PaginaUsuarios() {
   const gestor = await exigirPermissao('administrar');
-  const lista = await listarUsuarios(obterDb());
+  const db = obterDb();
+  // (extra, E34) As empresas que um Operador pode receber: ativas e fora do balde "A classificar".
+  const [lista, vinculos, todas] = await Promise.all([listarUsuarios(db), empresasDosUsuarios(db), empresasDoUsuario(db, gestor)]);
+  const empresas = todas.filter((e) => e.ativa && !e.aClassificar).map((e) => ({ id: e.id, nome: e.nome }));
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -45,6 +50,10 @@ export default async function PaginaUsuarios() {
                 </p>
               </div>
               {u.id !== gestor.id && <AcoesUsuario usuario={{ id: u.id, nome: u.nome, perfil: u.perfil, ativo: u.ativo }} />}
+              {u.perfil === 'OPERADOR' && empresas.length > 0 && (
+                <EmpresasDoUsuario usuario={{ id: u.id, nome: u.nome }} empresas={empresas} marcadas={vinculos.get(u.id) ?? []} />
+              )}
+              {u.perfil !== 'OPERADOR' && <p className="text-xs text-texto-2">Acessa todas as empresas. (extra)</p>}
             </li>
           ))}
         </ul>

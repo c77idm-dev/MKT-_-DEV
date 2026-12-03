@@ -20,6 +20,9 @@ function situacao(d: DadosConferencia): string {
     const desde = d.conferenciaIniciadaEm ? ` desde ${formatarDataHora(d.conferenciaIniciadaEm)}` : '';
     return `Em conferência por ${d.conferenteNome ?? 'outra pessoa'}${desde}.`;
   }
+  // (extra, E34) Os dois passos novos entre a conferência e o estoque.
+  if (d.status === 'AGUARDANDO_ANALISE') return 'Enviada para a análise do Gestor (Estoque Bom ou Estoque Problema).';
+  if (d.status === 'AGUARDANDO_GUARDAR') return 'Decidida pelo Gestor. Aguardando o Operador guardar no estoque.';
   if (d.conferidaEm) return `Conferida em ${formatarDataHora(d.conferidaEm)}${d.conferenteNome ? ` por ${d.conferenteNome}` : ''}.`;
   if (d.status === 'AGUARDANDO_CONFERENCIA') return 'Aguardando conferência.';
   return 'Sem conferência.';

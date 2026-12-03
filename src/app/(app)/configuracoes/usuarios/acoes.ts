@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { obterDb } from '@/db';
-import { alterarPerfil, criarUsuarioPeloGestor, definirAtivo, ErroGestaoUsuario } from '@/modules/auth/gestao';
+import { alterarPerfil, criarUsuarioPeloGestor, definirAtivo, definirEmpresasDoUsuario, ErroGestaoUsuario } from '@/modules/auth/gestao';
 import { ehPerfil } from '@/modules/auth/perfis';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { ErroDadosUsuario, ErroEmailEmUso } from '@/modules/auth/usuarios';
@@ -44,6 +44,22 @@ export async function alterarPerfilAcao(alvoId: string, _anterior: EstadoAcaoUsu
   }
   revalidatePath('/configuracoes/usuarios');
   return { erro: null, ok: 'perfil' };
+}
+
+/** (extra, E34) As empresas do Operador: os `empresaId` marcados (checkbox). Nenhuma marcada tira o acesso. */
+export type EstadoEmpresasUsuario = { erro: string | null; ok: boolean };
+
+export async function definirEmpresasAcao(alvoId: string, _anterior: EstadoEmpresasUsuario, dados: FormData): Promise<EstadoEmpresasUsuario> {
+  const gestor = await exigirPermissao('administrar');
+  const ids = dados.getAll('empresaId').flatMap((v) => (typeof v === 'string' ? [v] : []));
+  try {
+    await definirEmpresasDoUsuario(obterDb(), alvoId, ids, gestor);
+  } catch (erro) {
+    if (ehErroConhecido(erro)) return { erro: erro.message, ok: false };
+    throw erro;
+  }
+  revalidatePath('/configuracoes/usuarios');
+  return { erro: null, ok: true };
 }
 
 /** Usada com `.bind(null, id, ativo)`: o estado anterior e o formulário não são necessários. */

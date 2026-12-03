@@ -8,6 +8,8 @@ export const metadata: Metadata = { title: 'Configurações · Gestão de Devolu
 /** Spec §6.8. Cada fase troca só a página atrás do seu cartão (contrato §3). */
 const CARTOES: { titulo: string; href: string; descricao: string }[] = [
   { titulo: 'Usuários', href: '/configuracoes/usuarios', descricao: 'Criar usuários, mudar o perfil, desativar e reativar.' },
+  // (extra, E34) Frente E.
+  { titulo: 'Empresas (extra)', href: '/configuracoes/empresas', descricao: 'Empresas (contas do Mercado Livre), conta ligada e ativas.' },
   {
     titulo: 'Conferência e mídias',
     href: '/configuracoes/conferencia',
