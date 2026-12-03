@@ -49,6 +49,9 @@ test('o quadro mostra a devolução nova na etapa 1 e a Busca Avançada do quadr
     await expect(page.getByRole('heading', { level: 1, name: 'Fluxo de devoluções' })).toBeVisible();
     await page.goto('/fluxo');
   } else {
+    // (E33) No computador a Planilha é a visão padrão; o quadro por etapas é a aba Quadro (?visao=quadro).
+    await page.getByRole('navigation', { name: 'Visão do fluxo' }).getByRole('link', { name: 'Quadro' }).click();
+    await expect(page).toHaveURL(/\/fluxo\?visao=quadro$/);
     const colunas = page.locator('section[aria-labelledby^="coluna-"]');
     await expect(colunas).toHaveCount(5);
     const coluna = page.getByRole('region', { name: 'Pedidos Pendentes de Chegada' });

@@ -1,6 +1,6 @@
 import { AtalhoReputacao } from '@/components/AtalhoReputacao';
 import { BUSCA_TAMANHO_MAXIMO, GRUPO_NA_URL, POR_PAGINA_PADRAO, TIPO_NA_URL } from '@/modules/planilha/dominio';
-import { urlPlanilha, type ParametrosPlanilha } from '@/modules/planilha/parametros';
+import type { ParametrosPlanilha } from '@/modules/planilha/parametros';
 import { BOTAO_SECUNDARIO, CAMPO } from '../estilos';
 import { FiltrosPlanilha } from './FiltrosPlanilha';
 import { PeriodoPlanilha } from './PeriodoPlanilha';
@@ -42,14 +42,7 @@ export function BarraPlanilha({ atual, afetamReputacao }: { atual: ParametrosPla
       </form>
       <PeriodoPlanilha atual={atual} />
       <FiltrosPlanilha atual={atual} />
-      <AtalhoReputacao
-        total={afetamReputacao}
-        href={urlPlanilha(atual, {
-          reputacao: true,
-          status: null,
-          grupo: null,
-        })}
-      />
+      <AtalhoReputacao total={afetamReputacao} />
     </div>
   );
 }

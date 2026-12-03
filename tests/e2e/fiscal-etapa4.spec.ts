@@ -9,7 +9,7 @@ test('a coluna 4 se divide em Estoque Bom e Estoque Problema; a devolução com 
   const soProblema = await devolucaoNoEstoque({ destinos: ['PROBLEMA', 'AUSENTE'] });
   // (E29) O quadro e as etapas são de quem acompanha; o Operador vai para a Bancada (fim do teste).
   await entrarComo(page, USUARIOS_E2E.gestor);
-  await page.goto(ehCelular(testInfo) ? '/fluxo?etapa=4' : '/fluxo');
+  await page.goto(ehCelular(testInfo) ? '/fluxo?etapa=4' : '/fluxo?visao=quadro');
   await expect(page.getByRole('link', { name: /^Estoque Bom: \d+ devoluç/ })).toBeVisible();
   await semRolagemLateral(page);
   if (ehCelular(testInfo)) {

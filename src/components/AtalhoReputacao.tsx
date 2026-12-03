@@ -4,14 +4,13 @@ import { filtrosParaQuery } from '@/modules/devolucoes/filtros';
 /**
  * (extra) Botão ao lado de "Filtros" no Fluxo (aprovado pelo usuário): as devoluções não encerradas (inclusive No CD do marketplace) cuja reclamação do ML
  * afeta a reputação (regra em modules/devolucoes/reputacao.ts). Um toque abre a Busca com o filtro ligado. Vermelho,
- * como os alertas de erro do painel. Some quando não há nenhuma. (extra, E33) `href`: na Planilha o atalho liga o filtro da
- * própria planilha, em vez de abrir a Busca.
+ * como os alertas de erro do painel. Some quando não há nenhuma.
  */
-export function AtalhoReputacao({ total, href }: { total: number; href?: string }) {
+export function AtalhoReputacao({ total }: { total: number }) {
   if (total <= 0) return null;
   return (
     <Link
-      href={href ?? `/fluxo/busca${filtrosParaQuery({ reputacao: '1' })}`}
+      href={`/fluxo/busca${filtrosParaQuery({ reputacao: '1' })}`}
       className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-erro-suave px-3 text-sm font-semibold text-erro hover:ring-1 hover:ring-erro/40"
     >
       <svg

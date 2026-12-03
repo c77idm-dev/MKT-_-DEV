@@ -6,7 +6,7 @@ import { USUARIOS_E2E } from './dados';
 test('a coluna 5 do quadro mostra os lotes por fornecedor e a devolução mostra o seu lote', async ({ page }, testInfo) => {
   const lote = await prepararLote({ unidades: 1 });
   await entrarComo(page, USUARIOS_E2E.fiscal);
-  await page.goto(ehCelular(testInfo) ? '/fluxo?etapa=5' : '/fluxo');
+  await page.goto(ehCelular(testInfo) ? '/fluxo?etapa=5' : '/fluxo?visao=quadro');
   const cartao = page.getByRole('link', { name: new RegExp(`^${lote.codigo}`) }).first();
   await expect(cartao).toContainText(lote.fornecedor);
   await semRolagemLateral(page);
