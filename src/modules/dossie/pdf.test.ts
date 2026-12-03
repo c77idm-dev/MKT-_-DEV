@@ -4,7 +4,8 @@ import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { imagensDoPdf, linksDoPdf, paginasDoPdf, textoDoPdf } from '../../../tests/helpers/pdf';
 import { dadosDossieTeste as dadosTeste } from '../../../tests/helpers/fabricas-dossie';
-import { MAX_FOTOS_DOSSIE, type DadosDossie, type OpcoesImagem } from './dominio';
+import { FOTOS_DO_PACOTE_V2, ROTULO_EVIDENCIA, type TipoEvidencia } from '@/modules/midia/dominio';
+import { MAX_FOTOS_DOSSIE, type DadosDossie, type EvidenciaDossie, type OpcoesImagem } from './dominio';
 import { reduzirImagem, type ImagemPdf } from './imagens';
 import { gerarPdfDossie, type MidiasDossie } from './pdf';
 
@@ -486,5 +487,118 @@ describe('links das provas no PDF (E28: a foto e o vídeo abrem pelo PDF, sem lo
     links.set('f4u1', `${ORIGEM}/api/provas/arquivo?e=ação`);
     const r = await gerarPdfDossie(dados, midiasTeste(), { links });
     expect(await linksDoPdf(r.bytes)).toHaveLength(6);
+  });
+});
+
+describe('devolução nova (extra, E34): as 12 fotos do pacote em grupos, a do guardado e nada do chat', () => {
+  /** Fluxo 2: as 12 fotos do pacote, a do guardado, uma da avaria na unidade 1, o vídeo e uma foto do chat. */
+  function dadosV2(): DadosDossie {
+    const base = dadosTeste();
+    const modelo = base.evidencias[0];
+    const ev = (id: string, tipo: TipoEvidencia, itemId: string | null = null): EvidenciaDossie => ({
+      ...modelo,
+      id,
+      tipo,
+      itemId,
+      caminho: `evidencias/dev-1/${id}.jpg`,
+    });
+    return dadosTeste({
+      fluxoVersao: 2,
+      evidencias: [
+        ev('chat1', 'CHAT'),
+        ...FOTOS_DO_PACOTE_V2.map((t) => ev(`p-${t}`, t)),
+        ev('guardado', 'GUARDADO'),
+        ev('av1u1', 'EXTRA', 'u1'),
+        base.evidencias.find((x) => x.tipo === 'VIDEO_PROVA')!,
+      ],
+    });
+  }
+  const daSecao = async (r: Awaited<ReturnType<typeof gerarPdfDossie>>, titulo: string) => {
+    const paginas = await paginasDoPdf(r.bytes);
+    const i = r.secoes.findIndex((s) => s.titulo === titulo);
+    return paginas.slice(r.secoes[i].pagina - 1, r.secoes[i + 1].pagina - 1).join('\n');
+  };
+
+  it('Pacote: Produto (8), Etiqueta (3), Código de barras (1) e Guardado, com as legendas, nesta ordem', async () => {
+    const midias = midiasTeste();
+    const r = await gerarPdfDossie(dadosV2(), midias);
+    expect(r.secoes.map((s) => s.titulo)).toEqual(['Dossiê de provas', 'Pacote', 'Unidade 1 de 3', 'Unidade 2 de 3', 'Unidade 3 de 3', 'Vídeo de Prova']);
+    const pacote = await daSecao(r, 'Pacote');
+    const linhas = pacote.split('\n');
+    for (const grupo of ['Produto', 'Etiqueta', 'Código de barras', 'Guardado']) expect(linhas, grupo).toContain(grupo);
+    for (const t of [...FOTOS_DO_PACOTE_V2, 'GUARDADO' as const]) expect(pacote, t).toContain(ROTULO_EVIDENCIA[t]);
+    expect(pacote).toContain('Produto: frente');
+    expect(pacote).toContain('Carimbo: 19/11/2026 10:02 · DEV-000123');
+    for (const fora of ['Foto 1', 'Foto 2', 'Etiqueta de rastreio e declaração de conteúdo']) expect(pacote, fora).not.toContain(fora);
+    // A ordem dos grupos e das fotos: a da tela.
+    const ordem = ['Produto', 'Etiqueta', 'Código de barras', 'Guardado'].map((g) => linhas.indexOf(g));
+    expect([...ordem].sort((a, b) => a - b)).toEqual(ordem);
+    expect(midias.chamadas.filter((c) => c.id !== 'quadro').map((c) => c.id)).toEqual([...FOTOS_DO_PACOTE_V2.map((t) => `p-${t}`), 'guardado', 'av1u1']);
+    // 12 + o guardado + a avaria + o quadro do vídeo.
+    expect(await imagensDoPdf(r.bytes)).toHaveLength(15);
+  });
+
+  it('capa: o índice e o texto falam das fotos do pacote (não das Fotos 1 e 2)', async () => {
+    const [capa] = (await paginasDoPdf((await gerarPdfDossie(dadosV2(), midiasTeste())).bytes)).map(corrido);
+    expect(capa).toContain('Pacote (produto, etiqueta e código de barras)');
+    expect(capa).toContain('fotos do pacote (produto, etiqueta e código de barras)');
+    expect(capa).not.toContain('Fotos 1 e 2');
+  });
+
+  it('unidades: sem as Fotos 3 e 4; as fotos da avaria continuam', async () => {
+    const r = await gerarPdfDossie(dadosV2(), midiasTeste());
+    const u1 = await daSecao(r, 'Unidade 1 de 3');
+    expect(u1).toContain('Fotos da avaria');
+    expect(u1).toContain('Foto da avaria 1');
+    for (const fora of ['Fotos da unidade', 'Foto 3', 'Foto 4']) expect(u1, fora).not.toContain(fora);
+    expect(await daSecao(r, 'Unidade 2 de 3')).not.toContain('Fotos da unidade');
+  });
+
+  it('a foto do chat nunca entra: nem lida, nem na legenda, nem como link', async () => {
+    const dados = dadosV2();
+    const midias = midiasTeste();
+    const links = linksDe(dados);
+    const r = await gerarPdfDossie(dados, midias, { links });
+    expect(midias.chamadas.map((c) => c.id)).not.toContain('chat1');
+    expect(await textoDoPdf(r.bytes)).not.toContain(ROTULO_EVIDENCIA.CHAT);
+    const uris = (await linksDoPdf(r.bytes)).map((a) => a.uri);
+    expect(uris).not.toContain(links.get('chat1'));
+    // 12 + o guardado + a avaria + o quadro do vídeo + o "Assistir ao vídeo".
+    expect(uris).toHaveLength(16);
+  });
+
+  it('foto que falta: aviso no lugar; o Defeito é opcional; sem a do guardado, sem o grupo Guardado', async () => {
+    const dados = dadosV2();
+    dados.evidencias = dados.evidencias.filter((x) => !['p-ETIQ_2', 'p-PROD_DEFEITO', 'guardado'].includes(x.id));
+    const r = await gerarPdfDossie(dados, midiasTeste());
+    const pacote = corrido(await daSecao(r, 'Pacote'));
+    expect(pacote).toContain('Etiq. 2: foto não enviada.');
+    expect(pacote).toContain('Sem foto do defeito (opcional quando não há defeito).');
+    expect((await daSecao(r, 'Pacote')).split('\n')).not.toContain('Guardado');
+    expect(pacote).not.toContain(ROTULO_EVIDENCIA.GUARDADO);
+    expect(await imagensDoPdf(r.bytes)).toHaveLength(12);
+  });
+
+  it('a foto do pacote refeita: entra a última', async () => {
+    const dados = dadosV2();
+    const frente = dados.evidencias.find((x) => x.id === 'p-PROD_FRENTE')!;
+    dados.evidencias.unshift({ ...frente, id: 'frente-antiga' });
+    const midias = midiasTeste();
+    await gerarPdfDossie(dados, midias);
+    const ids = midias.chamadas.map((c) => c.id);
+    expect(ids).toContain('p-PROD_FRENTE');
+    expect(ids).not.toContain('frente-antiga');
+  });
+
+  it('fluxo antigo com uma foto do chat (dado avulso): o PDF sai igual, sem ela', async () => {
+    const dados = dadosTeste();
+    dados.evidencias.push({ ...dados.evidencias[0], id: 'chat1', tipo: 'CHAT' });
+    const midias = midiasTeste();
+    const r = await gerarPdfDossie(dados, midias);
+    expect(await imagensDoPdf(r.bytes)).toHaveLength(9);
+    expect(midias.chamadas.map((c) => c.id)).not.toContain('chat1');
+    const capa = corrido((await paginasDoPdf(r.bytes))[0]);
+    expect(capa).toContain('Pacote (Fotos 1 e 2)');
+    expect(capa).toContain('Provas da conferência desta devolução: fotos do pacote e de cada unidade e um quadro do Vídeo de Prova.');
   });
 });

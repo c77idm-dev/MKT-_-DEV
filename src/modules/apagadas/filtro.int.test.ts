@@ -165,7 +165,7 @@ describe('conferência, detalhe, dossiê e ações sobre a apagada', () => {
     await expect(localizarParaConferencia(db, 'BR-CONF-APAGADA', operador)).rejects.toThrow(/Nenhuma devolução com este código/);
     expect(await obterConferencia(db, { id: d.id })).toBeNull();
     expect(await obterDetalhe(db, d.codigo)).toBeNull();
-    expect(await carregarDossie(db, d.codigo, { em: AGORA })).toBeNull();
+    expect(await carregarDossie(db, d.codigo, gestor, { em: AGORA })).toBeNull();
     expect((await obterDetalhe(db, d.codigo, { incluirApagada: true }))?.apagadaEm).toEqual(AGORA);
     expect(await obterConferencia(db, { id: d.id }, { incluirApagada: true })).not.toBeNull();
   });

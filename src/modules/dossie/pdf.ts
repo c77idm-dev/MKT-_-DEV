@@ -11,7 +11,9 @@ import {
   type TipoEvidencia,
 } from '@/modules/midia/dominio';
 import {
+  ehDossieV2,
   formatarDuracao,
+  GRUPOS_FOTOS_PACOTE_V2,
   IMAGEM_REDUZIDA,
   LIMITE_BYTES_DOSSIE,
   leituraDoCodigo,
@@ -112,15 +114,30 @@ function avisoDaSituacao(situacao: SituacaoProcessamento): string {
   }
 }
 
-type Celula = { legenda: string; descricao: string | null; evidencia: EvidenciaDossie | null };
+/** `semFoto`: o aviso quando a foto não foi enviada (padrão: "<legenda> não enviada."). */
+type Celula = { legenda: string; descricao: string | null; evidencia: EvidenciaDossie | null; semFoto?: string };
 
 const ehPronta = (x: EvidenciaDossie) => x.situacao === 'PRONTA' && x.caminho !== null;
 const doTipo = (d: DadosDossie, tipo: TipoEvidencia, itemId: string | null) => d.evidencias.find((x) => x.tipo === tipo && x.itemId === itemId) ?? null;
 /** Fotos extras de uma unidade (as da avaria) ou do pacote (`itemId` null). */
 const extrasDe = (d: DadosDossie, itemId: string | null) => d.evidencias.filter((x) => x.tipo === 'EXTRA' && x.itemId === itemId);
 
-/** As fotos prontas do corpo do PDF, na ordem em que aparecem: o pacote (Fotos 1 e 2 e as extras), depois cada unidade. */
+/** (extra, E34) A foto do pacote da devolução nova: a última do tipo (a refeita fica no lugar da antiga). */
+const doPacoteV2 = (d: DadosDossie, tipo: TipoEvidencia) => d.evidencias.findLast((x) => x.tipo === tipo && x.itemId === null) ?? null;
+/** (extra, E34) A foto do guardado (uma por devolução, tirada pelo Operador ao guardar no estoque). */
+const doGuardado = (d: DadosDossie) => d.evidencias.findLast((x) => x.tipo === 'GUARDADO') ?? null;
+
+/**
+ * As fotos prontas do corpo do PDF, na ordem em que aparecem: o pacote (Fotos 1 e 2 e as extras), depois cada unidade.
+ * (extra, E34) Na devolução nova: as 12 do pacote (Produto, Etiqueta, Código de barras), a do guardado e as extras do
+ * pacote, depois as da avaria de cada unidade. A foto do chat nunca entra.
+ */
 function fotosDoCorpo(d: DadosDossie): EvidenciaDossie[] {
+  if (ehDossieV2(d)) {
+    const fotos = [...GRUPOS_FOTOS_PACOTE_V2.flatMap((g) => g.tipos.map((t) => doPacoteV2(d, t))), doGuardado(d), ...extrasDe(d, null)];
+    for (const u of d.unidades) fotos.push(...extrasDe(d, u.id));
+    return fotos.filter((x): x is EvidenciaDossie => x !== null && ehPronta(x));
+  }
   const fotos = [doTipo(d, 'FOTO_1_ETIQUETA', null), doTipo(d, 'FOTO_2_EMBALAGEM', null), ...extrasDe(d, null)];
   for (const u of d.unidades) fotos.push(doTipo(d, 'FOTO_3_PRODUTO', u.id), doTipo(d, 'FOTO_4_CODIGO_SERIAL', u.id), ...extrasDe(d, u.id));
   return fotos.filter((x): x is EvidenciaDossie => x !== null && ehPronta(x));
@@ -136,6 +153,8 @@ type Plano = { noPdf: Set<string>; fora: number; maxFotos: number; sinal?: Abort
 const alturaDaLinha = (alturaCaixa: number) => 30 + alturaCaixa + 16;
 const CAIXA_UNIDADE = 230;
 const CAIXA_AVARIA = 200;
+/** A foto sozinha na largura toda (Fotos 1 e 2; na E34, o código de barras e a do guardado). */
+const CAIXA_INTEIRA = 270;
 
 /** Escreve de cima para baixo, abrindo páginas novas quando o espaço acaba. */
 class Escritor {
@@ -295,6 +314,7 @@ async function montar(
     e.titulo(titulo);
   };
   const ehML = d.canal === 'MERCADO_LIVRE';
+  const v2 = ehDossieV2(d);
   const geradoEm = formatarDataHora(d.geradoEm);
   const video = d.evidencias.find((x) => x.tipo === 'VIDEO_PROVA') ?? null;
   const pronta = ehPronta;
@@ -310,7 +330,7 @@ async function montar(
   }
 
   async function conteudoDaCelula(c: Celula): Promise<{ imagem: ImagemPdf } | { aviso: string }> {
-    if (!c.evidencia) return { aviso: `${c.legenda} não enviada.` };
+    if (!c.evidencia) return { aviso: c.semFoto ?? `${c.legenda} não enviada.` };
     if (!pronta(c.evidencia)) return { aviso: avisoDaSituacao(c.evidencia.situacao) };
     if (!plano.noPdf.has(c.evidencia.id)) {
       // Quem lê o PDF (o analista do ML) não tem login: com o link, a caixa abre a foto (E28).
@@ -360,7 +380,12 @@ async function montar(
   if (d.empresa) e.escrever(`Empresa: ${d.empresa}`, { tamanho: 11, fonte: f.negrito });
   e.escrever(`Gerado pelo sistema ${SISTEMA} em ${geradoEm}.`, { tamanho: 10, cor: CINZA });
   e.y -= 4;
-  e.escrever('Provas da conferência desta devolução: fotos do pacote e de cada unidade e um quadro do Vídeo de Prova.', { tamanho: 10 });
+  e.escrever(
+    v2
+      ? 'Provas da conferência desta devolução: as fotos do pacote (produto, etiqueta e código de barras), os dados de cada unidade e um quadro do Vídeo de Prova.'
+      : 'Provas da conferência desta devolução: fotos do pacote e de cada unidade e um quadro do Vídeo de Prova.',
+    { tamanho: 10 },
+  );
   e.subtitulo('Dados da devolução');
   e.campo('Código da devolução', d.codigo);
   e.campo('Canal', d.canal ? ROTULO_CANAL[d.canal] : 'A identificar');
@@ -389,7 +414,7 @@ async function montar(
     indice.push({ pagina: e.pagina, y: e.y - 10, rotulo, secoes: nomes });
     e.y -= 15;
   };
-  reservar('Pacote (Fotos 1 e 2)', ['Pacote']);
+  reservar(v2 ? 'Pacote (produto, etiqueta e código de barras)' : 'Pacote (Fotos 1 e 2)', ['Pacote']);
   const titulosUnidades = d.unidades.map((u) => `Unidade ${u.unidade} de ${d.unidades.length}`);
   if (d.unidades.length > 0) reservar(d.unidades.length === 1 ? 'Unidade 1' : `Unidades 1 a ${d.unidades.length}`, titulosUnidades);
   reservar('Vídeo de Prova', ['Vídeo de Prova']);
@@ -405,15 +430,19 @@ async function montar(
 
   // 2. Pacote
   abrirSecao('Pacote');
-  await grade(
-    (['FOTO_1_ETIQUETA', 'FOTO_2_EMBALAGEM'] as const).map((tipo) => ({
-      legenda: ROTULO_EVIDENCIA[tipo],
-      descricao: DESCRICAO_EVIDENCIA[tipo],
-      evidencia: doTipo(d, tipo, null),
-    })),
-    1,
-    270,
-  );
+  if (v2) {
+    await pacoteV2();
+  } else {
+    await grade(
+      (['FOTO_1_ETIQUETA', 'FOTO_2_EMBALAGEM'] as const).map((tipo) => ({
+        legenda: ROTULO_EVIDENCIA[tipo],
+        descricao: DESCRICAO_EVIDENCIA[tipo],
+        evidencia: doTipo(d, tipo, null),
+      })),
+      1,
+      CAIXA_INTEIRA,
+    );
+  }
   // Fotos extras sem unidade (a recepção aceita; a tela atual só cria com unidade, mas a API e dados antigos têm).
   const extrasDoPacote = extrasDe(d, null);
   if (extrasDoPacote.length > 0) {
@@ -429,6 +458,33 @@ async function montar(
   for (const [i, u] of d.unidades.entries()) {
     abrirSecao(titulosUnidades[i]);
     await secaoDaUnidade(u);
+  }
+
+  /**
+   * (extra, E34) As 12 fotos do pacote em grupos (Produto, Etiqueta, Código de barras), no mesmo bloco das Fotos 1 a 4,
+   * e a foto do guardado quando houver. O Defeito é opcional: sem ele, o aviso diz isso.
+   */
+  async function pacoteV2(): Promise<void> {
+    for (const g of GRUPOS_FOTOS_PACOTE_V2) {
+      const sozinha = g.tipos.length === 1;
+      const caixa = sozinha ? CAIXA_INTEIRA : CAIXA_UNIDADE;
+      e.subtitulo(g.titulo, alturaDaLinha(caixa));
+      await grade(
+        g.tipos.map((tipo) => ({
+          legenda: ROTULO_EVIDENCIA[tipo],
+          descricao: DESCRICAO_EVIDENCIA[tipo],
+          evidencia: doPacoteV2(d, tipo),
+          semFoto: tipo === 'PROD_DEFEITO' ? 'Sem foto do defeito (opcional quando não há defeito).' : `${ROTULO_EVIDENCIA[tipo]}: foto não enviada.`,
+        })),
+        sozinha ? 1 : 2,
+        caixa,
+      );
+    }
+    const guardado = doGuardado(d);
+    if (guardado) {
+      e.subtitulo('Guardado', alturaDaLinha(CAIXA_INTEIRA));
+      await grade([{ legenda: ROTULO_EVIDENCIA.GUARDADO, descricao: DESCRICAO_EVIDENCIA.GUARDADO, evidencia: guardado }], 1, CAIXA_INTEIRA);
+    }
   }
 
   async function secaoDaUnidade(u: UnidadeDossie): Promise<void> {
@@ -451,7 +507,8 @@ async function montar(
     e.campo('Observação', u.observacao ?? '—');
     const f3 = doTipo(d, 'FOTO_3_PRODUTO', u.id);
     const f4 = doTipo(d, 'FOTO_4_CODIGO_SERIAL', u.id);
-    if (!ausente || f3 || f4) {
+    // (extra, E34) A devolução nova não tem as Fotos 3 e 4 (as fotos são do pacote).
+    if (!v2 && (!ausente || f3 || f4)) {
       e.subtitulo('Fotos da unidade', alturaDaLinha(CAIXA_UNIDADE));
       await grade(
         (['FOTO_3_PRODUTO', 'FOTO_4_CODIGO_SERIAL'] as const).map((tipo) => ({

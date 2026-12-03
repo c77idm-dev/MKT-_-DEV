@@ -5,6 +5,7 @@ import type { DbOuTx } from '@/db/client';
 import { contestacoesCanal, devolucoes, eventosHistorico, evidencias, itensDevolucao, reclamacoesMl } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import type { DestinoItem, MotivoItem, StatusItem } from '@/modules/devolucoes/dominio';
+import type { TipoEvidencia } from '@/modules/midia/dominio';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { configML, type ConfigML } from './config';
 import { obterConectorML } from './conector';
@@ -27,6 +28,25 @@ export const LIMITE_MENSAGEM = 2000;
 export const MAX_FOTOS_CONTESTACAO = 10;
 /** Vão ao ML só fotos (spec §7.4: o vídeo fica no sistema como prova). */
 export const TIPOS_FOTO_CONTESTACAO = ['FOTO_1_ETIQUETA', 'FOTO_2_EMBALAGEM', 'FOTO_3_PRODUTO', 'FOTO_4_CODIGO_SERIAL', 'EXTRA'] as const;
+/**
+ * (extra, E34) Devolução nova (fluxo 2): as fotos do pacote que vão ao ML, na ordem de envio (o defeito e a etiqueta
+ * primeiro). A avaria das unidades e as Etiq. 2 e 3 só completam as vagas que sobrarem. Nunca a do chat nem a do guardado.
+ */
+export const TIPOS_FOTO_CONTESTACAO_V2 = [
+  'PROD_DEFEITO',
+  'ETIQ_1',
+  'PROD_FRENTE',
+  'PROD_VERSO',
+  'PROD_LADO_E',
+  'PROD_LADO_D',
+  'PROD_TOPO',
+  'PROD_BASE',
+  'PROD_EMBALAGEM',
+  'CODIGO_BARRAS',
+  'EXTRA',
+  'ETIQ_2',
+  'ETIQ_3',
+] as const satisfies readonly TipoEvidencia[];
 
 /** Texto do motivo do item na mensagem ao ML (minúsculo, no meio da frase). */
 export const TEXTO_MOTIVO_ITEM: Record<MotivoItem, string> = {
@@ -53,18 +73,39 @@ export function decidirResultado(itens: ItemConferido[]): Decisao {
   return { tipo: 'CONTESTAR', motivo: motivoCanalML(motivoDoItem(primeiro) ?? 'OUTRO'), itensProblema: problemas };
 }
 
-/** Texto inicial da contestação; o Gestor edita antes de enviar (D8). */
-export function mensagemContestacao(p: { codigo: string; itensProblema: ItemConferido[]; fotos: number }): string {
+/**
+ * Texto inicial da contestação; o Gestor edita antes de enviar (D8). (extra, E34) Na devolução nova (`fluxoVersao` 2),
+ * a observação do Gestor na análise entra antes da linha das fotos, que passa a falar das fotos do pacote.
+ */
+export function mensagemContestacao(p: {
+  codigo: string;
+  itensProblema: ItemConferido[];
+  fotos: number;
+  fluxoVersao?: number;
+  observacaoGestor?: string | null;
+}): string {
   const linhas = p.itensProblema.map((i) => {
     const observacao = i.observacao?.trim() ? ` ${i.observacao.trim()}` : '';
     return `- Unidade ${i.unidade} (SKU ${i.sku}): ${TEXTO_MOTIVO_ITEM[motivoDoItem(i) ?? 'OUTRO']}.${observacao}`;
   });
-  const texto = [`Na conferência da devolução ${p.codigo} encontramos:`, ...linhas, ...(p.fotos > 0 ? ['As fotos da conferência estão anexadas.'] : [])].join('\n');
+  const observacaoGestor = p.observacaoGestor?.trim();
+  const linhaFotos = p.fluxoVersao === 2 ? 'As fotos do pacote estão anexadas.' : 'As fotos da conferência estão anexadas.';
+  const texto = [
+    `Na conferência da devolução ${p.codigo} encontramos:`,
+    ...linhas,
+    ...(observacaoGestor ? [`Observação: ${observacaoGestor}`] : []),
+    ...(p.fotos > 0 ? [linhaFotos] : []),
+  ].join('\n');
   return texto.length > LIMITE_MENSAGEM ? `${texto.slice(0, LIMITE_MENSAGEM - 1)}…` : texto;
 }
 
-/** Fotos 1 e 2, Fotos 3 e 4 dos itens com problema, e extras; sem as que falharam (decisão 7 do plano). */
+/**
+ * Fotos 1 e 2, Fotos 3 e 4 dos itens com problema, e extras; sem as que falharam (decisão 7 do plano).
+ * (extra, E34) Na devolução nova, as fotos do pacote na ordem de TIPOS_FOTO_CONTESTACAO_V2 (fotosV2).
+ */
 export async function fotosParaContestacao(db: DbOuTx, devolucaoId: string, itensProblemaIds: string[]): Promise<string[]> {
+  const [d] = await db.select({ fluxoVersao: devolucoes.fluxoVersao }).from(devolucoes).where(eq(devolucoes.id, devolucaoId));
+  if (d?.fluxoVersao === 2) return fotosV2(db, devolucaoId, itensProblemaIds);
   const linhas = await db
     .select({ id: evidencias.id })
     .from(evidencias)
@@ -79,6 +120,34 @@ export async function fotosParaContestacao(db: DbOuTx, devolucaoId: string, iten
     )
     // Melhoria 2: as Fotos 1 a 4 sempre antes das fotos da avaria (EXTRA), sem depender da ordem do enum no banco.
     .orderBy(asc(sql`case when ${evidencias.tipo} = 'EXTRA' then 1 else 0 end`), asc(evidencias.tipo), asc(evidencias.enviadoEm))
+    .limit(MAX_FOTOS_CONTESTACAO);
+  return linhas.map((l) => l.id);
+}
+
+/**
+ * (extra, E34) Até MAX_FOTOS_CONTESTACAO fotos da devolução nova: só imagens prontas (sem as que falharam ou foram
+ * apagadas), as do pacote e a avaria das unidades com problema, na ordem de TIPOS_FOTO_CONTESTACAO_V2 decidida no SQL
+ * (sem depender da ordem do enum no banco). A do chat e a do guardado ficam de fora (não estão na lista).
+ */
+async function fotosV2(db: DbOuTx, devolucaoId: string, itensProblemaIds: string[]): Promise<string[]> {
+  const ordem = sql`array_position(array[${sql.join(
+    TIPOS_FOTO_CONTESTACAO_V2.map((t) => sql`${t}::text`),
+    sql`, `,
+  )}]::text[], ${evidencias.tipo}::text)`;
+  const linhas = await db
+    .select({ id: evidencias.id })
+    .from(evidencias)
+    .where(
+      and(
+        eq(evidencias.devolucaoId, devolucaoId),
+        inArray(evidencias.tipo, [...TIPOS_FOTO_CONTESTACAO_V2]),
+        like(evidencias.tipoConteudo, 'image/%'),
+        notInArray(evidencias.situacaoProcessamento, ['FALHOU', 'APAGADA']),
+        eq(evidencias.origemChat, false),
+        itensProblemaIds.length > 0 ? or(isNull(evidencias.itemId), inArray(evidencias.itemId, itensProblemaIds)) : isNull(evidencias.itemId),
+      ),
+    )
+    .orderBy(asc(ordem), asc(evidencias.enviadoEm), asc(evidencias.id))
     .limit(MAX_FOTOS_CONTESTACAO);
   return linhas.map((l) => l.id);
 }
@@ -171,6 +240,8 @@ async function travarResultado(tx: DbOuTx, devolucaoId: string) {
       prazo: devolucoes.prazoConferenciaCanal,
       status: devolucoes.status,
       conferidaEm: devolucoes.conferidaEm,
+      fluxoVersao: devolucoes.fluxoVersao,
+      analiseObservacao: devolucoes.analiseObservacao,
     })
     .from(devolucoes)
     .where(eq(devolucoes.id, devolucaoId))
@@ -257,7 +328,13 @@ export async function processarResultadoConferencia(
         .values({
           devolucaoId: dev.id,
           motivoCanal: decisao.motivo,
-          mensagem: mensagemContestacao({ codigo: dev.codigo, itensProblema: decisao.itensProblema, fotos: fotos.length }),
+          mensagem: mensagemContestacao({
+            codigo: dev.codigo,
+            itensProblema: decisao.itensProblema,
+            fotos: fotos.length,
+            fluxoVersao: dev.fluxoVersao,
+            observacaoGestor: dev.analiseObservacao,
+          }),
           evidencias: fotos,
           prazo: dev.prazo,
           criadaEm: agora,

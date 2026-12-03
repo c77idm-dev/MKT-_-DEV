@@ -3,7 +3,7 @@
  * resposta ao ML. Sem imports de servidor: a tela usa o caminho e o nome do arquivo.
  */
 import type { Canal, DestinoItem, MotivoItem, StatusItem } from '@/modules/devolucoes/dominio';
-import type { SituacaoProcessamento, TipoEvidencia } from '@/modules/midia/dominio';
+import type { FotoDoPacoteV2, SituacaoProcessamento, TipoEvidencia } from '@/modules/midia/dominio';
 
 /** DEV- e 6 ou mais dígitos (o banco completa com zeros até 6). */
 const CODIGO = /^DEV-\d{6,12}$/;
@@ -53,6 +53,18 @@ export function opcoesIniciais(imagens: number, limiteBytes: number): OpcoesImag
 }
 
 export const ACAO_DOSSIE_GERADO = 'dossie_gerado';
+
+/** (extra, E34) As 12 fotos do pacote da devolução nova (fluxo 2) no PDF: três grupos, na ordem da tela. */
+export const GRUPOS_FOTOS_PACOTE_V2: readonly { titulo: string; tipos: readonly FotoDoPacoteV2[] }[] = [
+  { titulo: 'Produto', tipos: ['PROD_FRENTE', 'PROD_VERSO', 'PROD_LADO_E', 'PROD_LADO_D', 'PROD_TOPO', 'PROD_BASE', 'PROD_EMBALAGEM', 'PROD_DEFEITO'] },
+  { titulo: 'Etiqueta', tipos: ['ETIQ_1', 'ETIQ_2', 'ETIQ_3'] },
+  { titulo: 'Código de barras', tipos: ['CODIGO_BARRAS'] },
+];
+
+/** (extra, E34) A devolução nova (12 fotos por pacote). Sem a versão, o fluxo antigo (o PDF sai como antes). */
+export function ehDossieV2(d: { fluxoVersao?: number }): boolean {
+  return d.fluxoVersao === 2;
+}
 
 export const MENSAGEM_CONFERENCIA_PENDENTE =
   'A conferência desta devolução ainda não foi concluída. O dossiê de provas fica disponível depois dela.';
@@ -108,7 +120,7 @@ export type UnidadeDossie = {
 export type EvidenciaDossie = {
   id: string;
   tipo: TipoEvidencia;
-  /** A unidade (Fotos 3 e 4 e fotos da avaria); null nas Fotos 1 e 2 e no Vídeo de Prova. */
+  /** A unidade (Fotos 3 e 4 e fotos da avaria); null nas Fotos 1 e 2, nas 12 do pacote (E34) e no Vídeo de Prova. */
   itemId: string | null;
   situacao: SituacaoProcessamento;
   tipoConteudo: string;
@@ -141,6 +153,8 @@ export type DadosDossie = {
   recebidaEm: Date | null;
   conferenciaIniciadaEm: Date | null;
   conferidaEm: Date | null;
+  /** (extra, E34) 1 = fluxo antigo (Fotos 1 a 4); 2 = as 12 fotos por pacote. Ausente: 1. */
+  fluxoVersao?: number;
   unidades: UnidadeDossie[];
   evidencias: EvidenciaDossie[];
   geradoEm: Date;
