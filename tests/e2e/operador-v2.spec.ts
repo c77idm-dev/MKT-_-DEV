@@ -9,7 +9,7 @@ import { devolucoes, eventosHistorico } from '../../src/db/schema';
 import { criarUsuario } from '../../src/modules/auth/usuarios';
 import { criarEmpresaTeste, empresaPadraoTeste, vincularUsuarioEmpresa } from '../helpers/fabricas';
 import { criarEvidenciaTeste } from '../helpers/fabricas-conferencia';
-import { codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { decidirPelaFabrica, esperarEnviada, fotoDeTeste, prepararDevolucaoV2, tirarFotoV2, videoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -37,7 +37,11 @@ test('jornada: 12 fotos (com 11 não envia), envio ao Gestor, decisão, foto do 
   const d = await prepararDevolucaoV2({ status: 'AGUARDANDO_CONFERENCIA' });
   await entrarComo(page, USUARIOS_E2E.operador);
   const item = page.getByRole('region', { name: /^Esperando conferência/ }).getByRole('listitem').filter({ hasText: d.codigo });
-  await item.getByRole('button', { name: `Conferir ${d.codigo}` }).click();
+  const conferir = item.getByRole('button', { name: `Conferir ${d.codigo}` });
+  // O botão só vale depois da hidratação e da trava do toque duplo (0,7 s, E27).
+  await aguardarHidratacao(conferir);
+  await page.waitForTimeout(800);
+  await conferir.click();
   await expect(page).toHaveURL(new RegExp(`/fluxo/devolucoes/${d.codigo}/conferencia$`));
   await expect(page.getByRole('heading', { level: 1, name: d.codigo })).toBeVisible();
   await page.waitForLoadState('networkidle'); // hidratação: o onChange das vagas precisa existir
