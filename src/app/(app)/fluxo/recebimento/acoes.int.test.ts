@@ -5,7 +5,7 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../../../tests/helpers/db';
 import { criarDevolucaoChegada } from '../../../../../tests/helpers/fabricas-conferencia';
 import { criarRetiradaTeste } from '../../../../../tests/helpers/fabricas-retiradas';
-import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../../../tests/helpers/fabricas';
 
 const estado = vi.hoisted(() => ({ db: null as unknown, usuario: null as unknown }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -127,8 +127,8 @@ describe('(extra, revisão da E29) o código do sistema (DEV-… ou RF-…) no "
   it('o servidor também recusa criar a Retirada do Full e a não identificada com esses códigos (o formulário escondido)', async () => {
     const mensagem = 'Este é um código do sistema (DEV-… ou RF-…), não da etiqueta do pacote: leia o rastreio ou o número do pedido da etiqueta.';
     for (const codigo of ['DEV-000123', 'rf-000012']) {
-      await expect(criarRetirada(db, codigo, operador, AGORA)).rejects.toThrow(mensagem);
-      await expect(criarNaoIdentificada(db, codigo, operador, AGORA)).rejects.toThrow(mensagem);
+      await expect(criarRetirada(db, codigo, operador, await empresaPadraoTeste(db), AGORA)).rejects.toThrow(mensagem);
+      await expect(criarNaoIdentificada(db, codigo, operador, await empresaPadraoTeste(db), AGORA)).rejects.toThrow(mensagem);
     }
     expect(await db.select().from(devolucoes)).toEqual([]);
   });

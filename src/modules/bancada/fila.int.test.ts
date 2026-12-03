@@ -4,7 +4,7 @@ import { devolucoes, reclamacoesMl, retiradasFull } from '@/db/schema';
 import type { StatusDevolucao } from '@/modules/devolucoes/dominio';
 import { criarNaoIdentificada } from '@/modules/devolucoes/recebimento';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { listarFilaBancada } from './fila';
 
@@ -71,7 +71,7 @@ describe('listarFilaBancada (E29)', () => {
 
   it('a não identificada espera o Gestor: aparece marcada (sem produto)', async () => {
     const eu = await criarUsuarioTeste(db, 'OPERADOR');
-    const ni = await criarNaoIdentificada(db, 'BRDESCONHECIDO1', eu);
+    const ni = await criarNaoIdentificada(db, 'BRDESCONHECIDO1', eu, await empresaPadraoTeste(db));
     const fila = await listarFilaBancada(db, eu.id);
     expect(fila.esperando).toEqual([expect.objectContaining({ codigo: ni.codigo, naoIdentificada: true, titulo: 'Pacote não identificado' })]);
   });

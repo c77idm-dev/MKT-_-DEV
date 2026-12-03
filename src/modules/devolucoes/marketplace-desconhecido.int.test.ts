@@ -7,7 +7,7 @@ import { iniciarConferencia } from '@/modules/conferencia/trava';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarEvidenciasCompletas } from '../../../tests/helpers/fabricas-conferencia';
 import { CANAIS, type Canal } from './dominio';
 import { identificarDevolucao } from './excecoes';
@@ -38,14 +38,14 @@ async function linha(id: string) {
 
 describe('criarNaoIdentificada com o marketplace escolhido (E31)', () => {
   it.each(CANAIS)('%s: nasce em Aguardando conferência, não identificada, com o canal; o evento guarda o canal', async (canal) => {
-    const criada = await criarNaoIdentificada(db, `BR${canal}01`, operador, AGORA, canal);
+    const criada = await criarNaoIdentificada(db, `BR${canal}01`, operador, await empresaPadraoTeste(db), AGORA, canal);
     expect(await linha(criada.id)).toMatchObject({ canal, naoIdentificada: true, status: 'AGUARDANDO_CONFERENCIA', origem: 'MANUAL', rastreio: `BR${canal}01` });
     const [evento] = await db.select().from(eventosHistorico).where(eq(eventosHistorico.entidadeId, criada.id));
     expect(evento).toMatchObject({ acao: 'criada_nao_identificada', dados: { rastreio: `BR${canal}01`, canal } });
   });
 
   it('"Não sei" (sem canal) continua como antes: canal vazio e o evento só com o rastreio', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRNAOSEI0001', operador, AGORA);
+    const criada = await criarNaoIdentificada(db, 'BRNAOSEI0001', operador, await empresaPadraoTeste(db), AGORA);
     expect(await linha(criada.id)).toMatchObject({ canal: null, naoIdentificada: true });
     const [evento] = await db.select().from(eventosHistorico).where(eq(eventosHistorico.entidadeId, criada.id));
     expect(evento.dados).toEqual({ rastreio: 'BRNAOSEI0001' });
@@ -54,7 +54,7 @@ describe('criarNaoIdentificada com o marketplace escolhido (E31)', () => {
 
 describe('o fluxo da Shopee: conferir → concluir sem tocar no Mercado Livre (E31)', () => {
   it('o Gestor liga o pedido (o canal já vem), o Operador confere e conclui; nada vai para a fila do ML e o resultado do ML responde "outro canal"', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSHOPEE0001', operador, AGORA, 'SHOPEE');
+    const criada = await criarNaoIdentificada(db, 'BRSHOPEE0001', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE');
     // Antes de o Gestor ligar o pedido, a conferência segue recusada (não há unidades).
     await expect(iniciarConferencia(db, criada.id, operador, AGORA)).rejects.toThrow('Pacote não identificado');
 
@@ -71,7 +71,7 @@ describe('o fluxo da Shopee: conferir → concluir sem tocar no Mercado Livre (E
   });
 
   it('com "Mercado Livre" num código desconhecido: devolução com canal ML sem ficha (sem vínculo); o resultado não chama o conector', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRML0000001', operador, AGORA, 'MERCADO_LIVRE');
+    const criada = await criarNaoIdentificada(db, 'BRML0000001', operador, await empresaPadraoTeste(db), AGORA, 'MERCADO_LIVRE');
     expect(await linha(criada.id)).toMatchObject({ canal: 'MERCADO_LIVRE', devolucaoExternaId: null, statusCanal: null, prazoConferenciaCanal: null, entregueSegundoCanalEm: null });
     const conectores = await import('@/conectores/marketplace/registro');
     const espiao = vi.spyOn(conectores, 'obterConector');

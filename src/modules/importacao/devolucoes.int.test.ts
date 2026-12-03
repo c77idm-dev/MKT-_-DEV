@@ -4,7 +4,7 @@ import { obterDetalhe } from '@/modules/devolucoes/detalhe';
 import { criarNaoIdentificada } from '@/modules/devolucoes/recebimento';
 import { ErroTransicao } from '@/modules/devolucoes/transicoes';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import type { DefinicaoImportacao } from './definicao';
 import { obterDefinicao } from './definicoes';
 import { ErroImportacao, calcularPrevia, confirmarImportacao, mapeamentoEfetivo, obterImportacao, registrarUpload } from './servico';
@@ -100,7 +100,7 @@ describe('importação de devoluções', () => {
   });
 
   it('rastreio de pacote não identificado ativo: o pedido inteiro fica de fora, e a confirmação também pula', async () => {
-    const pacote = await criarNaoIdentificada(db, 'BR-NI', operador);
+    const pacote = await criarNaoIdentificada(db, 'BR-NI', operador, await empresaPadraoTeste(db));
     const erro = `Pedido SHP-1: Este rastreio é do pacote não identificado ${pacote.codigo}. Identifique esse pacote em vez de criar outra devolução.`;
     const p = await previa([
       ['Shopee', 'SHP-1', '', 'br-ni', '', 'FONE-01', '1', '', ''],

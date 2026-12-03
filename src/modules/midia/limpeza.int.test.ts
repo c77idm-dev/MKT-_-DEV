@@ -11,7 +11,7 @@ import { listarEventos } from '@/modules/historico/eventos';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas, urlBancoTeste } from '../../../tests/helpers/db';
-import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoEmConferencia, criarEvidenciaTeste } from '../../../tests/helpers/fabricas-conferencia';
 import { limparTemporarios } from './limpeza';
 
@@ -97,7 +97,7 @@ describe('limparTemporarios (extra: tarefa diária limpeza.temporarios)', () => 
   });
 
   it('foto presa de uma retirada do Full (melhoria 3): FALHOU com o evento na retirada, não numa devolução', async () => {
-    const r = await criarRetirada(db, 'FULL-PRESA', operador);
+    const r = await criarRetirada(db, 'FULL-PRESA', operador, await empresaPadraoTeste(db));
     const [e] = await db
       .insert(evidencias)
       .values({

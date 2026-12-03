@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { devolucoes, eventosHistorico, evidencias } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoEmConferencia, criarEvidenciaTeste } from '../../../tests/helpers/fabricas-conferencia';
 import { obterArmazenamento } from './armazenamento';
 import type { ArmazenamentoMemoria } from './armazenamento-memoria';
@@ -54,7 +54,7 @@ describe('removerFotoAvaria (melhoria 2)', () => {
   });
 
   it('a foto de uma retirada do Full (melhoria 3) não é foto da avaria: não encontrada (404)', async () => {
-    const r = await criarRetirada(db, 'FULL-REM', operador);
+    const r = await criarRetirada(db, 'FULL-REM', operador, await empresaPadraoTeste(db));
     const [e] = await db
       .insert(evidencias)
       .values({ retiradaId: r.id, tipo: 'FOTO_1_ETIQUETA', tipoConteudo: 'image/jpeg', tamanhoOriginal: 10, sha256Original: 'a'.repeat(64), idCliente: crypto.randomUUID() })

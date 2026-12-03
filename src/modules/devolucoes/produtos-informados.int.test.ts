@@ -9,7 +9,7 @@ import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { listarVoltaAoArmazem } from '@/modules/volta-armazem/consulta';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarEvidenciasCompletas } from '../../../tests/helpers/fabricas-conferencia';
 import { buscarDevolucoes } from './busca';
 import { encerrarPendente, identificarDevolucao } from './excecoes';
@@ -49,7 +49,7 @@ async function unidades(id: string) {
 
 describe('criarNaoIdentificada com os produtos informados (E32)', () => {
   it('uma unidade por peça: o produto do cadastro leva SKU e produto esperado; o sem cadastro leva "EAN …" e nenhum produto', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSHOPEE0001', operador, AGORA, 'SHOPEE', {
+    const criada = await criarNaoIdentificada(db, 'BRSHOPEE0001', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', {
       ...itens([
         { ean: EAN_FONE, quantidade: 2 },
         { ean: '7890000000009', quantidade: 1 },
@@ -74,7 +74,7 @@ describe('criarNaoIdentificada com os produtos informados (E32)', () => {
   });
 
   it('o evento guarda quem, quando, os produtos e o pedido informado; é o evento próprio da emenda', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSHOPEE0002', operador, AGORA, 'SHOPEE', { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'SHP-1' });
+    const criada = await criarNaoIdentificada(db, 'BRSHOPEE0002', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'SHP-1' });
     const eventos = await db.select().from(eventosHistorico).where(eq(eventosHistorico.entidadeId, criada.id));
     expect(eventos).toHaveLength(1);
     expect(eventos[0]).toMatchObject({
@@ -87,16 +87,16 @@ describe('criarNaoIdentificada com os produtos informados (E32)', () => {
   });
 
   it('"Não sei": sem canal também informa os produtos; o pedido não é guardado sem canal nem no ML (fica só no evento)', async () => {
-    const semCanal = await criarNaoIdentificada(db, 'BRNAOSEI0001', operador, AGORA, null, { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'X1' });
+    const semCanal = await criarNaoIdentificada(db, 'BRNAOSEI0001', operador, await empresaPadraoTeste(db), AGORA, null, { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'X1' });
     expect(await linha(semCanal.id)).toMatchObject({ canal: null, pedidosExternos: [] });
-    const ml = await criarNaoIdentificada(db, 'BRML0000009', operador, AGORA, 'MERCADO_LIVRE', { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'ML-1' });
+    const ml = await criarNaoIdentificada(db, 'BRML0000009', operador, await empresaPadraoTeste(db), AGORA, 'MERCADO_LIVRE', { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'ML-1' });
     expect(await linha(ml.id)).toMatchObject({ canal: 'MERCADO_LIVRE', pedidosExternos: [], devolucaoExternaId: null });
     const [evento] = await db.select().from(eventosHistorico).where(eq(eventosHistorico.entidadeId, ml.id));
     expect(evento.dados).toMatchObject({ pedidoInformado: 'ML-1' });
   });
 
   it('sem produtos continua como na E31: sem unidades e com o evento antigo', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSEMPROD01', operador, AGORA, 'SHOPEE');
+    const criada = await criarNaoIdentificada(db, 'BRSEMPROD01', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE');
     expect(criada.unidades).toBe(0);
     expect(await unidades(criada.id)).toEqual([]);
     const [evento] = await db.select().from(eventosHistorico).where(eq(eventosHistorico.entidadeId, criada.id));
@@ -106,26 +106,26 @@ describe('criarNaoIdentificada com os produtos informados (E32)', () => {
   it('o pedido que já tem devolução em andamento no canal não é ligado: só avisa o código dela', async () => {
     const { criarDevolucaoTeste } = await import('../../../tests/helpers/fabricas');
     const existente = await criarDevolucaoTeste(db, gestor, { canal: 'SHOPEE', pedido: 'SHP-DUP' });
-    const criada = await criarNaoIdentificada(db, 'BRSHOPEEDUP', operador, AGORA, 'SHOPEE', { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'SHP-DUP' });
+    const criada = await criarNaoIdentificada(db, 'BRSHOPEEDUP', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'SHP-DUP' });
     expect(criada.pedidoJaTem).toBe(existente.codigo);
     expect(await db.select({ id: devolucoes.id }).from(devolucoes)).toHaveLength(2);
   });
 
   it('pedido com mais de 60 caracteres é recusado sem criar nada', async () => {
-    await expect(criarNaoIdentificada(db, 'BRPEDLONGO1', operador, AGORA, 'SHOPEE', { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'P'.repeat(61) })).rejects.toThrow('no máximo 60');
+    await expect(criarNaoIdentificada(db, 'BRPEDLONGO1', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', { ...itens([{ ean: EAN_FONE, quantidade: 1 }]), pedido: 'P'.repeat(61) })).rejects.toThrow('no máximo 60');
     expect(await db.select({ id: devolucoes.id }).from(devolucoes)).toEqual([]);
   });
 
   it('só quem opera registra: o Fiscal é recusado', async () => {
-    await expect(criarNaoIdentificada(db, 'BRFISCAL001', fiscal, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }]))).rejects.toThrow('Seu perfil não pode registrar');
+    await expect(criarNaoIdentificada(db, 'BRFISCAL001', fiscal, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }]))).rejects.toThrow('Seu perfil não pode registrar');
     expect(await db.select({ id: devolucoes.id }).from(devolucoes)).toEqual([]);
   });
 });
 
 describe('idempotência por rastreio (E32)', () => {
   it('o segundo envio do mesmo rastreio é recusado com o código da primeira; sobra uma devolução com as unidades certas', async () => {
-    const primeira = await criarNaoIdentificada(db, 'BRDUPLO0001', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 2 }]));
-    await expect(criarNaoIdentificada(db, 'BRDUPLO0001', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 2 }]))).rejects.toThrow(
+    const primeira = await criarNaoIdentificada(db, 'BRDUPLO0001', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 2 }]));
+    await expect(criarNaoIdentificada(db, 'BRDUPLO0001', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 2 }]))).rejects.toThrow(
       `Já existe a devolução ${primeira.codigo} com este rastreio`,
     );
     expect(await db.select({ id: devolucoes.id }).from(devolucoes)).toHaveLength(1);
@@ -134,8 +134,8 @@ describe('idempotência por rastreio (E32)', () => {
 
   it('dois envios simultâneos (toque duplo ou dois aparelhos): só um vira devolução', async () => {
     const resultados = await Promise.allSettled([
-      criarNaoIdentificada(db, 'BRCORRIDA01', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }])),
-      criarNaoIdentificada(db, 'BRCORRIDA01', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }])),
+      criarNaoIdentificada(db, 'BRCORRIDA01', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }])),
+      criarNaoIdentificada(db, 'BRCORRIDA01', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }])),
     ]);
     expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(resultados.filter((r) => r.status === 'rejected')).toHaveLength(1);
@@ -146,7 +146,7 @@ describe('idempotência por rastreio (E32)', () => {
 
 describe('o Operador sozinho: receber, conferir, concluir Bom e Problema (E32)', () => {
   it('Shopee com 2 produtos: a conferência começa sem o Gestor, conclui com Bom e Problema, entra na planilha, e o ML não é chamado', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSHOPEE5555', operador, AGORA, 'SHOPEE', itens([
+    const criada = await criarNaoIdentificada(db, 'BRSHOPEE5555', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([
       { ean: EAN_FONE, quantidade: 2 },
       { ean: '7890000000009', quantidade: 1 },
     ]));
@@ -172,14 +172,14 @@ describe('o Operador sozinho: receber, conferir, concluir Bom e Problema (E32)',
   });
 
   it('a conferência do pacote sem produtos continua recusada até o Gestor identificar (E31)', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSEMPROD02', operador, AGORA, 'SHOPEE');
+    const criada = await criarNaoIdentificada(db, 'BRSEMPROD02', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE');
     await expect(iniciarConferencia(db, criada.id, operador, AGORA)).rejects.toThrow('Pacote não identificado');
     const filaBancada = await listarFilaBancada(db, operador.id, AGORA);
     expect(filaBancada.esperando).toMatchObject([{ naoIdentificada: true, titulo: 'Pacote não identificado' }]);
   });
 
   it('o Gestor acompanha: a busca traz a devolução não identificada com as unidades informadas', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSHOPEE6666', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 3 }]));
+    const criada = await criarNaoIdentificada(db, 'BRSHOPEE6666', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 3 }]));
     const { devolucoes: achadas } = await buscarDevolucoes(db, {}, { status: ['AGUARDANDO_CONFERENCIA'], agora: AGORA });
     expect(achadas).toMatchObject([{ codigo: criada.codigo, naoIdentificada: true, unidades: 3, canal: 'SHOPEE' }]);
   });
@@ -187,8 +187,8 @@ describe('o Operador sozinho: receber, conferir, concluir Bom e Problema (E32)',
 
 describe('o código DEV digitado no Recebimento (E32)', () => {
   it('traz o número de unidades: com produtos informados a não identificada pode ser conferida; sem eles, não', async () => {
-    const com = await criarNaoIdentificada(db, 'BRCOMUNID01', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 2 }]));
-    const sem = await criarNaoIdentificada(db, 'BRSEMUNID01', operador, AGORA, 'SHOPEE');
+    const com = await criarNaoIdentificada(db, 'BRCOMUNID01', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 2 }]));
+    const sem = await criarNaoIdentificada(db, 'BRSEMUNID01', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE');
     expect(await devolucaoPeloCodigo(db, com.codigo)).toMatchObject({ naoIdentificada: true, unidades: 2 });
     expect(await devolucaoPeloCodigo(db, sem.codigo)).toMatchObject({ naoIdentificada: true, unidades: 0 });
   });
@@ -196,7 +196,7 @@ describe('o código DEV digitado no Recebimento (E32)', () => {
 
 describe('Identificar do Gestor depois, com as unidades do Operador (E32)', () => {
   async function comUnidades() {
-    return criarNaoIdentificada(db, 'BRSHOPEE7777', operador, AGORA, 'SHOPEE', { ...itens([{ ean: EAN_FONE, quantidade: 2 }]), pedido: 'SHP-ANOTADO' });
+    return criarNaoIdentificada(db, 'BRSHOPEE7777', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', { ...itens([{ ean: EAN_FONE, quantidade: 2 }]), pedido: 'SHP-ANOTADO' });
   }
   const entrada = (extra: Partial<Parameters<typeof identificarDevolucao>[2]> = {}) => ({
     canal: 'SHOPEE',
@@ -239,7 +239,7 @@ describe('Identificar do Gestor depois, com as unidades do Operador (E32)', () =
   });
 
   it('sem unidades (E31) continua como era: o Gestor informa os itens', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSHOPEE8888', operador, AGORA, 'SHOPEE');
+    const criada = await criarNaoIdentificada(db, 'BRSHOPEE8888', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE');
     await identificarDevolucao(db, criada.id, entrada({ itens: [{ sku: 'FONE-01', quantidade: 2 }] }), gestor, AGORA);
     expect(await unidades(criada.id)).toHaveLength(2);
   });
@@ -247,7 +247,7 @@ describe('Identificar do Gestor depois, com as unidades do Operador (E32)', () =
 
 describe('as regras da E29 valem para o pacote com produtos informados (E32)', () => {
   it('o Gestor cancela em Aguardando conferência e a devolução sai da fila do Operador', async () => {
-    const criada = await criarNaoIdentificada(db, 'BRSHOPEE9999', operador, AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }]));
+    const criada = await criarNaoIdentificada(db, 'BRSHOPEE9999', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }]));
     await encerrarPendente(db, criada.id, 'CANCELADA', 'Pacote de outra loja', gestor, AGORA);
     expect(await linha(criada.id)).toMatchObject({ status: 'CANCELADA' });
     expect((await listarFilaBancada(db, operador.id, AGORA)).esperando).toEqual([]);

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { expect, test, type Page } from '@playwright/test';
 import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { criarRetirada } from '../../src/modules/retiradas/retiradas';
-import { criarProdutoTeste } from '../helpers/fabricas';
+import { criarProdutoTeste, empresaPadraoTeste } from '../helpers/fabricas';
 import { abrirMenuAcoes, abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
@@ -146,7 +146,7 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
 
 test('a retirada aparece na lista "Retiradas do Full" e não nas devoluções', async ({ page }) => {
   const etiqueta = codigoUnico('FULLL');
-  const { codigo } = await comBanco(async (db) => criarRetirada(db, etiqueta, await usuarioPorEmail(db, USUARIOS_E2E.operador.email)));
+  const { codigo } = await comBanco(async (db) => criarRetirada(db, etiqueta, await usuarioPorEmail(db, USUARIOS_E2E.operador.email), await empresaPadraoTeste(db)));
   await entrarComo(page, USUARIOS_E2E.operador);
   // (E29) Na Bancada, a retirada aberta aparece com "Continuar", e o link leva à lista.
   await expect(page.getByRole('region', { name: 'Retirada do Full aberta' }).getByRole('link', { name: `Continuar ${codigo}` })).toBeVisible();
@@ -170,7 +170,7 @@ test('a retirada aparece na lista "Retiradas do Full" e não nas devoluções', 
 
 test('o Fiscal vê a lista e a retirada, mas não abre nem confere', async ({ page }) => {
   const etiqueta = codigoUnico('FULLF');
-  const { codigo } = await comBanco(async (db) => criarRetirada(db, etiqueta, await usuarioPorEmail(db, USUARIOS_E2E.operador.email)));
+  const { codigo } = await comBanco(async (db) => criarRetirada(db, etiqueta, await usuarioPorEmail(db, USUARIOS_E2E.operador.email), await empresaPadraoTeste(db)));
   await entrarComo(page, USUARIOS_E2E.fiscal);
   // (extra) O Fiscal não passa pelo Recebimento: chega às retiradas pelo menu "O que você quer fazer?" do Fluxo,
   // que mostra só as 2 ações de todos os perfis.

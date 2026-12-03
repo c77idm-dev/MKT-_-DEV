@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { obterDb } from '@/db';
+import { empresaParaCriar } from '@/modules/empresas/escopo-servidor';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { ErroRetirada } from '@/modules/retiradas/erros';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
@@ -17,7 +18,7 @@ export async function criarRetiradaAcao(_anterior: EstadoNovaRetirada, dados: Fo
   const usuario = await exigirPermissao('operar_devolucoes');
   let codigo: string;
   try {
-    codigo = (await criarRetirada(obterDb(), String(dados.get('codigoEtiqueta') ?? ''), usuario)).codigo;
+    codigo = (await criarRetirada(obterDb(), String(dados.get('codigoEtiqueta') ?? ''), usuario, await empresaParaCriar(usuario, dados))).codigo;
   } catch (erro) {
     if (erro instanceof ErroRetirada) return { erro: erro.message };
     throw erro;

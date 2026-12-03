@@ -16,7 +16,7 @@ import { dadosCanal } from '@/modules/mercado-livre/sincronizar';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import type { ConfigML } from '@/modules/mercado-livre/config';
 import { conectarConta } from '@/modules/mercado-livre/contas';
-import { criarUsuarioTeste } from './fabricas';
+import { criarUsuarioTeste, empresaPadraoTeste } from './fabricas';
 
 /** Fábricas da Fase 3 (contrato §3: cada fase tem as suas; fabricas.ts fica congelado). */
 export const VENDEDOR_TESTE = '123456789';
@@ -192,9 +192,12 @@ export async function devolucaoMLConferidaTeste(
     postadaEm: null,
     itens: p.itens.map((item, i) => ({ sku: item.sku ?? `SKU-ML-${i + 1}`, quantidade: 1 })),
   };
+  const empresaId = await empresaPadraoTeste(db);
   const criada = externa
-    ? await criarDevolucao(db, dados, { origem: 'API', usuario: null, canal: dadosCanal(externa) })
-    : await criarDevolucao(db, dados, { origem: 'MANUAL', usuario: p.usuario ?? (await criarUsuarioTeste(db, 'OPERADOR')) });
+    ? await criarDevolucao(db, dados, { origem: 'API', usuario: null, canal: dadosCanal(externa), empresaId })
+    : await criarDevolucao(db, dados, { origem: 'MANUAL', usuario: p.usuario ?? (await criarUsuarioTeste(db, 'OPERADOR')), empresaId });
+  // (E34) Fábrica do fluxo ANTIGO (1), como as demais fábricas existentes.
+  await db.update(devolucoes).set({ fluxoVersao: 1 }).where(eq(devolucoes.id, criada.id));
   const itens = await db
     .select({ id: itensDevolucao.id, unidade: itensDevolucao.unidade })
     .from(itensDevolucao)

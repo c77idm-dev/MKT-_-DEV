@@ -17,7 +17,7 @@ import type { ArmazenamentoMemoria } from '@/modules/midia/armazenamento-memoria
 import { processarFoto } from '@/modules/midia/processamento';
 import { autorizarEnvio, registrarRecebida, type MetadadosEnvio } from '@/modules/midia/recepcao';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { listarRetiradas, obterRetirada } from './consultas';
 import { ErroRetirada } from './erros';
 import {
@@ -71,7 +71,7 @@ describe('criarRetirada', () => {
   it('nasce de um código não encontrado no Recebimento: RF-000001, Aberta, com quem recebeu e o histórico', async () => {
     expect(await receberPorRastreio(db, 'FULL123', operador)).toEqual({ tipo: 'nao_encontrada', rastreio: 'FULL123' });
     const agora = new Date('2026-11-16T12:00:00Z');
-    const r = await criarRetirada(db, ' full 123 ', operador, agora);
+    const r = await criarRetirada(db, ' full 123 ', operador, await empresaPadraoTeste(db), agora);
     expect(r).toMatchObject({ codigo: 'RF-000001', nova: true });
     const [linha] = await db.select().from(retiradasFull).where(eq(retiradasFull.id, r.id));
     expect(linha).toMatchObject({ codigoEtiqueta: 'FULL123', situacao: 'ABERTA', recebidaPor: operador.id, recebidaEm: agora, concluidaEm: null });
@@ -81,23 +81,23 @@ describe('criarRetirada', () => {
   });
 
   it('a mesma etiqueta com uma retirada aberta devolve a mesma (toque duplo não cria duas)', async () => {
-    const [a, b] = await Promise.all([criarRetirada(db, 'FULL9', operador), criarRetirada(db, 'FULL9', operador)]);
+    const [a, b] = await Promise.all([criarRetirada(db, 'FULL9', operador, await empresaPadraoTeste(db)), criarRetirada(db, 'FULL9', operador, await empresaPadraoTeste(db))]);
     expect(a.id).toBe(b.id);
     expect([a.nova, b.nova].sort()).toEqual([false, true]);
     expect(await db.select().from(retiradasFull)).toHaveLength(1);
   });
 
   it('recusa etiqueta vazia e o perfil Fiscal', async () => {
-    await expect(criarRetirada(db, '   ', operador)).rejects.toThrow(new ErroRetirada('Leia ou digite o código da etiqueta.'));
+    await expect(criarRetirada(db, '   ', operador, await empresaPadraoTeste(db))).rejects.toThrow(new ErroRetirada('Leia ou digite o código da etiqueta.'));
     const fiscal = await criarUsuarioTeste(db, 'FISCAL');
-    await expect(criarRetirada(db, 'FULL1', fiscal)).rejects.toBeInstanceOf(ErroRetirada);
+    await expect(criarRetirada(db, 'FULL1', fiscal, await empresaPadraoTeste(db))).rejects.toBeInstanceOf(ErroRetirada);
   });
 });
 
 describe('biparProduto, alterarQuantidade e removerItem', () => {
   it('EAN do cadastro soma no mesmo item; EAN sem cadastro pede descrição uma vez só', async () => {
     const produtoId = await criarProdutoTeste(db, { ean: '7891000000014', descricao: 'Fone Bluetooth' });
-    const r = await criarRetirada(db, 'FULL1', operador);
+    const r = await criarRetirada(db, 'FULL1', operador, await empresaPadraoTeste(db));
     const primeiro = await biparProduto(db, r.id, '7891000000014', null, operador);
     expect(primeiro.tipo).toBe('somado');
     await biparProduto(db, r.id, '0007891000000014', null, operador);
@@ -123,7 +123,7 @@ describe('biparProduto, alterarQuantidade e removerItem', () => {
   });
 
   it('− para em 1, + soma, e remover tira o item, a foto dele e o arquivo', async () => {
-    const r = await criarRetirada(db, 'FULL2', operador);
+    const r = await criarRetirada(db, 'FULL2', operador, await empresaPadraoTeste(db));
     await biparProduto(db, r.id, '123', 'Capinha', operador);
     const [item] = await itensDe(r.id);
     await alterarQuantidade(db, r.id, item.id, 1, operador);
@@ -144,8 +144,8 @@ describe('biparProduto, alterarQuantidade e removerItem', () => {
   });
 
   it('item de outra retirada é recusado', async () => {
-    const a = await criarRetirada(db, 'FULLA', operador);
-    const b = await criarRetirada(db, 'FULLB', operador);
+    const a = await criarRetirada(db, 'FULLA', operador, await empresaPadraoTeste(db));
+    const b = await criarRetirada(db, 'FULLB', operador, await empresaPadraoTeste(db));
     await biparProduto(db, a.id, '123', 'Capinha', operador);
     const [item] = await itensDe(a.id);
     await expect(alterarQuantidade(db, b.id, item.id, 1, operador)).rejects.toBeInstanceOf(ErroRetirada);
@@ -158,7 +158,7 @@ describe('biparProduto, alterarQuantidade e removerItem', () => {
 
 describe('concluirRetirada', () => {
   it('sem foto da etiqueta ou sem item é recusado; com os dois fica Conferida e só leitura', async () => {
-    const r = await criarRetirada(db, 'FULL3', operador);
+    const r = await criarRetirada(db, 'FULL3', operador, await empresaPadraoTeste(db));
     await expect(concluirRetirada(db, r.id, operador)).rejects.toThrow('Tire a foto da etiqueta. Bipe pelo menos 1 produto.');
     await enviarFoto(r.id);
     await expect(concluirRetirada(db, r.id, operador)).rejects.toThrow('Bipe pelo menos 1 produto.');
@@ -182,7 +182,7 @@ describe('concluirRetirada', () => {
   });
 
   it('foto da etiqueta que falhou no servidor não conta', async () => {
-    const r = await criarRetirada(db, 'FULL4', operador);
+    const r = await criarRetirada(db, 'FULL4', operador, await empresaPadraoTeste(db));
     await biparProduto(db, r.id, '123', 'Capinha', operador);
     const { evidenciaId } = await enviarFoto(r.id);
     await db.update(evidencias).set({ situacaoProcessamento: 'FALHOU' }).where(eq(evidencias.id, evidenciaId));
@@ -190,7 +190,7 @@ describe('concluirRetirada', () => {
   });
 
   it('o Fiscal não bipa nem conclui', async () => {
-    const r = await criarRetirada(db, 'FULL5', operador);
+    const r = await criarRetirada(db, 'FULL5', operador, await empresaPadraoTeste(db));
     const fiscal = await criarUsuarioTeste(db, 'FISCAL');
     await expect(biparProduto(db, r.id, '123', 'Capinha', fiscal)).rejects.toBeInstanceOf(ErroRetirada);
     await expect(concluirRetirada(db, r.id, fiscal)).rejects.toBeInstanceOf(ErroRetirada);
@@ -200,7 +200,7 @@ describe('concluirRetirada', () => {
 
 describe('fotos da retirada pelo mesmo envio das evidências', () => {
   it('registra no dono certo, processa com o carimbo do código RF e grava o histórico da retirada', async () => {
-    const r = await criarRetirada(db, 'FULL6', operador);
+    const r = await criarRetirada(db, 'FULL6', operador, await empresaPadraoTeste(db));
     const { evidenciaId } = await enviarFoto(r.id);
     await processarFoto(db, evidenciaId, { tentativa: 1, agora: new Date() });
     const [e] = await db.select().from(evidencias).where(eq(evidencias.id, evidenciaId));
@@ -220,8 +220,8 @@ describe('fotos da retirada pelo mesmo envio das evidências', () => {
   });
 
   it('recusa vídeo, Foto 2 e a foto de um item de outra retirada', async () => {
-    const a = await criarRetirada(db, 'FULL7', operador);
-    const b = await criarRetirada(db, 'FULL8', operador);
+    const a = await criarRetirada(db, 'FULL7', operador, await empresaPadraoTeste(db));
+    const b = await criarRetirada(db, 'FULL8', operador, await empresaPadraoTeste(db));
     await biparProduto(db, b.id, '123', 'Capinha', operador);
     const [itemB] = await itensDe(b.id);
     await expect(autorizarEnvio(db, meta(a.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4' }), 1000, operador)).rejects.toMatchObject({ status: 400 });
@@ -237,7 +237,7 @@ describe('fotos da retirada pelo mesmo envio das evidências', () => {
 
 describe('separada das devoluções', () => {
   it('uma retirada conferida não aparece no quadro, nas etapas nem na Busca Avançada', async () => {
-    const r = await criarRetirada(db, 'FULLSEP', operador);
+    const r = await criarRetirada(db, 'FULLSEP', operador, await empresaPadraoTeste(db));
     await enviarFoto(r.id);
     await biparProduto(db, r.id, '123', 'Capinha', operador);
     await decidirDestinoItem(db, r.id, (await itensDe(r.id))[0].id, { destino: 'BOM' }, operador);
@@ -248,11 +248,11 @@ describe('separada das devoluções', () => {
   });
 
   it('a lista traz as retiradas da mais nova para a mais velha, com o total de itens e quem recebeu', async () => {
-    const a = await criarRetirada(db, 'FULLL1', operador);
+    const a = await criarRetirada(db, 'FULLL1', operador, await empresaPadraoTeste(db));
     await biparProduto(db, a.id, '1', 'Um', operador);
     await biparProduto(db, a.id, '1', null, operador);
     await biparProduto(db, a.id, '2', 'Dois', operador);
-    await criarRetirada(db, 'FULLL2', operador);
+    await criarRetirada(db, 'FULLL2', operador, await empresaPadraoTeste(db));
     const { retiradas, total } = await listarRetiradas(db, { pagina: 1 });
     expect(total).toBe(2);
     expect(retiradas.map((x) => [x.codigo, x.codigoEtiqueta, x.situacao, x.totalItens, x.recebidaPorNome])).toEqual([
@@ -272,7 +272,7 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
   }
 
   it('procura pelo número do pedido: mostra as que esperam o pacote, sem registrar nada', async () => {
-    const r = await criarRetirada(db, 'FULL-AMARELA-1', operador);
+    const r = await criarRetirada(db, 'FULL-AMARELA-1', operador, await empresaPadraoTeste(db));
     const d = await devolucaoML('2000044440000001');
     expect(await procurarPelaEtiquetaAmarela(db, r.id, '000044440000001', operador)).toEqual({
       tipo: 'escolher',
@@ -287,7 +287,7 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
   });
 
   it('"Dar chegada nesta devolução": registra a chegada com o código da retirada no histórico, e o produto não entra nos itens', async () => {
-    const r = await criarRetirada(db, 'FULL-AMARELA-2', operador);
+    const r = await criarRetirada(db, 'FULL-AMARELA-2', operador, await empresaPadraoTeste(db));
     const d = await devolucaoML('2000044440000002');
     await db.update(devolucoes).set({ status: 'NO_CD_MARKETPLACE' }).where(eq(devolucoes.id, d.id));
     const agora = new Date('2026-11-24T13:00:00Z');
@@ -312,7 +312,7 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
   });
 
   it('os produtos sem etiqueta amarela continuam pelo EAN, como estoque', async () => {
-    const r = await criarRetirada(db, 'FULL-AMARELA-3', operador);
+    const r = await criarRetirada(db, 'FULL-AMARELA-3', operador, await empresaPadraoTeste(db));
     await criarProdutoTeste(db, { sku: 'SKU-AMARELA', ean: '7891000012345' });
     const d = await devolucaoML('2000044440000003');
     await darChegadaPelaEtiquetaAmarela(db, r.id, { devolucaoId: d.id, codigoLido: '2000044440000003' }, operador);
@@ -321,7 +321,7 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
   });
 
   it('dois toques ao mesmo tempo: só um registra; cancelada fica bloqueada', async () => {
-    const r = await criarRetirada(db, 'FULL-AMARELA-4', operador);
+    const r = await criarRetirada(db, 'FULL-AMARELA-4', operador, await empresaPadraoTeste(db));
     const outro = await criarUsuarioTeste(db, 'OPERADOR');
     const d = await devolucaoML('2000044440000004');
     const resultados = await Promise.all([
@@ -341,7 +341,7 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
   });
 
   it('retirada já conferida, inexistente, ou o perfil Fiscal: recusa, sem registrar a chegada', async () => {
-    const r = await criarRetirada(db, 'FULL-AMARELA-5', operador);
+    const r = await criarRetirada(db, 'FULL-AMARELA-5', operador, await empresaPadraoTeste(db));
     const d = await devolucaoML('2000044440000006');
     await db.update(retiradasFull).set({ situacao: 'CONFERIDA', concluidaEm: new Date() }).where(eq(retiradasFull.id, r.id));
     await expect(darChegadaPelaEtiquetaAmarela(db, r.id, { devolucaoId: d.id, codigoLido: '2000044440000006' }, operador)).rejects.toThrow(
@@ -359,8 +359,8 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
   });
 
   it('(decisão do usuário de 24/11) só com chegadas pela etiqueta amarela, sem item bipado, a retirada conclui; a de outra retirada não conta', async () => {
-    const r = await criarRetirada(db, 'FULL-AMARELA-6', operador);
-    const outra = await criarRetirada(db, 'FULL-AMARELA-7', operador);
+    const r = await criarRetirada(db, 'FULL-AMARELA-6', operador, await empresaPadraoTeste(db));
+    const outra = await criarRetirada(db, 'FULL-AMARELA-7', operador, await empresaPadraoTeste(db));
     await enviarFoto(r.id);
     await enviarFoto(outra.id);
     const d = await devolucaoML('2000044440000007');

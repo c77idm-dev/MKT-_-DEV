@@ -4,7 +4,7 @@ import { devolucoes } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import type { DadosNovaDevolucao } from './criar';
 import type { StatusDevolucao } from './dominio';
 import { ErroDevolucao } from './erros';
@@ -614,7 +614,7 @@ describe('procurarPeloPedidoML: só o número do pedido (Retirada do Full, extra
 describe('criarNaoIdentificada (spec §5.2 e §6.2)', () => {
   it('cria já em "Aguardando conferência", sem canal, com a marca e a chegada registrada', async () => {
     const agora = new Date();
-    const criada = await criarNaoIdentificada(db, 'nn 123', operador, agora);
+    const criada = await criarNaoIdentificada(db, 'nn 123', operador, await empresaPadraoTeste(db), agora);
     const [linha] = await db.select().from(devolucoes).where(eq(devolucoes.id, criada.id));
     expect(linha).toMatchObject({
       codigo: criada.codigo,
@@ -632,14 +632,14 @@ describe('criarNaoIdentificada (spec §5.2 e §6.2)', () => {
 
   it('recusa quando o rastreio já existe', async () => {
     const d = await criarDevolucaoTeste(db, operador, { rastreio: 'BR444' });
-    await expect(criarNaoIdentificada(db, 'BR444', operador)).rejects.toThrow(
+    await expect(criarNaoIdentificada(db, 'BR444', operador, await empresaPadraoTeste(db))).rejects.toThrow(
       new ErroDevolucao(`Já existe a devolução ${d.codigo} com este rastreio. Registre a chegada por ela.`),
     );
   });
 
   it('duas leituras ao mesmo tempo de um rastreio novo: uma cria, a outra recusa, e existe uma linha só', async () => {
     const outro = await criarUsuarioTeste(db, 'OPERADOR');
-    const resultados = await Promise.allSettled([criarNaoIdentificada(db, 'NN-RACE', operador), criarNaoIdentificada(db, 'NN-RACE', outro)]);
+    const resultados = await Promise.allSettled([criarNaoIdentificada(db, 'NN-RACE', operador, await empresaPadraoTeste(db)), criarNaoIdentificada(db, 'NN-RACE', outro, await empresaPadraoTeste(db))]);
     expect(resultados.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
     const rejeitada = resultados.find((r) => r.status === 'rejected') as PromiseRejectedResult;
     expect(rejeitada.reason).toBeInstanceOf(ErroDevolucao);
@@ -649,6 +649,6 @@ describe('criarNaoIdentificada (spec §5.2 e §6.2)', () => {
 
   it('o perfil Fiscal recebe mensagem para a tela', async () => {
     const fiscal = await criarUsuarioTeste(db, 'FISCAL');
-    await expect(criarNaoIdentificada(db, 'NN1', fiscal)).rejects.toThrow('Seu perfil não pode registrar um pacote não identificado.');
+    await expect(criarNaoIdentificada(db, 'NN1', fiscal, await empresaPadraoTeste(db))).rejects.toThrow('Seu perfil não pode registrar um pacote não identificado.');
   });
 });

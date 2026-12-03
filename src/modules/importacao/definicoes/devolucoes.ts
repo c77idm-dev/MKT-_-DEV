@@ -14,6 +14,7 @@ import { ETAPAS } from '@/modules/devolucoes/etapas';
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { ErroTransicao } from '@/modules/devolucoes/transicoes';
 import { normalizarRastreio } from '@/modules/devolucoes/rastreio';
+import { ErroImportacao } from '../servico';
 import { dadosOuErro, type DefinicaoImportacao } from '../definicao';
 import type { LinhaPulada } from '../tipos';
 
@@ -190,7 +191,8 @@ export const definicaoDevolucoes: DefinicaoImportacao = {
     });
   },
 
-  async aplicar(db, linhas, usuario) {
+  async aplicar(db, linhas, usuario, empresaId) {
+    if (!empresaId) throw new ErroImportacao('Escolha a empresa das devoluções.');
     const grupos = new Map<string, { dados: DadosNovaDevolucao[]; linhas: number[] }>();
     for (const linha of linhas) {
       const dados = dadosOuErro(interpretarLinha(linha.valores), linha.numeroLinha);
@@ -205,7 +207,7 @@ export const definicaoDevolucoes: DefinicaoImportacao = {
     for (const grupo of grupos.values()) {
       const pacote = juntarPacote(grupo.dados);
       try {
-        await criarDevolucao(db, pacote, { origem: 'PLANILHA', usuario });
+        await criarDevolucao(db, pacote, { origem: 'PLANILHA', usuario, empresaId });
         criados += 1;
       } catch (erro) {
         // Regra de negócio (ex.: o pedido ganhou devolução depois da prévia): pula só este pedido e diz por quê.

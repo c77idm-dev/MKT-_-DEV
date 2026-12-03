@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { obterDb } from '@/db';
+import { empresaParaCriar } from '@/modules/empresas/escopo-servidor';
 import { formatarDataHora } from '@/lib/formatar';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
@@ -184,7 +185,7 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
       const semProdutos = dados.get('semProdutos') === '1';
       const informados = semProdutos ? [] : produtosDoFormulario(dados);
       const produtos = informados.length > 0 ? { itens: validarProdutosInformados(informados), pedido: String(dados.get('pedido') ?? '') } : undefined;
-      const criada = await criarNaoIdentificada(db, rastreio, usuario, new Date(), canal, produtos);
+      const criada = await criarNaoIdentificada(db, rastreio, usuario, await empresaParaCriar(usuario, dados), new Date(), canal, produtos);
       revalidatePath('/fluxo');
       revalidatePath('/bancada'); // (E29) a fila da Bancada
       const marketplace = canal ? ` (marketplace: ${ROTULO_CANAL[canal]})` : '';

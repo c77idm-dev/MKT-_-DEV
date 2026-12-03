@@ -7,7 +7,7 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarEventos } from '@/modules/historico/eventos';
 import { listarVoltaAoArmazem, resumirVoltaAoArmazem } from '@/modules/volta-armazem/consulta';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { listarItensRetirada, listarProblemasDeRetiradas, obterRetirada } from './consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from './correcoes';
@@ -59,7 +59,7 @@ const descricoes = async (p: { de: string; ate: string }) => (await listarVoltaA
 
 /** Retirada Aberta com dois itens bipados (Fone, Cabo) e a foto da etiqueta, pelo serviço. */
 async function retiradaComDoisItens() {
-  const r = await criarRetirada(db, `FULL-${randomUUID().slice(0, 8)}`, operador);
+  const r = await criarRetirada(db, `FULL-${randomUUID().slice(0, 8)}`, operador, await empresaPadraoTeste(db));
   await fotoDaEtiqueta(r.id);
   await biparProduto(db, r.id, '111', 'Fone', operador);
   await biparProduto(db, r.id, '222', 'Cabo', operador);
@@ -304,7 +304,7 @@ describe('data da planilha do item que deixou de ser Bom (revisão da E30)', () 
 
 describe('dividir e juntar o item (E30, extra)', () => {
   async function cinco() {
-    const r = await criarRetirada(db, `FULL-${randomUUID().slice(0, 8)}`, operador);
+    const r = await criarRetirada(db, `FULL-${randomUUID().slice(0, 8)}`, operador, await empresaPadraoTeste(db));
     await fotoDaEtiqueta(r.id);
     await biparProduto(db, r.id, '111', 'Fone', operador);
     const [item] = await itens(r.id);

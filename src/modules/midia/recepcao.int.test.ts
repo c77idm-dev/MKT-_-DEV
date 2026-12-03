@@ -7,7 +7,7 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarNaoIdentificada } from '@/modules/devolucoes/recebimento';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoEmConferencia, criarEvidenciaTeste } from '../../../tests/helpers/fabricas-conferencia';
 import { obterArmazenamento } from './armazenamento';
 import type { ArmazenamentoMemoria } from './armazenamento-memoria';
@@ -57,7 +57,7 @@ describe('autorizarEnvio', () => {
   });
 
   it('no Recebimento: Fotos 1 e 2 do pacote não identificado (spec §6.2), e só elas', async () => {
-    const ni = await criarNaoIdentificada(db, 'BRNI0002', operador);
+    const ni = await criarNaoIdentificada(db, 'BRNI0002', operador, await empresaPadraoTeste(db));
     const outro = await criarUsuarioTeste(db, 'OPERADOR');
     await expect(autorizarEnvio(db, meta(ni.id, { tipo: 'FOTO_2_EMBALAGEM' }), 1000, outro)).resolves.toBeUndefined();
     await expect(autorizarEnvio(db, meta(ni.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4' }), 1000, outro)).rejects.toMatchObject({ status: 409 });

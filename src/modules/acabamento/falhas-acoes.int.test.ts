@@ -5,7 +5,7 @@ import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarFalhaTeste } from '../../../tests/helpers/fabricas-acabamento';
 import { dispensarFalha, ErroFalhas, listarFalhas, reenviarFalha } from './falhas';
 
@@ -83,7 +83,7 @@ describe('listarFalhas', () => {
 
   it('a foto de uma retirada do Full (melhoria 3) que falhou aponta para a retirada', async () => {
     const operador = await criarUsuarioTeste(db, 'OPERADOR');
-    const r = await criarRetirada(db, 'FULL-FALHA', operador);
+    const r = await criarRetirada(db, 'FULL-FALHA', operador, await empresaPadraoTeste(db));
     const [e] = await db
       .insert(evidencias)
       .values({ retiradaId: r.id, tipo: 'FOTO_1_ETIQUETA', tipoConteudo: 'image/jpeg', tamanhoOriginal: 10, sha256Original: 'a'.repeat(64), idCliente: crypto.randomUUID() })

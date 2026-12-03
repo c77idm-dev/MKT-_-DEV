@@ -5,7 +5,7 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarNaoIdentificada } from '@/modules/devolucoes/recebimento';
 import { ErroTransicao } from '@/modules/devolucoes/transicoes';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoChegada, criarDevolucaoEmConferencia } from '../../../tests/helpers/fabricas-conferencia';
 import { ErroConferencia } from './erros';
 import { desistirConferencia, iniciarConferencia, liberarTrava } from './trava';
@@ -64,7 +64,7 @@ describe('iniciarConferencia (spec §5.2: Aguardando conferência → Em confer�
   });
 
   it('pacote não identificado ou sem unidades não entra em conferência (contrato D3)', async () => {
-    const naoIdentificada = await criarNaoIdentificada(db, 'BRNI0001', operador);
+    const naoIdentificada = await criarNaoIdentificada(db, 'BRNI0001', operador, await empresaPadraoTeste(db));
     await expect(iniciarConferencia(db, naoIdentificada.id, operador)).rejects.toThrow(/não identificado/);
     const vazia = await criarDevolucaoChegada(db, operador, { itens: [] });
     await expect(iniciarConferencia(db, vazia.id, operador)).rejects.toThrow('A devolução não tem unidades para conferir.');

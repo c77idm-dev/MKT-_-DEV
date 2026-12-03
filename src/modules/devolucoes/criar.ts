@@ -13,6 +13,7 @@ import {
   LIMITE_QUANTIDADE,
   LIMITE_UNIDADES_DEVOLUCAO,
   ROTULO_CANAL,
+  FLUXO_E34,
   type Canal,
   type StatusDevolucao,
   type TipoDevolucao,
@@ -202,9 +203,13 @@ export type DadosCanal = {
   prazoConferenciaCanal: Date | null;
 };
 
+/**
+ * (extra, E34) `empresaId` é obrigatório: a empresa dona do pacote (a do formulário, conferida contra o acesso do usuário
+ * por quem chama; o ML resolve pela conta com `empresaDaConta`).
+ */
 export type OpcoesCriacao =
-  | { origem: 'MANUAL' | 'PLANILHA'; usuario: UsuarioSessao }
-  | { origem: 'API'; usuario: null; canal: DadosCanal; agora?: Date };
+  | { origem: 'MANUAL' | 'PLANILHA'; usuario: UsuarioSessao; empresaId: string }
+  | { origem: 'API'; usuario: null; canal: DadosCanal; agora?: Date; empresaId: string };
 
 /**
  * Cadastra a devolução em "Pendente de chegada" (spec §5.2, "(nova) → PENDENTE_CHEGADA"), com uma linha por unidade
@@ -262,6 +267,8 @@ export async function criarDevolucao(db: DbOuTx, dados: DadosNovaDevolucao, opco
         motivoCliente: dados.motivoCliente,
         postadaEm: dados.postadaEm,
         status: 'PENDENTE_CHEGADA',
+        empresaId: opcoes.empresaId,
+        fluxoVersao: FLUXO_E34,
         ...doCanal,
       })
       .returning({ id: devolucoes.id, codigo: devolucoes.codigo });

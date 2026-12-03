@@ -100,6 +100,7 @@ export async function confirmarImportacao(
   bruto: Record<string, unknown>,
   usuario: UsuarioSessao,
   agora: Date = new Date(),
+  empresaId?: string,
 ): Promise<ResumoImportacao> {
   if (imp.situacao !== 'PENDENTE') throw new ErroImportacao('Esta importação já foi concluída.');
   const mapeamento = sanitizarMapeamento(def.campos, imp.cabecalhos, bruto);
@@ -116,7 +117,7 @@ export async function confirmarImportacao(
       .where(and(eq(importacoes.id, imp.id), eq(importacoes.situacao, 'PENDENTE')))
       .returning({ id: importacoes.id });
     if (!travada) throw new ErroImportacao('Esta importação já foi concluída.');
-    const { criados, atualizados, puladas = [] } = await def.aplicar(tx, validas, usuario);
+    const { criados, atualizados, puladas = [] } = await def.aplicar(tx, validas, usuario, empresaId);
     const resumo: ResumoImportacao = {
       criados,
       atualizados,

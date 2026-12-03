@@ -95,6 +95,8 @@ export async function criarRetirada(
   db: Db,
   codigoEtiquetaBruto: string,
   usuario: UsuarioSessao,
+  /** (extra, E34) A empresa dona da retirada, conferida por quem chama. */
+  empresaId: string,
   agora: Date = new Date(),
 ): Promise<{ id: string; codigo: string; nova: boolean }> {
   exigirOperador(usuario);
@@ -112,7 +114,7 @@ export async function criarRetirada(
     if (aberta) return { ...aberta, nova: false };
     const [criada] = await tx
       .insert(retiradasFull)
-      .values({ codigoEtiqueta: etiqueta, recebidaPor: usuario.id, recebidaEm: agora, criadoEm: agora })
+      .values({ codigoEtiqueta: etiqueta, recebidaPor: usuario.id, recebidaEm: agora, criadoEm: agora, empresaId })
       .returning({ id: retiradasFull.id, codigo: retiradasFull.codigo });
     await registrarEvento(tx, {
       entidade: 'retirada_full',

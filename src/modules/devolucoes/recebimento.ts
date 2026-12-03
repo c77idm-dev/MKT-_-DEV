@@ -6,7 +6,7 @@ import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from './codigo-interno';
-import type { Canal, StatusDevolucao } from './dominio';
+import { FLUXO_E34, type Canal, type StatusDevolucao } from './dominio';
 import { ErroDevolucao } from './erros';
 import { padraoRastreioDoEnvioML, pedidosDoCodigo } from './etiqueta-ml';
 import { normalizarRastreio } from './rastreio';
@@ -373,6 +373,8 @@ export async function criarNaoIdentificada(
   db: DbOuTx,
   rastreioBruto: string,
   usuario: UsuarioSessao,
+  /** (extra, E34) A empresa dona do pacote, conferida por quem chama (`exigirAcessoEmpresa` com `escrita`). */
+  empresaId: string,
   agora: Date = new Date(),
   canal: Canal | null = null,
   produtos?: ProdutosDoPacote,
@@ -400,6 +402,8 @@ export async function criarNaoIdentificada(
         origem: 'MANUAL',
         canal,
         rastreio,
+        empresaId,
+        fluxoVersao: FLUXO_E34,
         status: 'AGUARDANDO_CONFERENCIA',
         naoIdentificada: true,
         ...(guardarPedido ? { pedidosExternos: [pedido] } : {}),

@@ -27,7 +27,7 @@ import {
 import { ConectorMLMemoria, devolucaoMLConferidaTeste, fotoTeste } from '../../../tests/helpers/fabricas-ml';
 import { usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
 import { AVISOS_CORRECAO } from './avisos-correcao';
-import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import {
   apagarDevolucao,
   corrigirDados,
@@ -406,7 +406,7 @@ describe('3. desfazerChegada', () => {
   });
 
   it('recusa a não identificada, a que ainda espera o pacote e a que tem NF em processamento ou autorizada', async () => {
-    const ni = await criarNaoIdentificada(db, 'NI-DESFAZER', operador, AGORA);
+    const ni = await criarNaoIdentificada(db, 'NI-DESFAZER', operador, await empresaPadraoTeste(db), AGORA);
     await expect(desfazerChegada(db, ni.id, gestor, AGORA)).rejects.toThrow(
       'O pacote não identificado não tem para onde voltar. Para tirá-lo da lista, apague-o.',
     );
@@ -464,7 +464,7 @@ describe('4. corrigirDados', () => {
     expect(await ultimoEvento(manual.id, 'dados_corrigidos')).toMatchObject({ dados: { antes: { canal: 'SHOPEE' }, depois: { canal: 'MAGALU' } } });
     await expect(corrigirDados(db, manual.id, { canal: 'MAGALU' }, gestor, AGORA)).resolves.toEqual({ aviso: 'Nenhum dado mudou.' });
 
-    const naoSei = await criarNaoIdentificada(db, 'BRNAOSEI0001', operador, AGORA);
+    const naoSei = await criarNaoIdentificada(db, 'BRNAOSEI0001', operador, await empresaPadraoTeste(db), AGORA);
     expect((await linhaDevolucao(naoSei.id)).canal).toBeNull();
     await corrigirDados(db, naoSei.id, { canal: 'TIKTOK_SHOP' }, gestor, AGORA);
     expect(await linhaDevolucao(naoSei.id)).toMatchObject({ canal: 'TIKTOK_SHOP', naoIdentificada: true });

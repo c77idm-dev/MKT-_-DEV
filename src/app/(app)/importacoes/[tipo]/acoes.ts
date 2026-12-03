@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { obterDb } from '@/db';
+import { empresaParaCriar } from '@/modules/empresas/escopo-servidor';
 import { obterDefinicao } from '@/modules/importacao/definicoes';
 import { MENSAGEM_PLANILHA_GRANDE, TAMANHO_MAXIMO_BYTES } from '@/modules/importacao/limites';
 import { ErroPlanilha, lerPlanilha } from '@/modules/importacao/planilha';
@@ -74,7 +75,9 @@ export async function confirmarImportacaoAcao(
   const imp = await obterImportacao(db, id, def.tipo);
   if (!imp) notFound();
   try {
-    await confirmarImportacao(db, def, imp, mapeamentoDoFormulario(def.campos.map((c) => c.chave), dados), usuario);
+    // (E34) A importação de devoluções precisa da empresa; as outras (produtos, fornecedores) não têm empresa.
+    const empresaId = def.tipo === 'devolucoes' ? await empresaParaCriar(usuario, dados) : undefined;
+    await confirmarImportacao(db, def, imp, mapeamentoDoFormulario(def.campos.map((c) => c.chave), dados), usuario, new Date(), empresaId);
   } catch (erro) {
     if (erro instanceof ErroImportacao) return { erros: [erro.message] };
     throw erro;

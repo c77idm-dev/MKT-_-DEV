@@ -5,6 +5,7 @@ import { criarDb } from '../../src/db/client';
 import { migrar } from '../../src/db/migrate';
 import { criarUsuario } from '../../src/modules/auth/usuarios';
 import { limparTabelas, urlBancoTeste } from '../helpers/db';
+import { criarEmpresaTeste, vincularUsuarioEmpresa } from '../helpers/fabricas';
 import { ambienteE2E, USUARIOS_E2E, type ModoE2E } from './dados';
 
 /**
@@ -21,8 +22,10 @@ export default async function globalSetup(config: FullConfig) {
     // Tarefas de execuções anteriores: o limparTabelas só esvazia o schema public.
     await sql.unsafe(`do $$ begin if to_regclass('pgboss.job') is not null then truncate table pgboss.job; end if; end $$`);
     await criarUsuario(db, USUARIOS_E2E.gestor);
-    await criarUsuario(db, USUARIOS_E2E.operador);
+    const operador = await criarUsuario(db, USUARIOS_E2E.operador);
     await criarUsuario(db, USUARIOS_E2E.fiscal);
+    // (E34) A empresa dos e2e (a mesma das fábricas: `empresaPadraoTeste`) e o vínculo do Operador.
+    await vincularUsuarioEmpresa(db, operador.id, await criarEmpresaTeste(db));
   } finally {
     await sql.end();
   }

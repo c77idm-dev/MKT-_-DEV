@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { itensDevolucao, produtos } from '@/db/schema';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarFornecedorTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarFornecedorTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { obterDetalhe } from './detalhe';
 import { criarNaoIdentificada, receberPorRastreio } from './recebimento';
 
@@ -58,7 +58,7 @@ describe('obterDetalhe', () => {
 
   it('pacote não identificado: sem canal, sem itens, com a marca e quem criou', async () => {
     const operador = await criarUsuarioTeste(db, 'OPERADOR');
-    const criada = await criarNaoIdentificada(db, 'NN-9', operador);
+    const criada = await criarNaoIdentificada(db, 'NN-9', operador, await empresaPadraoTeste(db));
     const detalhe = await obterDetalhe(db, criada.codigo);
     expect(detalhe).toMatchObject({ canal: null, itens: [], naoIdentificada: true, criadoPorNome: operador.nome });
   });

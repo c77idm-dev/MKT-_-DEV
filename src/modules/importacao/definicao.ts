@@ -22,7 +22,8 @@ export type DefinicaoImportacao = {
   campos: readonly CampoImportacao[];
   validar(db: DbOuTx, linhas: LinhaMapeada[]): Promise<LinhaPrevia[]>;
   /** Recebe só linhas sem erro e roda dentro da transação da confirmação. */
-  aplicar(db: DbOuTx, linhas: LinhaPrevia[], usuario: UsuarioSessao): Promise<{ criados: number; atualizados: number; puladas?: LinhaPulada[] }>;
+  /** `empresaId` (extra, E34): só a importação de devoluções exige (a empresa escolhida na tela, já conferida). */
+  aplicar(db: DbOuTx, linhas: LinhaPrevia[], usuario: UsuarioSessao, empresaId?: string): Promise<{ criados: number; atualizados: number; puladas?: LinhaPulada[] }>;
 };
 
 export function dadosOuErro<T>(resultado: { dados: T | null; erros: string[] }, numeroLinha: number): T {

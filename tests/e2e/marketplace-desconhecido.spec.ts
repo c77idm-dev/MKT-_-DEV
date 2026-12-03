@@ -9,7 +9,7 @@ import { devolucoes, eventosHistorico, itensDevolucao } from '../../src/db/schem
 import { CANAIS, ROTULO_CANAL } from '../../src/modules/devolucoes/dominio';
 import { identificarDevolucao } from '../../src/modules/devolucoes/excecoes';
 import { criarNaoIdentificada } from '../../src/modules/devolucoes/recebimento';
-import { criarProdutoTeste } from '../helpers/fabricas';
+import { criarProdutoTeste, empresaPadraoTeste } from '../helpers/fabricas';
 import { abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { conferirDevolucao } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
@@ -141,7 +141,7 @@ test('o Gestor corrige o marketplace em Corrigir (Gestor), com o histórico', as
   const rastreio = codigoUnico('MKCO');
   const codigo = await comBanco(async (db) => {
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
-    return (await criarNaoIdentificada(db, rastreio, operador)).codigo; // "Não sei": sem canal
+    return (await criarNaoIdentificada(db, rastreio, operador, await empresaPadraoTeste(db))).codigo; // "Não sei": sem canal
   });
   await entrarComo(page, USUARIOS_E2E.gestor);
   await page.goto(`/fluxo/devolucoes/${codigo}`);

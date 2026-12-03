@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { obterDb } from '@/db';
 import { textoDoForm } from '@/lib/formulario';
 import { exigirOuBancada } from '@/modules/auth/servidor';
+import { empresaParaCriar } from '@/modules/empresas/escopo-servidor';
 import { criarDevolucao, itensDoFormulario, validarNovaDevolucao } from '@/modules/devolucoes/criar';
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 
@@ -23,7 +24,7 @@ export async function criarDevolucaoAcao(_anterior: EstadoNovaDevolucao, dados: 
   if (!nova) return { erros };
   let codigo: string;
   try {
-    codigo = (await criarDevolucao(obterDb(), nova, { origem: 'MANUAL', usuario })).codigo;
+    codigo = (await criarDevolucao(obterDb(), nova, { origem: 'MANUAL', usuario, empresaId: await empresaParaCriar(usuario, dados) })).codigo;
   } catch (erro) {
     if (erro instanceof ErroDevolucao) return { erros: [erro.message] };
     throw erro;

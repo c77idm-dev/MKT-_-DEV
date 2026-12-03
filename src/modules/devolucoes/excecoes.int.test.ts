@@ -4,7 +4,7 @@ import { devolucoes, itensDevolucao } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { ErroDevolucao } from './erros';
 import { encerrarPendente, identificarDevolucao } from './excecoes';
 import { criarNaoIdentificada, receberPorRastreio } from './recebimento';
@@ -91,7 +91,7 @@ describe('encerrarPendente (spec §5.2: Pendente de chegada → Cancelada ou Ext
 describe('identificarDevolucao (spec §5.2: o Gestor liga o pacote ao pedido)', () => {
   it('preenche canal, pedido e itens, e a marca de não identificada sai', async () => {
     const produtoId = await criarProdutoTeste(db, { sku: 'FONE-01' });
-    const pacote = await criarNaoIdentificada(db, 'NI-1', operador);
+    const pacote = await criarNaoIdentificada(db, 'NI-1', operador, await empresaPadraoTeste(db));
     await identificarDevolucao(
       db,
       pacote.id,
@@ -119,14 +119,14 @@ describe('identificarDevolucao (spec §5.2: o Gestor liga o pacote ao pedido)', 
 
   it('recusa pedido que já tem outra devolução em andamento', async () => {
     const outra = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE', pedido: 'SHP-7' });
-    const pacote = await criarNaoIdentificada(db, 'NI-2', operador);
+    const pacote = await criarNaoIdentificada(db, 'NI-2', operador, await empresaPadraoTeste(db));
     await expect(identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'SHP-7', itens: [] }, gestor)).rejects.toThrow(
       `O pedido já tem a devolução ${outra.codigo}. Se ela ainda está pendente de chegada, cancele-a e tente de novo.`,
     );
   });
 
   it('recusa quem não é Gestor, dados inválidos e devolução já identificada', async () => {
-    const pacote = await criarNaoIdentificada(db, 'NI-3', operador);
+    const pacote = await criarNaoIdentificada(db, 'NI-3', operador, await empresaPadraoTeste(db));
     await expect(identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'P1', itens: [] }, operador)).rejects.toThrow(
       'Só o Gestor identifica um pacote não identificado.',
     );
@@ -140,8 +140,8 @@ describe('identificarDevolucao (spec §5.2: o Gestor liga o pacote ao pedido)', 
   });
 
   it('com rastreio: recusa o de OUTRO pacote não identificado, mas não bloqueia o do próprio pacote', async () => {
-    const pacote = await criarNaoIdentificada(db, 'NI-A', operador);
-    const outro = await criarNaoIdentificada(db, 'NI-B', operador);
+    const pacote = await criarNaoIdentificada(db, 'NI-A', operador, await empresaPadraoTeste(db));
+    const outro = await criarNaoIdentificada(db, 'NI-B', operador, await empresaPadraoTeste(db));
     await expect(identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'P1', rastreio: 'NI-B', itens: [] }, gestor)).rejects.toThrow(
       `Este rastreio é do pacote não identificado ${outro.codigo}. Identifique esse pacote em vez de criar outra devolução.`,
     );
@@ -149,7 +149,7 @@ describe('identificarDevolucao (spec §5.2: o Gestor liga o pacote ao pedido)', 
   });
 
   it('limita o total de unidades da devolução a 200; (E32) com unidades já criadas, itens novos são recusados em vez de somar', async () => {
-    const pacote = await criarNaoIdentificada(db, 'NI-C', operador);
+    const pacote = await criarNaoIdentificada(db, 'NI-C', operador, await empresaPadraoTeste(db));
     await expect(
       identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'P3', itens: [{ sku: 'B', quantidade: '50' }, { sku: 'C', quantidade: '50' }, { sku: 'D', quantidade: '50' }, { sku: 'E', quantidade: '50' }, { sku: 'F', quantidade: '1' }] }, gestor),
     ).rejects.toThrow(/no máximo 200 unidades/);
@@ -169,7 +169,7 @@ describe('identificarDevolucao (spec §5.2: o Gestor liga o pacote ao pedido)', 
 
   it('duas identificações ao mesmo tempo: uma vence e só um evento "identificada" é gravado', async () => {
     const gestor2 = await criarUsuarioTeste(db, 'GESTOR');
-    const pacote = await criarNaoIdentificada(db, 'NI-4', operador);
+    const pacote = await criarNaoIdentificada(db, 'NI-4', operador, await empresaPadraoTeste(db));
     const resultados = await Promise.allSettled([
       identificarDevolucao(db, pacote.id, { canal: 'SHOPEE', pedido: 'RACE-1', itens: [] }, gestor),
       identificarDevolucao(db, pacote.id, { canal: 'MAGALU', pedido: 'RACE-2', itens: [] }, gestor2),

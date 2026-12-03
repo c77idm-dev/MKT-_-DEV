@@ -14,7 +14,7 @@ import { assinarLink } from '@/modules/midia/links';
 import { assinarLinkPublico, DURACAO_LINK_PUBLICO_SEGUNDOS, parametrosLinkPublico } from '@/modules/midia/links-publicos';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
 import { criarDbTeste, limparTabelas } from '../../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../../tests/helpers/fabricas';
 
 const estado = vi.hoisted(() => ({ token: null as string | null, db: null as unknown }));
 // O servidor.ts (usado pelo /api/arquivos) começa com `import 'server-only'`, que quebra fora do Next.
@@ -238,7 +238,7 @@ describe('GET /api/provas/arquivo (E28: link público, sem login)', () => {
   });
 
   it('só arquivo de evidência pronta de devolução, no disco e na chave dela: o resto é 404', async () => {
-    const retirada = await criarRetirada(db, 'FULLPUB1', operador);
+    const retirada = await criarRetirada(db, 'FULLPUB1', operador, await empresaPadraoTeste(db));
     const casos = [
       await prova({ situacao: 'PROCESSANDO' }),
       await prova({ situacao: 'APAGADA' }),

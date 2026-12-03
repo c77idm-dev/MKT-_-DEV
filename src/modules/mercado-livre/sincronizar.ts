@@ -15,6 +15,7 @@ import type { Fila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { mensagemDoErro } from '@/lib/log';
 import { rotuloStatusML } from './dominio';
+import { empresaDaConta } from '@/modules/empresas/contas';
 import { motivoEmCache } from './motivos';
 import { cadastrarProdutosDosAnuncios, ligarItensSemProduto } from './produtos-anuncio';
 import { ANTES_DA_CHEGADA, encerradaNoML, proximoStatusML } from './status';
@@ -371,7 +372,8 @@ export async function aplicarReclamacao(db: DbOuTx, dados: DadosDevolucaoML, ago
       } else {
         // Antes dos itens: assim eles já nascem com o produto esperado (criarDevolucao procura pelo SKU).
         await produtosDosAnuncios(tx, dados, agora);
-        const criada = await criarDevolucao(tx, dadosNovaDevolucao(d, motivo), { origem: 'API', usuario: null, canal: dadosCanal(d), agora });
+        const empresaId = await empresaDaConta(tx, conta);
+        const criada = await criarDevolucao(tx, dadosNovaDevolucao(d, motivo), { origem: 'API', usuario: null, canal: dadosCanal(d), agora, empresaId });
         if (d.entregueEm) await evento(tx, criada.id, 'ml_entregue', agora, { dados: { entregueEm: d.entregueEm.toISOString() } });
         acao = 'criada';
         alvoId = criada.id;

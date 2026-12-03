@@ -9,7 +9,7 @@ import { evidencias, itensRetiradaFull } from '@/db/schema';
 import { criarSessao } from '@/modules/auth/sessoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoEmConferencia } from '../../../tests/helpers/fabricas-conferencia';
 import { concluirRetirada, biparProduto, criarRetirada, decidirDestinoItem } from '@/modules/retiradas/retiradas';
 import { sha256DoBuffer } from './hash';
@@ -64,7 +64,7 @@ async function enviar(conteudo: Buffer, campos: Record<string, string>, comCooki
 
 describe('upload pelo tus (route handler /api/midia)', () => {
   it('retirada do Full (melhoria 3): o envio com retiradaId grava a foto na retirada; conferida, o tus recusa com 409', async () => {
-    const ret = await criarRetirada(db, 'FULL-TUS', operador);
+    const ret = await criarRetirada(db, 'FULL-TUS', operador, await empresaPadraoTeste(db));
     const idCliente = randomUUID();
     const r = await enviar(Buffer.from('etiqueta'), { idCliente, retiradaId: ret.id, tipo: 'FOTO_1_ETIQUETA', tipoConteudo: 'image/jpeg', nome: 'etiqueta.jpg' });
     expect(r.status).toBe(204);

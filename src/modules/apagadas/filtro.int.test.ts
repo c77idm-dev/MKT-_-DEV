@@ -36,7 +36,7 @@ import { criarDevolucaoChegada } from '../../../tests/helpers/fabricas-conferenc
 import { criarDevolucaoNoEstoqueTeste } from '../../../tests/helpers/fabricas-fiscal';
 import { fotoTeste } from '../../../tests/helpers/fabricas-ml';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
-import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 
 const { db, sql } = criarDbTeste();
 const AGORA = new Date('2026-11-27T15:00:00Z');
@@ -133,7 +133,7 @@ describe('recebimento: a leitura não acha a apagada', () => {
     expect(await receberPorRastreio(db, 'BR-APAGADA-1', operador, AGORA)).toEqual({ tipo: 'nao_encontrada', rastreio: 'BR-APAGADA-1' });
     const [linha] = await db.select({ status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.id, d.id));
     expect(linha.status).toBe('PENDENTE_CHEGADA');
-    const nova = await criarNaoIdentificada(db, 'BR-APAGADA-1', operador, AGORA);
+    const nova = await criarNaoIdentificada(db, 'BR-APAGADA-1', operador, await empresaPadraoTeste(db), AGORA);
     expect(nova.codigo).toMatch(/^DEV-/);
   });
 
@@ -148,7 +148,7 @@ describe('recebimento: a leitura não acha a apagada', () => {
 
   it('codigosAtivosPorPedido e codigosNaoIdentificadosPorRastreio não contam a apagada (o pedido pode ganhar outra devolução)', async () => {
     const d = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE', pedido: 'SHP-APAGADA' });
-    const ni = await criarNaoIdentificada(db, 'NI-APAGADA', operador, AGORA);
+    const ni = await criarNaoIdentificada(db, 'NI-APAGADA', operador, await empresaPadraoTeste(db), AGORA);
     await esconder(d.id);
     await esconder(ni.id);
     expect((await codigosAtivosPorPedido(db, [{ canal: 'SHOPEE', pedido: 'SHP-APAGADA' }])).get(chavePedido('SHOPEE', 'SHP-APAGADA'))).toBeUndefined();
@@ -241,9 +241,9 @@ describe('retiradas do Full', () => {
   });
 
   it('criarRetirada não reaproveita a retirada Aberta apagada com a mesma etiqueta', async () => {
-    const primeira = await criarRetirada(db, 'RET-APAGADA-1', operador, AGORA);
+    const primeira = await criarRetirada(db, 'RET-APAGADA-1', operador, await empresaPadraoTeste(db), AGORA);
     await esconderRetirada(primeira.id);
-    const segunda = await criarRetirada(db, 'RET-APAGADA-1', operador, AGORA);
+    const segunda = await criarRetirada(db, 'RET-APAGADA-1', operador, await empresaPadraoTeste(db), AGORA);
     expect(segunda.nova).toBe(true);
     expect(segunda.id).not.toBe(primeira.id);
   });
