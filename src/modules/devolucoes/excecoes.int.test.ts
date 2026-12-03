@@ -64,7 +64,7 @@ describe('encerrarPendente (spec §5.2: Pendente de chegada → Cancelada ou Ext
     expect(await statusDe(d.id)).toBe('CANCELADA');
     await expect(encerrarPendente(db, d.id, 'EXTRAVIADA', 'Tarde demais', gestor)).rejects.toThrow(
       new ErroDevolucao(
-        'Só dá para cancelar ou marcar como extraviada uma devolução Pendente de chegada, em Aguardando conferência ou Em conferência.',
+        'Só dá para cancelar ou marcar como extraviada uma devolução Pendente de chegada, em Aguardando conferência, Em conferência, Aguardando análise do Gestor ou Aguardando guardar.',
       ),
     );
   });

@@ -5,6 +5,9 @@ import type { TomSelo } from '@/modules/devolucoes/selos';
 export const IDS_ALERTA = [
   'prazo_ml',
   'respostas_ml',
+  // (extra, E34) A análise do Gestor e o "Guardei" (R9-3, R11-b).
+  'guarda_vencida',
+  'analise_parada',
   'nf_rejeitada',
   'conta_ml_reconectar',
   'conta_bitbrain_indisponivel',
@@ -13,10 +16,16 @@ export const IDS_ALERTA = [
   'entregue_sem_leitura',
   'ml_status_apos_chegada',
   'lote_nf_cancelada',
+  // (extra, E34) Empresas: o vínculo largo do deploy (R2, R11-d) e o que o backfill não classificou (§6.4).
+  'operadores_todas_empresas',
+  'sem_empresa',
   'falhas',
   'backup',
   'disco',
 ] as const;
+
+/** (extra, E34; R9-3) Depois de quantas horas em Aguardando análise do Gestor a devolução vira alerta. */
+export const HORAS_ANALISE_PARADA = 8;
 export type IdAlerta = (typeof IDS_ALERTA)[number];
 
 type Definicao = { titulo: string; perfis: readonly Perfil[]; tom: TomSelo; href: string };
@@ -24,6 +33,20 @@ type Definicao = { titulo: string; perfis: readonly Perfil[]; tom: TomSelo; href
 export const DEFINICAO_ALERTA: Record<IdAlerta, Definicao> = {
   prazo_ml: { titulo: 'Prazo do ML vencendo', perfis: ['OPERADOR', 'GESTOR'], tom: 'erro', href: '/fluxo/alertas#prazo_ml' },
   respostas_ml: { titulo: 'Respostas para dar no ML', perfis: ['GESTOR'], tom: 'atencao', href: '/contestacoes' },
+  guarda_vencida: { titulo: 'Decidida e não guardada no dia', perfis: ['GESTOR'], tom: 'erro', href: '/fluxo/alertas#guarda_vencida' },
+  analise_parada: {
+    titulo: `Análise parada há mais de ${HORAS_ANALISE_PARADA} horas`,
+    perfis: ['GESTOR'],
+    tom: 'atencao',
+    href: '/fluxo/alertas#analise_parada',
+  },
+  operadores_todas_empresas: {
+    titulo: 'Operadores com acesso a todas as empresas',
+    perfis: ['GESTOR'],
+    tom: 'atencao',
+    href: '/configuracoes/usuarios',
+  },
+  sem_empresa: { titulo: 'Registros sem empresa', perfis: ['GESTOR'], tom: 'atencao', href: '/configuracoes/empresas' },
   nf_rejeitada: { titulo: 'NF rejeitada', perfis: ['FISCAL', 'GESTOR'], tom: 'erro', href: '/fluxo/alertas#nf_rejeitada' },
   conta_ml_reconectar: {
     titulo: 'Conta do Mercado Livre precisa ser reconectada',

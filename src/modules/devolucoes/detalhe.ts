@@ -3,6 +3,9 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, fornecedores, itensDevolucao, produtos, usuarios } from '@/db/schema';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { empresasPorId, exigirAcessoDevolucao } from '@/modules/empresas/acesso';
+import { ErroEmpresa, type Empresa } from '@/modules/empresas/tipos';
 import { listarEventos } from '@/modules/historico/eventos';
 
 export type OpcoesDetalhe = {
@@ -75,3 +78,26 @@ export async function obterDetalhe(db: DbOuTx, codigo: string, opcoes: OpcoesDet
 }
 
 export type DetalheDevolucao = NonNullable<Awaited<ReturnType<typeof obterDetalhe>>>;
+
+/**
+ * (extra, E34) O detalhe pelo código, conferindo o acesso pela empresa da própria devolução (contrato §3.3, camada 2):
+ * fora do acesso responde null, igual ao código que não existe ("não encontrada"). Devolve também a empresa, para a tela
+ * avisar quando ela não é a ativa ("Esta devolução é da empresa X", R9-8).
+ */
+export async function obterDetalheDoUsuario(
+  db: DbOuTx,
+  usuario: UsuarioSessao,
+  codigo: string,
+  opcoes: OpcoesDetalhe = {},
+): Promise<{ detalhe: DetalheDevolucao; empresa: Empresa | null } | null> {
+  const detalhe = await obterDetalhe(db, codigo, opcoes);
+  if (!detalhe) return null;
+  try {
+    const { empresaId } = await exigirAcessoDevolucao(db, usuario, detalhe.id);
+    const [empresa] = await empresasPorId(db, [empresaId]);
+    return { detalhe, empresa: empresa ?? null };
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
+}

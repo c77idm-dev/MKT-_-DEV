@@ -3,6 +3,10 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
 import { eventosHistorico, evidencias, itensRetiradaFull, produtos, retiradasFull, usuarios } from '@/db/schema';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { retiradaNoEscopo } from '@/modules/empresas/escopo';
+import { ErroEmpresa, type Escopo } from '@/modules/empresas/tipos';
 import type { SituacaoProcessamento, TipoEvidencia } from '@/modules/midia/dominio';
 import type { DestinoItem, MotivoItem } from '@/modules/devolucoes/dominio';
 import type { SituacaoRetirada } from './dominio';
@@ -34,19 +38,27 @@ const COLUNAS_LISTA = {
   totalItens: TOTAL_ITENS,
 };
 
-/** Lista "Retiradas do Full": a mais nova primeiro. (extra, E29) Sem as apagadas. */
+/** Lista "Retiradas do Full": a mais nova primeiro. (extra, E29) Sem as apagadas. (extra, E34) Da empresa do escopo. */
+type OpcoesListaRetiradas = { pagina: number; porPagina?: number };
+export async function listarRetiradas(db: DbOuTx, escopo: Escopo, opcoes: OpcoesListaRetiradas): Promise<{ retiradas: RetiradaLista[]; total: number }>;
+/** @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `retiradas.int.test.ts` (Frente A) até a integração. */
+export async function listarRetiradas(db: DbOuTx, opcoes: OpcoesListaRetiradas): Promise<{ retiradas: RetiradaLista[]; total: number }>;
 export async function listarRetiradas(
   db: DbOuTx,
-  opcoes: { pagina: number; porPagina?: number },
+  a: Escopo | OpcoesListaRetiradas,
+  b?: OpcoesListaRetiradas,
 ): Promise<{ retiradas: RetiradaLista[]; total: number }> {
+  const escopo = 'empresaId' in a ? a : null;
+  const opcoes = (escopo ? b : a) as OpcoesListaRetiradas;
   const porPagina = opcoes.porPagina ?? POR_PAGINA_RETIRADAS;
   const pagina = Math.max(1, opcoes.pagina);
-  const [{ total }] = await db.select({ total: count() }).from(retiradasFull).where(retiradaVisivel);
+  const onde = escopo ? retiradaNoEscopo(escopo) : retiradaVisivel;
+  const [{ total }] = await db.select({ total: count() }).from(retiradasFull).where(onde);
   const retiradas = await db
     .select(COLUNAS_LISTA)
     .from(retiradasFull)
     .leftJoin(usuarios, eq(usuarios.id, retiradasFull.recebidaPor))
-    .where(retiradaVisivel)
+    .where(onde)
     .orderBy(desc(retiradasFull.numero))
     .limit(porPagina)
     .offset((pagina - 1) * porPagina);
@@ -136,8 +148,16 @@ export async function listarItensRetirada(db: DbOuTx, retiradaId: string): Promi
   }));
 }
 
-/** (extra, E29) A apagada não é achada; só o Gestor, pela lista Apagadas, pede o detalhe dela com `incluirApagada`. */
-export async function obterRetirada(db: DbOuTx, codigo: string, opcoes: { incluirApagada?: boolean } = {}): Promise<RetiradaDetalhe | null> {
+/**
+ * (extra, E29) A apagada não é achada; só o Gestor, pela lista Apagadas, pede o detalhe dela com `incluirApagada`.
+ * (extra, E34) Com `usuario`, fora do acesso à empresa da retirada também não é achada (null, como a que não existe). A
+ * tela da retirada (Frente A) passa o usuário; sem ele, quem chama já conferiu o acesso.
+ */
+export async function obterRetirada(
+  db: DbOuTx,
+  codigo: string,
+  opcoes: { incluirApagada?: boolean; usuario?: UsuarioSessao } = {},
+): Promise<RetiradaDetalhe | null> {
   const apagador = alias(usuarios, 'apagador');
   const [r] = await db
     .select({ ...COLUNAS_LISTA, apagadaEm: retiradasFull.apagadaEm, apagadaPorNome: apagador.nome })
@@ -146,6 +166,14 @@ export async function obterRetirada(db: DbOuTx, codigo: string, opcoes: { inclui
     .leftJoin(apagador, eq(apagador.id, retiradasFull.apagadaPor))
     .where(and(eq(retiradasFull.codigo, codigo), opcoes.incluirApagada ? undefined : retiradaVisivel));
   if (!r) return null;
+  if (opcoes.usuario) {
+    try {
+      await exigirAcessoRetirada(db, opcoes.usuario, r.id);
+    } catch (erro) {
+      if (erro instanceof ErroEmpresa) return null;
+      throw erro;
+    }
+  }
   const [itens, fotos, chegadasEtiquetaAmarela] = await Promise.all([
     listarItensRetirada(db, r.id),
     db
@@ -186,6 +214,7 @@ export type ItemProblemaRetirada = {
  */
 export async function listarProblemasDeRetiradas(
   db: DbOuTx,
+  escopo: Escopo,
   opcoes: { pagina: number; porPagina?: number; motivo?: MotivoItem | null; codigo?: string },
 ): Promise<{ itens: ItemProblemaRetirada[]; total: number }> {
   const porPagina = opcoes.porPagina ?? POR_PAGINA_RETIRADAS;
@@ -193,7 +222,8 @@ export async function listarProblemasDeRetiradas(
   const codigo = (opcoes.codigo ?? '').trim().replace(/[\\%_]/g, (c) => `\\${c}`);
   const onde = and(
     eq(itensRetiradaFull.destino, 'PROBLEMA'),
-    retiradaVisivel,
+    // (extra, E34) Só a empresa do escopo (o filtro central já embute o das apagadas).
+    retiradaNoEscopo(escopo),
     opcoes.motivo ? eq(itensRetiradaFull.motivo, opcoes.motivo) : undefined,
     codigo ? sql`${retiradasFull.codigo} ilike ${`%${codigo}%`}` : undefined,
   );

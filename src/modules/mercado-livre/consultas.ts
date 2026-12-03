@@ -4,6 +4,9 @@ import type { DbOuTx } from '@/db/client';
 import type { ExtrasML } from '@/conectores/marketplace/mercadolivre/tipos';
 import { contasBitbrain, contestacoesCanal, devolucoes, eventosHistorico, reclamacoesMl } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { configML, faltasConfigML, type ConfigML, type ModoML } from './config';
 import { obterContaML, type ContaML } from './contas';
 import { ehMotivoCanal, sincronizacaoAtrasada, type StatusContestacao } from './dominio';
@@ -41,9 +44,18 @@ const ACOES_RESULTADO = [
   'ml_ok_pendente_descartado',
 ];
 
-/** O que a seção "Mercado Livre" do detalhe mostra. Null quando a devolução não é do ML. */
-export async function resumoMLDaDevolucao(db: DbOuTx, devolucaoId: string): Promise<ResumoMLDevolucao | null> {
+/**
+ * O que a seção "Mercado Livre" do detalhe mostra. Null quando a devolução não é do ML. (extra, E34) Null também fora do
+ * acesso à empresa da devolução.
+ */
+export async function resumoMLDaDevolucao(db: DbOuTx, usuario: UsuarioSessao, devolucaoId: string): Promise<ResumoMLDevolucao | null> {
   if (!ehUuid(devolucaoId)) return null;
+  try {
+    await exigirAcessoDevolucao(db, usuario, devolucaoId);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
   const [d] = await db
     .select({
       canal: devolucoes.canal,

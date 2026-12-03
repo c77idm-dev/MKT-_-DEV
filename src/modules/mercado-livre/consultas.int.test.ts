@@ -25,9 +25,9 @@ describe('resumoMLDaDevolucao (seção "Mercado Livre" do detalhe)', () => {
   it('outro canal: null; ML sem vínculo: vinculada false e sem resultado', async () => {
     const operador = await criarUsuarioTeste(db);
     const shopee = await criarDevolucaoTeste(db, operador);
-    expect(await resumoMLDaDevolucao(db, shopee.id)).toBeNull();
+    expect(await resumoMLDaDevolucao(db, await criarUsuarioTeste(db, 'GESTOR'), shopee.id)).toBeNull();
     const manual = await criarDevolucaoTeste(db, operador, { canal: 'MERCADO_LIVRE' });
-    expect(await resumoMLDaDevolucao(db, manual.id)).toMatchObject({ vinculada: false, resultado: null, sincronizadaEm: null });
+    expect(await resumoMLDaDevolucao(db, await criarUsuarioTeste(db, 'GESTOR'), manual.id)).toMatchObject({ vinculada: false, resultado: null, sincronizadaEm: null });
   });
 
   it('do ML: ids, status, entrega, prazo, última sincronização e o "OK" enviado', async () => {
@@ -35,7 +35,7 @@ describe('resumoMLDaDevolucao (seção "Mercado Livre" do detalhe)', () => {
     const r = await aplicarReclamacao(db, dadosDevolucaoMLTeste(d), AGORA);
     if (!('devolucaoId' in r)) throw new Error('a sincronização não criou a devolução');
     await registrarEvento(db, { entidade: 'devolucao', entidadeId: r.devolucaoId, acao: 'ml_resultado_ok_enviado', usuarioId: null, em: AGORA });
-    expect(await resumoMLDaDevolucao(db, r.devolucaoId)).toEqual({
+    expect(await resumoMLDaDevolucao(db, await criarUsuarioTeste(db, 'GESTOR'), r.devolucaoId)).toEqual({
       vinculada: true,
       reclamacaoId: d.reclamacaoId,
       devolucaoExternaId: d.devolucaoExternaId,
@@ -54,7 +54,7 @@ describe('resumoMLDaDevolucao (seção "Mercado Livre" do detalhe)', () => {
     const dev = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'PROBLEMA', motivo: 'AVARIADO' }] });
     await processarResultadoConferencia(db, dev.id, AGORA);
     await db.update(contestacoesCanal).set({ revisadoPor: gestor.id }).where(eq(contestacoesCanal.devolucaoId, dev.id));
-    expect((await resumoMLDaDevolucao(db, dev.id))?.resultado).toMatchObject({ tipo: 'contestacao', status: 'AGUARDANDO_GESTOR', enviando: true, motivo: 'SRF2' });
+    expect((await resumoMLDaDevolucao(db, await criarUsuarioTeste(db, 'GESTOR'), dev.id))?.resultado).toMatchObject({ tipo: 'contestacao', status: 'AGUARDANDO_GESTOR', enviando: true, motivo: 'SRF2' });
   });
 });
 
@@ -103,18 +103,18 @@ describe('resumoMLDaDevolucao: conta, extras e respostas à mão (integração B
       sincronizadaEm: AGORA,
     });
     await processarResultadoConferencia(db, d.id, AGORA, configBitbrainTeste());
-    const r = await resumoMLDaDevolucao(db, d.id);
+    const r = await resumoMLDaDevolucao(db, await criarUsuarioTeste(db, 'GESTOR'), d.id);
     expect(r).toMatchObject({
       conta: 'IDM Shop',
       extras: { urgente: false, afetaReputacao: 'NAO_AFETA', ehFull: true, triagemCondicao: 'VENDAVEL', triagemEtapa: 'closed', dinheiro: 'DEVOLVIDO' },
       resultado: { tipo: 'ok_pendente_manual' },
     });
     await marcarOkRespondido(db, d.id, await criarUsuarioTeste(db, 'GESTOR'), AGORA, configBitbrainTeste());
-    expect((await resumoMLDaDevolucao(db, d.id))?.resultado).toMatchObject({ tipo: 'ok_respondido_a_mao' });
+    expect((await resumoMLDaDevolucao(db, await criarUsuarioTeste(db, 'GESTOR'), d.id))?.resultado).toMatchObject({ tipo: 'ok_respondido_a_mao' });
   });
 
   it('modo api, sem reclamação gravada: conta e extras nulos', async () => {
     const d = await devolucaoMLConferidaTeste(db, { itens: [{ destino: 'BOM' }] });
-    expect(await resumoMLDaDevolucao(db, d.id)).toMatchObject({ conta: null, extras: null });
+    expect(await resumoMLDaDevolucao(db, await criarUsuarioTeste(db, 'GESTOR'), d.id)).toMatchObject({ conta: null, extras: null });
   });
 });

@@ -24,7 +24,24 @@ import { FormularioEncerrar } from './AcoesGestor';
 type Acao = (anterior: EstadoAcaoGestor, dados: FormData) => Promise<EstadoAcaoGestor>;
 
 /** As ações do servidor, já ligadas (bind) à devolução. Cada uma exige `administrar` no servidor. */
-export type AcoesCorrigir = { trocarEstoque: Acao; reabrir: Acao; desfazer: Acao; corrigirDados: Acao; apagar: Acao; encerrar: Acao };
+export type AcoesCorrigir = {
+  trocarEstoque: Acao;
+  reabrir: Acao;
+  desfazer: Acao;
+  corrigirDados: Acao;
+  apagar: Acao;
+  encerrar: Acao;
+  /** (extra, E34) "Mudar de empresa". */
+  mudarEmpresa?: Acao;
+};
+
+/** (extra, E34) O que o formulário "Mudar de empresa" mostra: as empresas que recebem registro e a da conta do ML. */
+export type DadosMudarEmpresa = {
+  atual: string | null;
+  opcoes: { id: string; nome: string }[];
+  /** A empresa da conta do ML da devolução, quando é outra que não a atual (aviso na confirmação). */
+  contaML: string | null;
+};
 
 const MOTIVOS_PROBLEMA = MOTIVOS_ITEM.filter((m) => m !== 'AUSENTE');
 
@@ -157,6 +174,51 @@ export function FormularioReabrir({ acao }: { acao: Acao }) {
 }
 
 /**
+ * (extra, E34; contrato §8.5) "Mudar de empresa": a devolução, a conversa e as mensagens passam para a empresa escolhida.
+ * Pede o motivo (vai para o histórico) e, na devolução do ML cuja conta é de outra empresa, avisa antes de confirmar.
+ */
+export function FormularioMudarEmpresa({ acao, dados }: { acao: Acao; dados: DadosMudarEmpresa }) {
+  const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, 'erros-mudar-empresa');
+  const [escolhida, setEscolhida] = useState('');
+  if (dados.opcoes.length === 0) return null;
+  const nome = dados.opcoes.find((o) => o.id === escolhida)?.nome;
+  return (
+    <form onSubmit={aoEnviar} aria-labelledby="titulo-mudar-empresa" className="flex flex-col gap-2">
+      <h3 id="titulo-mudar-empresa" className="text-base font-bold">
+        Mudar de empresa (extra)
+      </h3>
+      <p className="text-sm text-texto-2">
+        Hoje: <strong>{dados.atual ?? 'A classificar'}</strong>. A conversa da devolução vai junto. Os lotes não mudam.
+      </p>
+      <label htmlFor="mudar-empresa-destino" className={ROTULO}>
+        Nova empresa
+      </label>
+      <select id="mudar-empresa-destino" name="empresaId" required value={escolhida} onChange={(e) => setEscolhida(e.target.value)} className={CAMPO}>
+        <option value="">Escolha…</option>
+        {dados.opcoes.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.nome}
+          </option>
+        ))}
+      </select>
+      <label htmlFor="mudar-empresa-motivo" className={ROTULO}>
+        Motivo
+      </label>
+      <textarea id="mudar-empresa-motivo" name="motivo" required minLength={3} maxLength={500} rows={2} className={CAMPO} />
+      {dados.contaML && (
+        <p role="note" className={ALERTA_ATENCAO}>
+          Esta devolução veio da conta do Mercado Livre da empresa {dados.contaML}. Mudar é uma correção: a sincronização não volta a empresa.
+        </p>
+      )}
+      <ListaErros erros={estado.erros} id="erros-mudar-empresa" />
+      <button type="submit" disabled={pendente || !escolhida} className={BOTAO_SECUNDARIO}>
+        {pendente ? 'Mudando…' : nome ? `Mudar para ${nome}` : 'Mudar de empresa'}
+      </button>
+    </form>
+  );
+}
+
+/**
  * Item 4 da E29: as observações, o rastreio (só o que não veio do ML) e, por unidade conferida, o produto recebido (pelo
  * SKU do cadastro) e a observação. A unidade num lote não troca de produto (o lote é do fornecedor dele).
  */
@@ -272,7 +334,20 @@ export function FormularioCorrigirDados({ acao, dados, editarRastreio, editarCan
  * Cada correção aparece só quando o status deixa (`correcoesPermitidas`); quem decide é o servidor, que recusa com a
  * mensagem do motivo. Cancelar ou extraviar fica por último: é o bloco da E24, o último da página.
  */
-export function PainelCorrigir({ codigo, perfil, dados, acoes }: { codigo: string; perfil: Perfil; dados: DadosCorrecao; acoes: AcoesCorrigir }) {
+export function PainelCorrigir({
+  codigo,
+  perfil,
+  dados,
+  acoes,
+  empresas,
+}: {
+  codigo: string;
+  perfil: Perfil;
+  dados: DadosCorrecao;
+  acoes: AcoesCorrigir;
+  /** (extra, E34) Sem isso, o "Mudar de empresa" não aparece. */
+  empresas?: DadosMudarEmpresa;
+}) {
   if (!pode(perfil, 'administrar')) return null;
   const p = correcoesPermitidas(dados);
   return (
@@ -313,6 +388,7 @@ export function PainelCorrigir({ codigo, perfil, dados, acoes }: { codigo: strin
           />
         )}
         <FormularioCorrigirDados acao={acoes.corrigirDados} dados={dados} editarRastreio={p.editarRastreio} editarCanal={p.editarCanal} />
+        {p.mudarEmpresa && acoes.mudarEmpresa && empresas && <FormularioMudarEmpresa acao={acoes.mudarEmpresa} dados={empresas} />}
         {p.apagar && (
           <FormularioConfirmado
             acao={acoes.apagar}

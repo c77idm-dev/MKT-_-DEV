@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { devolucoes, itensDevolucao } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoNoEstoqueTeste } from '../../../tests/helpers/fabricas-fiscal';
@@ -44,7 +45,7 @@ describe('listarVoltaAoArmazem (melhoria 4)', () => {
     });
     await criarRetiradaTeste(db, gestor, { itens: [{ produtoId: cabo, quantidade: 9 }] });
 
-    const linhas = await listarVoltaAoArmazem(db, HOJE);
+    const linhas = await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE);
     expect(linhas).toMatchObject([
       {
         tipo: 'DEVOLUCAO',
@@ -86,7 +87,7 @@ describe('listarVoltaAoArmazem (melhoria 4)', () => {
   it('unidade Disponível para venda continua entrando', async () => {
     const dev = await criarDevolucaoNoEstoqueTeste(db, gestor, { unidades: [{ destino: 'BOM' }], agora: DIA_16 });
     await db.update(itensDevolucao).set({ status: 'DISPONIVEL_VENDA' }).where(eq(itensDevolucao.devolucaoId, dev.id));
-    const linhas = await listarVoltaAoArmazem(db, HOJE);
+    const linhas = await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE);
     expect(linhas).toMatchObject([{ origem: dev.codigo, sku: 'SKU-TESTE', situacao: 'Disponível para venda', ean: null, serial: null }]);
   });
 
@@ -101,11 +102,11 @@ describe('listarVoltaAoArmazem (melhoria 4)', () => {
       itens: [{ eanLido: '1', descricao: 'Antigo', quantidade: 1 }],
     });
 
-    expect((await listarVoltaAoArmazem(db, HOJE)).map((l) => l.origem)).toEqual([noite.codigo]);
-    expect(await listarVoltaAoArmazem(db, { de: '2026-11-10', ate: '2026-11-10' })).toEqual([]);
-    expect((await listarVoltaAoArmazem(db, { de: '2026-11-17', ate: '2026-11-17' })).map((l) => l.origem)).toEqual([madrugada.codigo]);
+    expect((await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).map((l) => l.origem)).toEqual([noite.codigo]);
+    expect(await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), { de: '2026-11-10', ate: '2026-11-10' })).toEqual([]);
+    expect((await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), { de: '2026-11-17', ate: '2026-11-17' })).map((l) => l.origem)).toEqual([madrugada.codigo]);
     // Em ordem de data: a retirada de outubro primeiro.
-    expect((await listarVoltaAoArmazem(db, { de: '2026-10-01', ate: '2026-11-16' })).map((l) => l.origem)).toEqual([antiga.codigo, noite.codigo]);
+    expect((await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), { de: '2026-10-01', ate: '2026-11-16' })).map((l) => l.origem)).toEqual([antiga.codigo, noite.codigo]);
   });
 
   it('SKU, EAN e descrição: produto recebido vence o SKU da venda, EAN lido vence o do cadastro, sem recebido vale o esperado', async () => {
@@ -120,7 +121,7 @@ describe('listarVoltaAoArmazem (melhoria 4)', () => {
     });
     await db.update(itensDevolucao).set({ produtoRecebidoId: recebido }).where(eq(itensDevolucao.id, dev.itens[0].id));
 
-    expect(await listarVoltaAoArmazem(db, HOJE)).toMatchObject([
+    expect(await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).toMatchObject([
       { sku: 'RECEBIDO-1', descricao: 'Produto que chegou', ean: '7899999' },
       { sku: 'VENDIDO-1', descricao: 'Produto vendido', ean: '7891111' },
     ]);
@@ -129,7 +130,7 @@ describe('listarVoltaAoArmazem (melhoria 4)', () => {
   it('(extra) EAN lido fora do cadastro não aparece como o produto da venda', async () => {
     await criarProdutoTeste(db, { sku: 'VENDIDO-2', ean: '7893333', descricao: 'Produto vendido' });
     await criarDevolucaoNoEstoqueTeste(db, gestor, { unidades: [{ sku: 'VENDIDO-2', destino: 'BOM', eanLido: '7770001' }], agora: DIA_16 });
-    expect(await listarVoltaAoArmazem(db, HOJE)).toMatchObject([{ sku: '', descricao: 'Sem cadastro (EAN lido: 7770001)', ean: '7770001' }]);
+    expect(await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).toMatchObject([{ sku: '', descricao: 'Sem cadastro (EAN lido: 7770001)', ean: '7770001' }]);
   });
 
   it('a página pede as mais recentes primeiro e com limite; o resumo soma tudo', async () => {
@@ -140,10 +141,10 @@ describe('listarVoltaAoArmazem (melhoria 4)', () => {
     });
     const d2 = await criarDevolucaoNoEstoqueTeste(db, gestor, { unidades: [{ destino: 'BOM' }], agora: new Date('2026-11-16T14:00:00Z') });
 
-    expect((await listarVoltaAoArmazem(db, HOJE, { ordem: 'desc', limite: 2 })).map((l) => l.origem)).toEqual([d2.codigo, r1.codigo]);
-    expect((await listarVoltaAoArmazem(db, HOJE, { ordem: 'desc' })).map((l) => l.origem)).toEqual([d2.codigo, r1.codigo, d1.codigo, d1.codigo]);
-    expect((await listarVoltaAoArmazem(db, HOJE)).map((l) => l.origem)).toEqual([d1.codigo, d1.codigo, r1.codigo, d2.codigo]);
-    expect(await resumirVoltaAoArmazem(db, HOJE)).toEqual({ linhas: 4, unidades: 7 });
-    expect(await resumirVoltaAoArmazem(db, { de: '2026-11-17', ate: '2026-11-17' })).toEqual({ linhas: 0, unidades: 0 });
+    expect((await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE, { ordem: 'desc', limite: 2 })).map((l) => l.origem)).toEqual([d2.codigo, r1.codigo]);
+    expect((await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE, { ordem: 'desc' })).map((l) => l.origem)).toEqual([d2.codigo, r1.codigo, d1.codigo, d1.codigo]);
+    expect((await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).map((l) => l.origem)).toEqual([d1.codigo, d1.codigo, r1.codigo, d2.codigo]);
+    expect(await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).toEqual({ linhas: 4, unidades: 7 });
+    expect(await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), { de: '2026-11-17', ate: '2026-11-17' })).toEqual({ linhas: 0, unidades: 0 });
   });
 });

@@ -21,6 +21,7 @@ import { itensDoFormulario } from '@/modules/devolucoes/criar';
 import { MOTIVOS_ITEM, type MotivoItem } from '@/modules/devolucoes/dominio';
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { encerrarPendente, identificarDevolucao } from '@/modules/devolucoes/excecoes';
+import { mudarEmpresaDaDevolucao } from '@/modules/devolucoes/mudar-empresa';
 
 export type EstadoAcaoGestor = { erros: string[] };
 
@@ -159,6 +160,17 @@ export async function corrigirDadosAcao(id: string, codigo: string, _anterior: E
   // Sem mudança nenhuma, o formulário fica na tela com o que foi digitado.
   if (r.aviso === AVISO_NADA_MUDOU) return { erros: [AVISO_NADA_MUDOU] };
   voltarAoDetalhe(codigo, 'dados_corrigidos', r);
+}
+
+/** (extra, E34) "Mudar de empresa": a empresa destino (`empresaId`) e o motivo. */
+export async function mudarEmpresaAcao(id: string, codigo: string, _anterior: EstadoAcaoGestor, dados: FormData): Promise<EstadoAcaoGestor> {
+  const usuario = await exigirPermissao('administrar');
+  if (!CODIGO_VALIDO.test(codigo)) return NAO_ENCONTRADA;
+  const empresaId = textoDoForm(dados, 'empresaId');
+  if (!empresaId) return { erros: ['Escolha a empresa.'] };
+  const r = await corrigir(() => mudarEmpresaDaDevolucao(obterDb(), { devolucaoId: id, empresaId, motivo: textoDoForm(dados, 'motivo') }, usuario));
+  if (recusou(r)) return r;
+  voltarAoDetalhe(codigo, 'empresa_alterada', r);
 }
 
 /** Item 6: apagar esconde (90 dias em Apagadas). A devolução some do detalhe: a tela vai para o Fluxo com o aviso. */

@@ -6,6 +6,8 @@ import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { empresasPorId, exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import { validarDecisaoItem } from './dominio';
@@ -20,11 +22,19 @@ function exigirGestor(usuario: UsuarioSessao, mensagem: string): void {
   if (!pode(usuario.perfil, 'administrar')) throw new ErroRetirada(mensagem);
 }
 
-async function travar(tx: DbOuTx, retiradaId: string, opcoes: { incluirApagada?: boolean } = {}) {
+/** (extra, E34) Fora do acesso à empresa da retirada: "não encontrada", como a que não existe. */
+async function travar(tx: DbOuTx, retiradaId: string, usuario: UsuarioSessao, opcoes: { incluirApagada?: boolean } = {}) {
   if (!ehUuid(retiradaId)) throw new ErroRetirada('Retirada não encontrada.');
+  try {
+    await exigirAcessoRetirada(tx, usuario, retiradaId);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) throw new ErroRetirada('Retirada não encontrada.');
+    throw erro;
+  }
   const [r] = await tx
     .select({
       id: retiradasFull.id,
+      empresaId: retiradasFull.empresaId,
       situacao: retiradasFull.situacao,
       concluidaEm: retiradasFull.concluidaEm,
       apagadaEm: retiradasFull.apagadaEm,
@@ -41,7 +51,7 @@ async function travar(tx: DbOuTx, retiradaId: string, opcoes: { incluirApagada?:
 export async function reabrirRetirada(db: Db, retiradaId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirGestor(usuario, 'Só o Gestor reabre retiradas.');
   await db.transaction(async (tx) => {
-    const r = await travar(tx, retiradaId);
+    const r = await travar(tx, retiradaId, usuario);
     if (r.situacao !== 'CONFERIDA') throw new ErroRetirada('Esta retirada já está Aberta.');
     await tx.update(retiradasFull).set({ situacao: 'ABERTA', concluidaEm: null }).where(eq(retiradasFull.id, r.id));
     await registrarEvento(tx, {
@@ -64,7 +74,7 @@ export async function reabrirRetirada(db: Db, retiradaId: string, usuario: Usuar
 export async function apagarRetirada(db: Db, retiradaId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirGestor(usuario, 'Só o Gestor apaga retiradas.');
   await db.transaction(async (tx) => {
-    const r = await travar(tx, retiradaId, { incluirApagada: true });
+    const r = await travar(tx, retiradaId, usuario, { incluirApagada: true });
     if (r.apagadaEm) throw new ErroRetirada('Esta retirada já está apagada.');
     await tx.update(retiradasFull).set({ apagadaEm: agora, apagadaPor: usuario.id }).where(eq(retiradasFull.id, r.id));
     await registrarEvento(tx, {
@@ -86,7 +96,7 @@ export async function apagarRetirada(db: Db, retiradaId: string, usuario: Usuari
 export async function restaurarRetirada(db: Db, retiradaId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirGestor(usuario, 'Só o Gestor restaura retiradas.');
   await db.transaction(async (tx) => {
-    const r = await travar(tx, retiradaId, { incluirApagada: true });
+    const r = await travar(tx, retiradaId, usuario, { incluirApagada: true });
     if (!r.apagadaEm) throw new ErroRetirada('Esta retirada não está apagada.');
     if (prazoVencido(r.apagadaEm, agora)) throw new ErroRetirada(MENSAGEM_PRAZO_VENCIDO);
     await tx.update(retiradasFull).set({ apagadaEm: null, apagadaPor: null }).where(eq(retiradasFull.id, r.id));
@@ -101,6 +111,41 @@ export async function restaurarRetirada(db: Db, retiradaId: string, usuario: Usu
         depois: { apagadaEm: null, apagadaPor: null },
         situacao: r.situacao,
       },
+    });
+  });
+}
+
+/**
+ * (extra, E34; contrato §8.5, "empresaDaRetirada idem") O Gestor corrige a empresa da retirada do Full, com motivo. Recusa
+ * a apagada, a mesma empresa e a empresa destino inativa ou o balde "A classificar". Evento `empresa_alterada` na retirada.
+ */
+export async function mudarEmpresaDaRetirada(
+  db: Db,
+  p: { retiradaId: string; empresaId: string; motivo: string },
+  usuario: UsuarioSessao,
+  agora: Date = new Date(),
+): Promise<void> {
+  exigirGestor(usuario, 'Só o Gestor muda a empresa de uma retirada.');
+  const motivo = p.motivo.trim();
+  if (motivo.length < 3) throw new ErroRetirada('Explique o motivo (pelo menos 3 letras).');
+  if (motivo.length > 500) throw new ErroRetirada('Motivo: no máximo 500 caracteres.');
+  await db.transaction(async (tx) => {
+    const r = await travar(tx, p.retiradaId, usuario, { incluirApagada: true });
+    if (r.apagadaEm) throw new ErroRetirada('Esta retirada está apagada: restaure-a antes de mudar a empresa.');
+    const destino = await exigirAcessoEmpresa(tx, usuario, p.empresaId, { escrita: true }).catch((erro: unknown) => {
+      if (erro instanceof ErroEmpresa) throw new ErroRetirada(erro.message);
+      throw erro;
+    });
+    if (r.empresaId === destino.id) throw new ErroRetirada(`A retirada já é da empresa ${destino.nome}.`);
+    const [antes] = r.empresaId ? await empresasPorId(tx, [r.empresaId]) : [];
+    await tx.update(retiradasFull).set({ empresaId: destino.id }).where(eq(retiradasFull.id, r.id));
+    await registrarEvento(tx, {
+      entidade: 'retirada_full',
+      entidadeId: r.id,
+      acao: 'empresa_alterada',
+      usuarioId: usuario.id,
+      em: agora,
+      dados: { antes: { empresaId: r.empresaId, nome: antes?.nome ?? null }, depois: { empresaId: destino.id, nome: destino.nome }, motivo },
     });
   });
 }
@@ -124,7 +169,7 @@ export async function trocarDestinoItemRetirada(
   if ('erro' in decisao) throw new ErroRetirada(decisao.erro);
   if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
   await db.transaction(async (tx) => {
-    const r = await travar(tx, retiradaId);
+    const r = await travar(tx, retiradaId, usuario);
     if (r.situacao !== 'CONFERIDA') throw new ErroRetirada('Esta retirada está Aberta: o destino do item é decidido na própria tela da retirada.');
     const [item] = await tx
       .select({

@@ -3,6 +3,8 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, itensDevolucao, itensRetiradaFull, produtos, retiradasFull } from '@/db/schema';
 import { devolucaoVisivel, retiradaVisivel } from '@/modules/apagadas/filtro';
+import { devolucaoNoEscopo, retiradaNoEscopo } from '@/modules/empresas/escopo';
+import type { Escopo } from '@/modules/empresas/tipos';
 import { SITUACAO_RETIRADA, situacaoDaUnidade, type LinhaVolta, type Periodo } from './dominio';
 
 /** O dia inteiro de "de" até o fim de "ate", no horário de Brasília (igual à Busca Avançada). */
@@ -25,13 +27,24 @@ const dataDoItem = sql<Date>`coalesce(${itensRetiradaFull.entrouNaPlanilhaEm}, $
  * (`dataDaUnidade`) cai no período, em qualquer status depois dela (AUSENTE e PENDENTE ficam de fora; PROBLEMA não tem
  * destino BOM). Com a conferência reaberta, as unidades voltam a PENDENTE e saem da planilha até a nova conclusão.
  */
-function unidadesBom(p: Periodo): SQL | undefined {
-  return and(eq(itensDevolucao.destino, 'BOM'), notInArray(itensDevolucao.status, ['PENDENTE', 'AUSENTE']), noPeriodo(dataDaUnidade, p), devolucaoVisivel);
+function unidadesBom(escopo: Escopo | null, p: Periodo): SQL | undefined {
+  return and(
+    eq(itensDevolucao.destino, 'BOM'),
+    notInArray(itensDevolucao.status, ['PENDENTE', 'AUSENTE']),
+    noPeriodo(dataDaUnidade, p),
+    // (extra, E34) Só a empresa do escopo (o filtro central já embute o das apagadas). null = TRANSICAO_E34.
+    escopo ? devolucaoNoEscopo(escopo) : devolucaoVisivel,
+  );
 }
 
 /** Itens das retiradas do Full Conferidas (retiradas_full.concluida_em) cuja data na planilha cai no período. (extra, E30) Só o item com destino Estoque Bom; o Problema não entra. */
-function retiradasConferidas(p: Periodo): SQL | undefined {
-  return and(eq(retiradasFull.situacao, 'CONFERIDA'), eq(itensRetiradaFull.destino, 'BOM'), noPeriodo(dataDoItem, p), retiradaVisivel);
+function retiradasConferidas(escopo: Escopo | null, p: Periodo): SQL | undefined {
+  return and(
+    eq(retiradasFull.situacao, 'CONFERIDA'),
+    eq(itensRetiradaFull.destino, 'BOM'),
+    noPeriodo(dataDoItem, p),
+    escopo ? retiradaNoEscopo(escopo) : retiradaVisivel,
+  );
 }
 
 export type OpcoesLista = {
@@ -41,8 +54,25 @@ export type OpcoesLista = {
   limite?: number;
 };
 
-/** Melhoria 4: o que voltou ao armazém no período (unidades BOM e itens das retiradas conferidas), em ordem de data. */
-export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes: OpcoesLista = {}): Promise<LinhaVolta[]> {
+/**
+ * Melhoria 4: o que voltou ao armazém no período (unidades BOM e itens das retiradas conferidas), em ordem de data.
+ * (extra, E34) Da empresa do escopo.
+ */
+export async function listarVoltaAoArmazem(db: DbOuTx, escopo: Escopo, p: Periodo, opcoes?: OpcoesLista): Promise<LinhaVolta[]>;
+/**
+ * @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `tests/e2e/operador-informa-produtos.spec.ts` (Frente A)
+ * até a integração.
+ */
+export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes?: OpcoesLista): Promise<LinhaVolta[]>;
+export async function listarVoltaAoArmazem(
+  db: DbOuTx,
+  a: Escopo | Periodo,
+  b?: Periodo | OpcoesLista,
+  c?: OpcoesLista,
+): Promise<LinhaVolta[]> {
+  const escopo = 'empresaId' in a ? a : null;
+  const p = (escopo ? b : a) as Periodo;
+  const opcoes = ((escopo ? c : b) ?? {}) as OpcoesLista;
   const ordem = opcoes.ordem === 'desc' ? desc : asc;
   const recebido = alias(produtos, 'produto_recebido');
   const esperado = alias(produtos, 'produto_esperado');
@@ -65,7 +95,7 @@ export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes: Opcoe
     .innerJoin(devolucoes, eq(devolucoes.id, itensDevolucao.devolucaoId))
     .leftJoin(recebido, eq(recebido.id, itensDevolucao.produtoRecebidoId))
     .leftJoin(esperado, eq(esperado.id, itensDevolucao.produtoEsperadoId))
-    .where(unidadesBom(p))
+    .where(unidadesBom(escopo, p))
     .orderBy(ordem(dataDaUnidade), ordem(devolucoes.numero), asc(itensDevolucao.unidade))
     .$dynamic();
   const consultaItens = db
@@ -81,7 +111,7 @@ export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes: Opcoe
     .from(itensRetiradaFull)
     .innerJoin(retiradasFull, eq(retiradasFull.id, itensRetiradaFull.retiradaId))
     .leftJoin(produtos, eq(produtos.id, itensRetiradaFull.produtoId))
-    .where(retiradasConferidas(p))
+    .where(retiradasConferidas(escopo, p))
     .orderBy(ordem(dataDoItem), ordem(retiradasFull.numero), asc(itensRetiradaFull.criadoEm), asc(itensRetiradaFull.id))
     .$dynamic();
   // Com limite, cada fonte traz no máximo o limite; depois de juntar, corta de novo.
@@ -128,18 +158,18 @@ export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes: Opcoe
 }
 
 /** Totais do período sem trazer as linhas: quantas linhas a planilha terá e a soma das quantidades. */
-export async function resumirVoltaAoArmazem(db: DbOuTx, p: Periodo): Promise<{ linhas: number; unidades: number }> {
+export async function resumirVoltaAoArmazem(db: DbOuTx, escopo: Escopo, p: Periodo): Promise<{ linhas: number; unidades: number }> {
   const [[u], [r]] = await Promise.all([
     db
       .select({ linhas: count() })
       .from(itensDevolucao)
       .innerJoin(devolucoes, eq(devolucoes.id, itensDevolucao.devolucaoId))
-      .where(unidadesBom(p)),
+      .where(unidadesBom(escopo, p)),
     db
       .select({ linhas: count(), unidades: sql<number>`coalesce(sum(${itensRetiradaFull.quantidade}), 0)::int` })
       .from(itensRetiradaFull)
       .innerJoin(retiradasFull, eq(retiradasFull.id, itensRetiradaFull.retiradaId))
-      .where(retiradasConferidas(p)),
+      .where(retiradasConferidas(escopo, p)),
   ]);
   return { linhas: u.linhas + r.linhas, unidades: u.linhas + r.unidades };
 }

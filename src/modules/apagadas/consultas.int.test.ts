@@ -5,6 +5,7 @@ import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoNoEstoqueTeste } from '../../../tests/helpers/fabricas-fiscal';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { contarApagadas, listarApagadas } from './consultas';
 
 const { db, sql } = criarDbTeste();
@@ -30,7 +31,7 @@ describe('listarApagadas (a lista Apagadas do Gestor, E29)', () => {
     const conferida = await criarRetiradaTeste(db, operador, { itens: [], concluidaEm: atras(20) });
     await db.update(retiradasFull).set({ apagadaEm: atras(5), apagadaPor: gestor.id }).where(eq(retiradasFull.id, conferida.id));
 
-    expect(await listarApagadas(db, AGORA)).toEqual([
+    expect(await listarApagadas(db, await escopoPadraoTeste(db), AGORA)).toEqual([
       { tipo: 'devolucao', id: naNf.id, codigo: naNf.codigo, situacao: 'Aguardando NF', apagadaEm: atras(1), apagadaPorNome: null, diasParaSumir: 89 },
       { tipo: 'retirada', id: conferida.id, codigo: conferida.codigo, situacao: 'Conferida', apagadaEm: atras(5), apagadaPorNome: gestor.nome, diasParaSumir: 85 },
       { tipo: 'devolucao', id: pendente.id, codigo: pendente.codigo, situacao: 'Pendente de chegada', apagadaEm: atras(10), apagadaPorNome: gestor.nome, diasParaSumir: 80 },
@@ -40,7 +41,7 @@ describe('listarApagadas (a lista Apagadas do Gestor, E29)', () => {
   it('nada apagado: lista vazia', async () => {
     const operador = await criarUsuarioTeste(db, 'OPERADOR');
     await criarDevolucaoTeste(db, operador);
-    expect(await listarApagadas(db, AGORA)).toEqual([]);
+    expect(await listarApagadas(db, await escopoPadraoTeste(db), AGORA)).toEqual([]);
   });
 });
 
@@ -54,6 +55,6 @@ describe('(revisão da E29) contarApagadas', () => {
     await db.update(devolucoes).set({ apagadaEm: atras(95), expurgadaEm: atras(4) }).where(eq(devolucoes.id, b.id));
     const r = await criarRetiradaTeste(db, operador, { itens: [] });
     await db.update(retiradasFull).set({ apagadaEm: atras(2) }).where(eq(retiradasFull.id, r.id));
-    expect(await contarApagadas(db)).toEqual({ devolucoes: 1, retiradas: 1 });
+    expect(await contarApagadas(db, await escopoPadraoTeste(db))).toEqual({ devolucoes: 1, retiradas: 1 });
   });
 });

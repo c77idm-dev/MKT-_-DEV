@@ -10,6 +10,9 @@ import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { rotuloStatus, type StatusDevolucao } from '@/modules/devolucoes/dominio';
 import type { DadosSelo } from '@/modules/devolucoes/selos';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
+import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
+import { ErroEmpresa, type Escopo } from '@/modules/empresas/tipos';
 import type { Fila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { armazenamentoDoProvedor, provedorAtual } from '@/modules/midia/armazenamento';
@@ -41,6 +44,19 @@ export function rotuloFoto(tipo: string, unidade: number | null): string {
   return unidade === null ? nome : `${nome} · unidade ${unidade}`;
 }
 
+/**
+ * (extra, E34) A contestação é da empresa da devolução: fora do acesso, a mesma resposta de "não encontrada" (contrato
+ * §3.3, camada 2), já como ErroContestacao para as telas de Contestações.
+ */
+export async function exigirAcessoParaContestacao(db: DbOuTx, usuario: UsuarioSessao, devolucaoId: string, mensagem: string): Promise<void> {
+  try {
+    await exigirAcessoDevolucao(db, usuario, devolucaoId);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) throw new ErroContestacao([mensagem]);
+    throw erro;
+  }
+}
+
 function motivoValido(texto: string): MotivoCanal {
   return ehMotivoCanal(texto) ? texto : 'SRF6';
 }
@@ -62,7 +78,8 @@ export type CartaoContestacao = {
   erro: string | null;
 };
 
-export async function listarContestacoes(db: DbOuTx, status: StatusContestacao, agora: Date = new Date()): Promise<CartaoContestacao[]> {
+/** (extra, E34) Da empresa do escopo. */
+export async function listarContestacoes(db: DbOuTx, escopo: Escopo, status: StatusContestacao, agora: Date = new Date()): Promise<CartaoContestacao[]> {
   const linhas = await db
     .select({
       id: contestacoesCanal.id,
@@ -77,8 +94,8 @@ export async function listarContestacoes(db: DbOuTx, status: StatusContestacao, 
     })
     .from(contestacoesCanal)
     .innerJoin(devolucoes, eq(devolucoes.id, contestacoesCanal.devolucaoId))
-    // (extra, E29) A contestação da devolução apagada sai da lista junto com ela.
-    .where(and(eq(contestacoesCanal.status, status), devolucaoVisivel))
+    // (extra, E29) A contestação da devolução apagada sai da lista junto com ela. (E34) E só a da empresa do escopo.
+    .where(and(eq(contestacoesCanal.status, status), devolucaoNoEscopo(escopo)))
     .orderBy(sql`${contestacoesCanal.prazo} asc nulls last`, asc(contestacoesCanal.criadaEm))
     .limit(200);
   return linhas.map((l) => ({
@@ -95,12 +112,12 @@ export async function listarContestacoes(db: DbOuTx, status: StatusContestacao, 
   }));
 }
 
-export async function contarContestacoes(db: DbOuTx): Promise<Record<StatusContestacao, number>> {
+export async function contarContestacoes(db: DbOuTx, escopo: Escopo): Promise<Record<StatusContestacao, number>> {
   const linhas = await db
     .select({ status: contestacoesCanal.status, total: count() })
     .from(contestacoesCanal)
     .innerJoin(devolucoes, eq(devolucoes.id, contestacoesCanal.devolucaoId))
-    .where(devolucaoVisivel)
+    .where(devolucaoNoEscopo(escopo))
     .groupBy(contestacoesCanal.status);
   const contagem: Record<StatusContestacao, number> = { AGUARDANDO_GESTOR: 0, ENVIADA: 0, FALHOU: 0 };
   for (const l of linhas) contagem[l.status] = Number(l.total);
@@ -156,7 +173,19 @@ export type DetalheContestacao = {
   conta: string | null;
 };
 
-export async function obterContestacao(db: DbOuTx, id: string, agora: Date = new Date()): Promise<DetalheContestacao | null> {
+/** (extra, E34) Fora do acesso à empresa da devolução: null, como a que não existe. */
+export async function obterContestacao(db: DbOuTx, usuario: UsuarioSessao, id: string, agora?: Date): Promise<DetalheContestacao | null>;
+/** @deprecated TRANSICAO_E34: sem conferir o acesso. Só para `sincronizar.int.test.ts` (Frente 0) até a integração. */
+export async function obterContestacao(db: DbOuTx, id: string, agora?: Date): Promise<DetalheContestacao | null>;
+export async function obterContestacao(
+  db: DbOuTx,
+  a: UsuarioSessao | string,
+  b?: string | Date,
+  terceiro?: Date,
+): Promise<DetalheContestacao | null> {
+  const usuario = typeof a === 'string' ? null : a;
+  const id = (usuario ? b : a) as string;
+  const agora = ((usuario ? terceiro : b) as Date | undefined) ?? new Date();
   if (!ehUuid(id)) return null;
   const [c] = await db
     .select({
@@ -184,6 +213,12 @@ export async function obterContestacao(db: DbOuTx, id: string, agora: Date = new
     .leftJoin(contasBitbrain, eq(contasBitbrain.empresa, reclamacoesMl.conta))
     .where(and(eq(contestacoesCanal.id, id), devolucaoVisivel));
   if (!c) return null;
+  try {
+    if (usuario) await exigirAcessoDevolucao(db, usuario, c.devolucaoId);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
   const itens = await db
     .select({
       unidade: itensDevolucao.unidade,
@@ -290,6 +325,7 @@ export async function revisarEEnviar(db: DbOuTx, fila: Fila, id: string, e: Entr
     // (extra, E29) A contestação da devolução apagada não vai ao ML.
     .where(and(eq(contestacoesCanal.id, id), devolucaoVisivel));
   if (!c) throw new ErroContestacao(['Contestação não encontrada.']);
+  await exigirAcessoParaContestacao(db, usuario, c.devolucaoId, 'Contestação não encontrada.');
   exigirDevolucaoNoFluxo(c.statusDevolucao);
   if (c.status === 'ENVIADA') throw new ErroContestacao(['Esta contestação já foi enviada ao Mercado Livre.']);
   if (c.status === 'AGUARDANDO_GESTOR' && c.revisadoPor) throw new ErroContestacao(['O envio já foi pedido. Aguarde o resultado.']);

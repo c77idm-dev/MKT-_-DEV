@@ -9,6 +9,7 @@ import { lerPagina, primeiroValor, type ParametrosBusca } from '@/lib/parametros
 import { mensagemApagada } from '@/modules/apagadas/dominio';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 import { listarRetiradas, POR_PAGINA_RETIRADAS } from '@/modules/retiradas/consultas';
 import { ehCodigoRetirada } from '@/modules/retiradas/dominio';
 
@@ -22,7 +23,9 @@ export default async function PaginaRetiradas({ searchParams }: { searchParams: 
   // (extra, E29) Depois de apagar uma retirada, ela some: a confirmação aparece aqui. Só o código vem da URL.
   const apagada = primeiroValor(parametros.apagada).toUpperCase();
   const confirmacao = ehCodigoRetirada(apagada) ? mensagemApagada(apagada) : null;
-  const { retiradas, total } = await listarRetiradas(obterDb(), { pagina });
+  // (extra, E34) Só a empresa ativa.
+  const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
+  const { retiradas, total } = await listarRetiradas(obterDb(), escopo, { pagina });
   const podeOperar = pode(usuario.perfil, 'operar_devolucoes');
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">

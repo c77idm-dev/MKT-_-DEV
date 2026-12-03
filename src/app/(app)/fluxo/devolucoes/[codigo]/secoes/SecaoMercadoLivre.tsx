@@ -70,7 +70,7 @@ function Resultado({ resultado, ehGestor }: { resultado: ResultadoNoML | null; e
 
 /** Seção "Mercado Livre" do detalhe da devolução (contrato §2, P2 item 9). Some fora do canal ML. */
 export async function SecaoMercadoLivre({ devolucaoId, usuario }: PropsSecao): Promise<ReactNode> {
-  const r = await resumoMLDaDevolucao(obterDb(), devolucaoId);
+  const r = await resumoMLDaDevolucao(obterDb(), usuario, devolucaoId);
   if (!r) return null;
   const ehGestor = pode(usuario.perfil, 'administrar');
   return (

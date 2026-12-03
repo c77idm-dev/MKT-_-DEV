@@ -69,6 +69,36 @@ function titulosNaTela(): string[] {
   return TITULOS.filter((t) => screen.queryByRole('heading', { name: t }) !== null);
 }
 
+describe('(E34) Mudar de empresa', () => {
+  const empresas = { atual: 'Empresa A', opcoes: [{ id: 'b', nome: 'Empresa B' }], contaML: null };
+
+  it('aparece com as empresas e a atual; o botão só habilita depois de escolher', () => {
+    const a = acoes();
+    render(<PainelCorrigir codigo="DEV-000437" perfil="GESTOR" dados={dados()} acoes={{ ...a, mudarEmpresa: vi.fn() }} empresas={empresas} />);
+    expect(screen.getByRole('heading', { name: 'Mudar de empresa (extra)' })).toBeTruthy();
+    expect(screen.getByText('Empresa A')).toBeTruthy();
+    const botao = screen.getByRole('button', { name: 'Mudar de empresa' }) as HTMLButtonElement;
+    expect(botao.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Nova empresa'), { target: { value: 'b' } });
+    expect((screen.getByRole('button', { name: 'Mudar para Empresa B' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('avisa quando a conta do ML é de outra empresa; some com unidade em lote ou sem a ação', () => {
+    const a = acoes();
+    const { unmount } = render(
+      <PainelCorrigir codigo="DEV-000437" perfil="GESTOR" dados={dados()} acoes={{ ...a, mudarEmpresa: vi.fn() }} empresas={{ ...empresas, contaML: 'Empresa C' }} />,
+    );
+    expect(screen.getByRole('note').textContent).toContain('Empresa C');
+    unmount();
+    const emLote = dados({ unidades: [unidade({ loteCodigo: 'LOT-1', loteStatus: 'ABERTO', status: 'EM_LOTE' })] });
+    const outra = render(<PainelCorrigir codigo="DEV-000437" perfil="GESTOR" dados={emLote} acoes={{ ...a, mudarEmpresa: vi.fn() }} empresas={empresas} />);
+    expect(screen.queryByRole('heading', { name: 'Mudar de empresa (extra)' })).toBeNull();
+    outra.unmount();
+    render(<PainelCorrigir codigo="DEV-000437" perfil="GESTOR" dados={dados()} acoes={a} />);
+    expect(screen.queryByRole('heading', { name: 'Mudar de empresa (extra)' })).toBeNull();
+  });
+});
+
 describe('PainelCorrigir: a seção "Corrigir (Gestor) (extra)" do detalhe (E29)', () => {
   it('só o Gestor vê a seção', () => {
     for (const perfil of ['OPERADOR', 'FISCAL'] as const) {
@@ -91,6 +121,9 @@ describe('PainelCorrigir: a seção "Corrigir (Gestor) (extra)" do detalhe (E29)
       ['NO_CD_MARKETPLACE', ['Corrigir dados', 'Apagar']],
       ['AGUARDANDO_CONFERENCIA', ['Desfazer a chegada', 'Corrigir dados', 'Apagar', 'Cancelar ou marcar como extraviada']],
       ['EM_CONFERENCIA', ['Desfazer a chegada', 'Corrigir dados', 'Apagar', 'Cancelar ou marcar como extraviada']],
+      // (E34) Os dois status da análise do Gestor: reabrir, desfazer e cancelar valem (contrato §8.5).
+      ['AGUARDANDO_ANALISE', ['Reabrir a conferência', 'Desfazer a chegada', 'Corrigir dados', 'Apagar', 'Cancelar ou marcar como extraviada']],
+      ['AGUARDANDO_GUARDAR', ['Reabrir a conferência', 'Desfazer a chegada', 'Corrigir dados', 'Apagar', 'Cancelar ou marcar como extraviada']],
       ['AGUARDANDO_NF', ['Trocar estoque', 'Reabrir a conferência', 'Desfazer a chegada', 'Corrigir dados', 'Apagar']],
       ['CONCLUIDA', ['Trocar estoque', 'Corrigir dados', 'Apagar']],
       ['CANCELADA', ['Corrigir dados', 'Apagar']],

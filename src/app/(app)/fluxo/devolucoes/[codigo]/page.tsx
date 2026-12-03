@@ -15,7 +15,10 @@ import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { voltarPara } from '@/modules/bancada/dominio';
 import { textoDoAviso } from '@/modules/devolucoes/avisos-correcao';
-import { obterDetalhe } from '@/modules/devolucoes/detalhe';
+import { obterDetalheDoUsuario } from '@/modules/devolucoes/detalhe';
+import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
+import { AvisoOutraEmpresa } from '@/components/empresas/AvisoOutraEmpresa';
+import { ConversaDevolucao } from '@/components/chat/ConversaDevolucao';
 import {
   ETAPA_DO_STATUS,
   ROTULO_CANAL,
@@ -33,7 +36,9 @@ import { identificarAcao } from './acoes';
 import { FormularioIdentificar } from './AcoesGestor';
 import { SecaoConferencia } from './secoes/SecaoConferencia';
 import { AbrirPorAncora } from '@/components/AbrirPorAncora';
+import { SecaoAnalise } from './secoes/SecaoAnalise';
 import { SecaoCorrigir } from './secoes/SecaoCorrigir';
+import { SecaoHistorico } from './secoes/SecaoHistorico';
 import { SecaoFiscal } from './secoes/SecaoFiscal';
 import { SecaoLote } from './secoes/SecaoLote';
 import { SecaoMercadoLivre } from './secoes/SecaoMercadoLivre';
@@ -49,6 +54,8 @@ const MENSAGEM_OK: Record<string, string> = {
   conferencia_reaberta: 'Conferência reaberta. A devolução voltou para Aguardando conferência.',
   chegada_desfeita: 'Chegada desfeita.',
   dados_corrigidos: 'Dados corrigidos.',
+  // (extra, E34) "Mudar de empresa".
+  empresa_alterada: 'Empresa da devolução alterada.',
 };
 
 type Props = { params: Promise<{ codigo: string }>; searchParams: Promise<{ ok?: string | string[]; aviso?: string | string[] }> };
@@ -91,8 +98,15 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
   const aviso = ok ? textoDoAviso(primeiroValor(parametros.aviso)) : null;
   const ehGestor = pode(usuario.perfil, 'administrar');
   // (extra, E29) Só o Gestor abre a apagada (pela lista Apagadas), só para ver: sem as seções e sem correções.
-  const d = (await obterDetalhe(obterDb(), codigo)) ?? (ehGestor ? await obterDetalhe(obterDb(), codigo, { incluirApagada: true }) : null);
-  if (!d || d.expurgadaEm) notFound();
+  // (extra, E34) Fora do acesso à empresa da devolução, "não encontrada", como o código que não existe.
+  const achada =
+    (await obterDetalheDoUsuario(obterDb(), usuario, codigo)) ??
+    (ehGestor ? await obterDetalheDoUsuario(obterDb(), usuario, codigo, { incluirApagada: true }) : null);
+  if (!achada || achada.detalhe.expurgadaEm) notFound();
+  const d = achada.detalhe;
+  // (extra, E34; R9-8) Aberta de outra empresa (que a pessoa acessa): avisa e oferece a troca, em vez de "não encontrada".
+  const { ativa } = await empresasEAtiva(usuario);
+  const outraEmpresa = achada.empresa && ativa && achada.empresa.id !== ativa.id ? achada.empresa : null;
   const apagada = d.apagadaEm !== null;
   const etapa = apagada ? undefined : ETAPAS.find((e) => e.numero === ETAPA_DO_STATUS[d.status]);
 
@@ -117,6 +131,7 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
       </div>
 
       {ok && <MensagemSucesso texto={ok} />}
+      {outraEmpresa && <AvisoOutraEmpresa empresa={outraEmpresa} voltar={`/fluxo/devolucoes/${d.codigo}`} oQue="Esta devolução" />}
       {d.naoIdentificada && d.itens.length > 0 && !apagada && (
         <p role="note" data-testid="produtos-informados-operador" className={ALERTA_ATENCAO}>
           Pedido não ligado: {d.criadoPorNome ?? 'o Operador'} informou {d.itens.length} {d.itens.length === 1 ? 'unidade' : 'unidades'} ao receber o
@@ -211,11 +226,18 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
 
           {/* Uma seção por fase (contrato §2, P2 item 9), nesta ordem, entre "Itens" e "Histórico". */}
           <SecaoConferencia devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />
+          {/* (extra, E34) A análise do Gestor (12 fotos, Bom ou Problema): corpo da Frente B. */}
+          <SecaoAnalise devolucaoId={d.id} codigo={d.codigo} />
           <SecaoMercadoLivre devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />
           <SecaoFiscal devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />
           <SecaoLote devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />
+          {/* (extra, E34) Conversa Operador e Gestor (Frente C). Resolver é só do Gestor. */}
+          <ConversaDevolucao devolucaoId={d.id} codigo={d.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
         </>
       )}
+
+      {/* (extra, E34) A linha do tempo da Frente B. Quando ela entrar, o bloco "Histórico" abaixo sai (pedido ao integrador). */}
+      <SecaoHistorico devolucaoId={d.id} codigo={d.codigo} />
 
       <section aria-labelledby="titulo-historico" className={CARTAO}>
         <h2 id="titulo-historico" className="mb-3 text-base font-bold">

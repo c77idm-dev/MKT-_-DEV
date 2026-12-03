@@ -34,7 +34,7 @@ describe('obterDadosCorrecao (o que a seção Corrigir (Gestor) precisa)', () =>
       referenciaEmissor: randomUUID().replaceAll('-', ''),
     });
 
-    const d = await obterDadosCorrecao(db, dev.id);
+    const d = await obterDadosCorrecao(db, await criarUsuarioTeste(db, 'GESTOR'), dev.id);
     expect(d).toMatchObject({ status: 'AGUARDANDO_NF', origem: 'MANUAL', devolucaoExternaId: null, observacoes: 'caixa amassada', notaAtiva: null });
     expect(d?.unidades.map((u) => [u.unidade, u.status, u.destino, u.motivo, u.produtoRecebidoSku, u.loteCodigo, u.loteStatus])).toEqual([
       [1, 'AGUARDANDO_NF', 'BOM', null, 'SKU-CORR-1', null, null],
@@ -50,14 +50,14 @@ describe('obterDadosCorrecao (o que a seção Corrigir (Gestor) precisa)', () =>
       autorizadaEm: new Date(),
       referenciaEmissor: randomUUID().replaceAll('-', ''),
     });
-    expect((await obterDadosCorrecao(db, dev.id))?.notaAtiva).toBe('AUTORIZADA');
+    expect((await obterDadosCorrecao(db, await criarUsuarioTeste(db, 'GESTOR'), dev.id))?.notaAtiva).toBe('AUTORIZADA');
   });
 
   it('a apagada e o id inválido não são achados', async () => {
     const operador = await criarUsuarioTeste(db, 'OPERADOR');
     const dev = await criarDevolucaoTeste(db, operador);
     await db.update(devolucoes).set({ apagadaEm: new Date() }).where(eq(devolucoes.id, dev.id));
-    expect(await obterDadosCorrecao(db, dev.id)).toBeNull();
-    expect(await obterDadosCorrecao(db, 'nao-e-uuid')).toBeNull();
+    expect(await obterDadosCorrecao(db, await criarUsuarioTeste(db, 'GESTOR'), dev.id)).toBeNull();
+    expect(await obterDadosCorrecao(db, await criarUsuarioTeste(db, 'GESTOR'), 'nao-e-uuid')).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
 import { lerPagina, primeiroValor, type ParametrosBusca } from '@/lib/parametros';
 import { exigirOuBancada } from '@/modules/auth/servidor';
+import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 import { ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import { listarProblemasDeRetiradas, POR_PAGINA_RETIRADAS } from '@/modules/retiradas/consultas';
 import { MOTIVOS_PROBLEMA_RETIRADA, ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
@@ -18,13 +19,15 @@ export const metadata: Metadata = { title: 'Estoque Problema das retiradas · Ge
  * decidirem depois. Só leitura (Fiscal e Gestor); a troca de destino fica no Corrigir da retirada.
  */
 export default async function PaginaProblemaRetiradas({ searchParams }: { searchParams: Promise<ParametrosBusca> }) {
-  await exigirOuBancada('acompanhar');
+  const usuario = await exigirOuBancada('acompanhar');
   const parametros = await searchParams;
+  // (extra, E34) Só a empresa ativa.
+  const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
   const pagina = lerPagina(parametros);
   const motivoBruto = primeiroValor(parametros.motivo);
   const motivo = MOTIVOS_PROBLEMA_RETIRADA.find((m) => m === motivoBruto) ?? null;
   const codigo = primeiroValor(parametros.codigo).slice(0, 20);
-  const { itens, total } = await listarProblemasDeRetiradas(obterDb(), { pagina, motivo, codigo });
+  const { itens, total } = await listarProblemasDeRetiradas(obterDb(), escopo, { pagina, motivo, codigo });
   const filtros: Record<string, string> = {};
   if (motivo) filtros.motivo = motivo;
   if (codigo) filtros.codigo = codigo;

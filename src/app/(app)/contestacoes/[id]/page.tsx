@@ -28,9 +28,9 @@ const VALIDADE_LINK_S = 600;
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string | string[] }> };
 
 export default async function PaginaContestacao({ params, searchParams }: Props) {
-  await exigirPermissao('administrar');
+  const usuario = await exigirPermissao('administrar');
   const { id } = await params;
-  const c = await obterContestacao(obterDb(), id);
+  const c = await obterContestacao(obterDb(), usuario, id);
   if (!c) notFound();
   const ok = primeiroValor((await searchParams).ok);
   const pedido = ok === 'solicitado';

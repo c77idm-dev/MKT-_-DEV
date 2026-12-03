@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { itensDevolucao, notasFiscais } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { referenciaDaNota } from '@/modules/fiscal/dominio';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoNoEstoqueTeste } from '../../../tests/helpers/fabricas-fiscal';
@@ -34,7 +35,7 @@ describe('etapa 4: Estoque Bom e Estoque Problema (spec §6.4, D16)', () => {
 
     const { devolucoes } = await buscarDevolucoes(db, {}, { status: ['AGUARDANDO_NF'] });
     expect(devolucoes.find((d) => d.id === mista.id)).toMatchObject({ destinos: { bom: 1, problema: 1 }, situacaoNota: null });
-    expect(await contarEstoque(db)).toEqual({ bom: 2, problema: 1 });
+    expect(await contarEstoque(db, await escopoPadraoTeste(db))).toEqual({ bom: 2, problema: 1 });
     expect((await montarQuadro(db)).find((c) => c.numero === 4)).toMatchObject({ total: 2, estoque: { bom: 2, problema: 1 } });
   });
 
@@ -46,7 +47,7 @@ describe('etapa 4: Estoque Bom e Estoque Problema (spec §6.4, D16)', () => {
     expect(resumo).toMatchObject({ situacaoNota: 'PROCESSANDO', selos: [{ texto: 'NF em processamento', tom: 'destaque' }] });
 
     await db.update(itensDevolucao).set({ status: 'DISPONIVEL_VENDA' }).where(eq(itensDevolucao.devolucaoId, dev.id));
-    expect(await contarEstoque(db)).toEqual({ bom: 0, problema: 0 });
+    expect(await contarEstoque(db, await escopoPadraoTeste(db))).toEqual({ bom: 0, problema: 0 });
     expect((await buscarDevolucoes(db, {}, { status: ['AGUARDANDO_NF'], destino: 'BOM' })).total).toBe(0);
   });
 });

@@ -5,21 +5,27 @@ import { CartaoDevolucao } from '@/components/CartaoDevolucao';
 import { ITEM_LISTA, LINK_VOLTAR, VAZIO } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { carregarAlertas, detalhesDosAlertas } from '@/modules/acabamento/alertas';
+import { primeiroValor, type ParametrosBusca } from '@/lib/parametros';
 import { exigirOuBancada } from '@/modules/auth/servidor';
 import { buscarDevolucoes } from '@/modules/devolucoes/busca';
+import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 
 export const metadata: Metadata = { title: 'Alertas · Gestão de Devoluções' };
 
-/** (extra) Todos os alertas do perfil e, por alerta, as devoluções, lotes e contestações a que ele se refere. */
-export default async function PaginaAlertas() {
+/**
+ * (extra) Todos os alertas do perfil e, por alerta, as devoluções, lotes e contestações a que ele se refere. (extra, E34) Da
+ * empresa ativa.
+ */
+export default async function PaginaAlertas({ searchParams }: { searchParams: Promise<ParametrosBusca> }) {
   const usuario = await exigirOuBancada('acompanhar'); // (E29) o Operador vai para a Bancada
+  const escopo = await obterEscopo(usuario, primeiroValor((await searchParams).empresa));
   const db = obterDb();
-  const [todos, detalhes] = await Promise.all([carregarAlertas(db, usuario.perfil), detalhesDosAlertas(db, usuario.perfil)]);
+  const [todos, detalhes] = await Promise.all([carregarAlertas(db, escopo), detalhesDosAlertas(db, escopo)]);
   const secoes = await Promise.all(
     detalhes.map(async (d) => ({
       ...d,
       ...(d.devolucaoIds.length > 0
-        ? await buscarDevolucoes(db, {}, { ids: d.devolucaoIds, porPagina: 100 })
+        ? await buscarDevolucoes(db, escopo, {}, { ids: d.devolucaoIds, porPagina: 100 })
         : { devolucoes: [], total: 0 }),
     })),
   );

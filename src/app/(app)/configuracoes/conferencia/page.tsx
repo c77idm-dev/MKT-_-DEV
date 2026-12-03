@@ -4,7 +4,10 @@ import { ALERTA_ATENCAO, CARTAO, LINK_VOLTAR } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { lerEnv } from '@/lib/env';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { espacoMidiaDaEmpresa, formatarBytes } from '@/modules/acabamento/espaco-midia';
 import { lerConfiguracao } from '@/modules/configuracoes/ler';
+import { empresasDoUsuario } from '@/modules/empresas/acesso';
+import { escopoDe } from '@/modules/empresas/escopo';
 import { salvarConfiguracaoMidiaAcao } from './acoes';
 import { FormularioConferenciaMidias } from './FormularioConferenciaMidias';
 
@@ -12,8 +15,13 @@ export const metadata: Metadata = { title: 'Conferência e mídias · Gestão de
 
 /** Spec §6.8: obrigatoriedade do vídeo, prazo de guarda das mídias e armazenamento (este vem do .env, contrato D2). */
 export default async function PaginaConferenciaMidias() {
-  await exigirPermissao('administrar');
-  const config = await lerConfiguracao(obterDb());
+  const gestor = await exigirPermissao('administrar');
+  const db = obterDb();
+  const config = await lerConfiguracao(db);
+  // (extra, E34; R11-c) Quanto as mídias ocupam hoje, por empresa, para o Gestor decidir o prazo de guarda.
+  const empresas = await empresasDoUsuario(db, gestor);
+  const espacos = await Promise.all(empresas.map(async (e) => ({ empresa: e, espaco: await espacoMidiaDaEmpresa(db, escopoDe(e, gestor)) })));
+  const total = espacos.reduce((s, x) => ({ bytes: s.bytes + x.espaco.bytes, devolucoes: s.devolucoes + x.espaco.devolucoes }), { bytes: 0, devolucoes: 0 });
   const env = lerEnv();
   const noDisco = env.ARMAZENAMENTO === 'disco';
   return (
@@ -27,6 +35,29 @@ export default async function PaginaConferenciaMidias() {
         videoObrigatorio={config.videoObrigatorio}
         mesesRetencaoMidia={config.mesesRetencaoMidia}
       />
+      <section aria-labelledby="titulo-espaco" className={`${CARTAO} flex flex-col gap-2`} data-testid="espaco-midias">
+        <h2 id="titulo-espaco" className="text-base font-bold">
+          Espaço das fotos e vídeos (extra)
+        </h2>
+        <p className="text-sm text-texto-2">
+          Estimativa do que está guardado hoje. Com o prazo de {config.mesesRetencaoMidia}{' '}
+          {config.mesesRetencaoMidia === 1 ? 'mês' : 'meses'}, a rotina diária apaga as mídias das devoluções concluídas há mais tempo (as fotos do
+          chat seguem o mesmo prazo).
+        </p>
+        <p className="text-[15px]">
+          Total: <strong>{formatarBytes(total.bytes)}</strong> em {total.devolucoes} {total.devolucoes === 1 ? 'devolução' : 'devoluções'}
+          {total.devolucoes > 0 ? ` · média de ${formatarBytes(Math.round(total.bytes / total.devolucoes))} por devolução` : ''}.
+        </p>
+        {espacos.length > 1 && (
+          <ul className="flex flex-col gap-1 text-sm">
+            {espacos.map(({ empresa, espaco }) => (
+              <li key={empresa.id}>
+                {empresa.nome}: {formatarBytes(espaco.bytes)} ({espaco.devolucoes} {espaco.devolucoes === 1 ? 'devolução' : 'devoluções'})
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section aria-labelledby="titulo-armazenamento" className={`${CARTAO} flex flex-col gap-2`}>
         <h2 id="titulo-armazenamento" className="text-base font-bold">
           Armazenamento

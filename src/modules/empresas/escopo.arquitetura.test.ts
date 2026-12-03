@@ -21,6 +21,7 @@ describe('escopo por empresa: arquitetura', () => {
 
   it('o detector enxerga os padrões (guarda contra um teste que nunca falha)', () => {
     expect(achados.length).toBeGreaterThan(20);
-    expect(achados).toContain('src/modules/devolucoes/quadro.ts');
+    // (E34) O quadro já usa o escopo; a sentinela é uma tarefa do sistema que continua sem escopo de propósito.
+    expect(achados).toContain('src/modules/acabamento/retencao.ts');
   });
 });

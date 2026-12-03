@@ -1,5 +1,6 @@
 import type { DbOuTx } from '@/db/client';
 import type { Perfil } from '@/modules/auth/perfis';
+import type { Escopo } from '@/modules/empresas/tipos';
 import type { TomSelo } from '@/modules/devolucoes/selos';
 import { configML } from '@/modules/mercado-livre/config';
 import { obterContaML } from '@/modules/mercado-livre/contas';
@@ -7,9 +8,11 @@ import { contaAtrasada, contarContasIndisponiveis, listarContasBitbrain } from '
 import { sincronizacaoAtrasada } from '@/modules/mercado-livre/dominio';
 import { contarRespostasParaDarNoML } from '@/modules/mercado-livre/respostas-manuais';
 import {
-  contarSemFornecedor, contestacoesComPrazoVencendo, devolucoesComAlertaLote, devolucoesComMLEncerradoAposChegada,
-  devolucoesComPrazoVencendo, devolucoesEntreguesSemLeitura, lotesComAlertaNfCancelada, notasRejeitadas,
+  contarRegistrosSemEmpresa, contarSemFornecedor, contestacoesComPrazoVencendo, devolucoesComAlertaLote, devolucoesComAnaliseParada,
+  devolucoesComMLEncerradoAposChegada, devolucoesComPrazoVencendo, devolucoesDecididasNaoGuardadas, devolucoesEntreguesSemLeitura,
+  lotesComAlertaNfCancelada, notasRejeitadas, type EscopoOuTodas,
 } from './alertas-devolucoes';
+import { operadoresComTodasAsEmpresas } from './alertas-empresas';
 import { alertasDoPerfil, DEFINICAO_ALERTA, discoQuaseCheio, percentualUso, type IdAlerta, type UsoDisco } from './alertas-regras';
 import { backupEstaAtrasado } from './backup';
 import { usoDiscoMidia } from './disco';
@@ -20,22 +23,30 @@ export type FontesAlertas = { usoDisco?: () => Promise<UsoDisco | null> };
 
 type Resultado = { quantidade: number | null; detalhe?: string | null } | null;
 
-async function calcular(id: IdAlerta, db: DbOuTx, perfil: Perfil, agora: Date, fontes: FontesAlertas): Promise<Resultado> {
+/**
+ * (extra, E34) O painel é da empresa do escopo: os alertas por devolução contam só a empresa ativa. Os de sistema (contas do
+ * ML, falhas, backup, disco), os de lote e os de empresa (vínculos, registros sem empresa) valem para todas.
+ */
+async function calcular(id: IdAlerta, db: DbOuTx, escopo: EscopoOuTodas, perfil: Perfil, agora: Date, fontes: FontesAlertas): Promise<Resultado> {
   const contagem = (n: number): Resultado => (n > 0 ? { quantidade: n } : null);
   const condicao = (ativo: boolean): Resultado => (ativo ? { quantidade: null } : null);
   switch (id) {
     case 'prazo_ml': {
-      const devs = await devolucoesComPrazoVencendo(db, agora);
-      const contestacoes = perfil === 'GESTOR' ? await contestacoesComPrazoVencendo(db, agora) : [];
+      const devs = await devolucoesComPrazoVencendo(db, escopo, agora);
+      const contestacoes = perfil === 'GESTOR' ? await contestacoesComPrazoVencendo(db, escopo, agora) : [];
       return contagem(devs.length + contestacoes.length);
     }
     case 'respostas_ml':
       // D10: só no modo bitbrain, onde as respostas ao ML são dadas à mão.
-      return configML().modo === 'bitbrain' ? contagem(await contarRespostasParaDarNoML(db)) : null;
+      return configML().modo === 'bitbrain' ? contagem(await contarRespostasParaDarNoML(db, escopo)) : null;
+    case 'guarda_vencida':
+      return contagem((await devolucoesDecididasNaoGuardadas(db, escopo, agora)).length);
+    case 'analise_parada':
+      return contagem((await devolucoesComAnaliseParada(db, escopo, agora)).length);
     case 'conta_bitbrain_indisponivel':
       return configML().modo === 'bitbrain' ? contagem(await contarContasIndisponiveis(db)) : null;
     case 'nf_rejeitada': {
-      const n = await notasRejeitadas(db);
+      const n = await notasRejeitadas(db, escopo);
       return contagem(n.devolucaoIds.length + n.lotes.length);
     }
     case 'conta_ml_reconectar':
@@ -47,13 +58,19 @@ async function calcular(id: IdAlerta, db: DbOuTx, perfil: Perfil, agora: Date, f
       return condicao(conta?.situacao === 'ATIVA' && sincronizacaoAtrasada(conta.ultimaSincronizacaoEm ?? conta.conectadaEm, agora));
     }
     case 'sem_fornecedor':
-      return contagem(await contarSemFornecedor(db));
+      return contagem(await contarSemFornecedor(db, escopo));
     case 'entregue_sem_leitura':
-      return contagem((await devolucoesEntreguesSemLeitura(db, agora)).length);
+      return contagem((await devolucoesEntreguesSemLeitura(db, escopo, agora)).length);
     case 'ml_status_apos_chegada':
-      return contagem((await devolucoesComMLEncerradoAposChegada(db, agora)).length);
+      return contagem((await devolucoesComMLEncerradoAposChegada(db, escopo, agora)).length);
     case 'lote_nf_cancelada':
-      return contagem((await devolucoesComAlertaLote(db, agora)).length + (await lotesComAlertaNfCancelada(db, agora)).length);
+      return contagem((await devolucoesComAlertaLote(db, escopo, agora)).length + (await lotesComAlertaNfCancelada(db, agora)).length);
+    case 'operadores_todas_empresas': {
+      const operadores = await operadoresComTodasAsEmpresas(db);
+      return operadores.length > 0 ? { quantidade: operadores.length, detalhe: operadores.map((o) => o.nome).join(', ') } : null;
+    }
+    case 'sem_empresa':
+      return contagem(await contarRegistrosSemEmpresa(db));
     case 'falhas':
       return contagem(await contarFalhasAbertas(db));
     case 'backup':
@@ -65,10 +82,15 @@ async function calcular(id: IdAlerta, db: DbOuTx, perfil: Perfil, agora: Date, f
   }
 }
 
-/** Os alertas ativos do perfil, na ordem de prioridade. Só consulta o que o perfil vê. */
-export async function carregarAlertas(db: DbOuTx, perfil: Perfil, agora: Date = new Date(), fontes: FontesAlertas = {}): Promise<AlertaPainel[]> {
+/** Os alertas ativos do perfil, na ordem de prioridade. Só consulta o que o perfil vê. (extra, E34) Da empresa do escopo. */
+export async function carregarAlertas(db: DbOuTx, escopo: Escopo, agora?: Date, fontes?: FontesAlertas): Promise<AlertaPainel[]>;
+/** @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `fluxo/page.tsx` (Frente D) até a integração. */
+export async function carregarAlertas(db: DbOuTx, perfil: Perfil, agora?: Date, fontes?: FontesAlertas): Promise<AlertaPainel[]>;
+export async function carregarAlertas(db: DbOuTx, a: Escopo | Perfil, agora: Date = new Date(), fontes: FontesAlertas = {}): Promise<AlertaPainel[]> {
+  const escopo = typeof a === 'string' ? null : a;
+  const perfil = typeof a === 'string' ? a : a.usuario.perfil;
   const ids = alertasDoPerfil(perfil);
-  const resultados = await Promise.all(ids.map((id) => calcular(id, db, perfil, agora, fontes)));
+  const resultados = await Promise.all(ids.map((id) => calcular(id, db, escopo, perfil, agora, fontes)));
   return ids.flatMap((id, i) => {
     const r = resultados[i];
     if (!r) return [];
@@ -81,36 +103,43 @@ export type DetalheAlerta = { id: IdAlerta; titulo: string; devolucaoIds: string
 
 const linkLote = (codigo: string) => ({ texto: codigo, href: `/lotes/${codigo}` });
 
-async function detalhar(id: IdAlerta, db: DbOuTx, perfil: Perfil, agora: Date): Promise<Pick<DetalheAlerta, 'devolucaoIds' | 'links'>> {
+async function detalhar(id: IdAlerta, db: DbOuTx, escopo: Escopo, agora: Date): Promise<Pick<DetalheAlerta, 'devolucaoIds' | 'links'>> {
   switch (id) {
     case 'prazo_ml': {
-      const contestacoes = perfil === 'GESTOR' ? await contestacoesComPrazoVencendo(db, agora) : [];
+      const contestacoes = escopo.usuario.perfil === 'GESTOR' ? await contestacoesComPrazoVencendo(db, escopo, agora) : [];
       return {
-        devolucaoIds: await devolucoesComPrazoVencendo(db, agora),
+        devolucaoIds: await devolucoesComPrazoVencendo(db, escopo, agora),
         links: contestacoes.map((c) => ({ texto: `Contestação da ${c.devolucaoCodigo}`, href: `/contestacoes/${c.id}` })),
       };
     }
+    case 'guarda_vencida':
+      return { devolucaoIds: await devolucoesDecididasNaoGuardadas(db, escopo, agora), links: [] };
+    case 'analise_parada':
+      return { devolucaoIds: await devolucoesComAnaliseParada(db, escopo, agora), links: [] };
     case 'nf_rejeitada': {
-      const n = await notasRejeitadas(db);
+      const n = await notasRejeitadas(db, escopo);
       return { devolucaoIds: n.devolucaoIds, links: n.lotes.map((l) => linkLote(l.codigo)) };
     }
     case 'entregue_sem_leitura':
-      return { devolucaoIds: await devolucoesEntreguesSemLeitura(db, agora), links: [] };
+      return { devolucaoIds: await devolucoesEntreguesSemLeitura(db, escopo, agora), links: [] };
     case 'ml_status_apos_chegada':
-      return { devolucaoIds: await devolucoesComMLEncerradoAposChegada(db, agora), links: [] };
+      return { devolucaoIds: await devolucoesComMLEncerradoAposChegada(db, escopo, agora), links: [] };
     case 'lote_nf_cancelada': {
       const codigos = await lotesComAlertaNfCancelada(db, agora);
-      return { devolucaoIds: await devolucoesComAlertaLote(db, agora), links: codigos.map((l) => linkLote(l.codigo)) };
+      return { devolucaoIds: await devolucoesComAlertaLote(db, escopo, agora), links: codigos.map((l) => linkLote(l.codigo)) };
     }
     default:
       return { devolucaoIds: [], links: [] };
   }
 }
 
-/** O que a página /fluxo/alertas lista: só os alertas que apontam devoluções (ou lotes e contestações) e que o perfil vê. */
-export async function detalhesDosAlertas(db: DbOuTx, perfil: Perfil, agora: Date = new Date()): Promise<DetalheAlerta[]> {
-  const ids = alertasDoPerfil(perfil);
-  const todos = await Promise.all(ids.map(async (id) => ({ id, ...(await detalhar(id, db, perfil, agora)) })));
+/**
+ * O que a página /fluxo/alertas lista: só os alertas que apontam devoluções (ou lotes e contestações) e que o perfil vê.
+ * (extra, E34) Da empresa do escopo.
+ */
+export async function detalhesDosAlertas(db: DbOuTx, escopo: Escopo, agora: Date = new Date()): Promise<DetalheAlerta[]> {
+  const ids = alertasDoPerfil(escopo.usuario.perfil);
+  const todos = await Promise.all(ids.map(async (id) => ({ id, ...(await detalhar(id, db, escopo, agora)) })));
   return todos
     .filter((d) => d.devolucaoIds.length > 0 || d.links.length > 0)
     .map((d) => ({ ...d, titulo: DEFINICAO_ALERTA[d.id].titulo }));

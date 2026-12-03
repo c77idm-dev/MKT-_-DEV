@@ -10,6 +10,7 @@ import { FilaMemoria } from '@/modules/fila/fila';
 import { CONFIG_TAREFAS } from '@/modules/fila/tarefas';
 import { listarEventos } from '@/modules/historico/eventos';
 import { manipuladoresMercadoLivre } from '@/worker/manipuladores/mercado-livre';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { ConectorMLMemoria, devolucaoMLConferidaTeste, fotoTeste } from '../../../tests/helpers/fabricas-ml';
@@ -62,11 +63,11 @@ describe('lista e detalhe (spec §6.6)', () => {
   it('cartões ordenados pelo prazo, com o selo, e a contagem por status', async () => {
     const tarde = await contestacaoTeste({ prazo: new Date('2026-11-25T00:00:00Z') });
     const cedo = await contestacaoTeste({ prazo: new Date('2026-11-13T00:00:00Z') });
-    const lista = await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA);
+    const lista = await listarContestacoes(db, await escopoPadraoTeste(db), 'AGUARDANDO_GESTOR', AGORA);
     expect(lista.map((c) => c.id)).toEqual([cedo.c.id, tarde.c.id]);
     expect(lista[0]).toMatchObject({ codigo: cedo.d.codigo, motivo: 'SRF2', enviando: false, fotos: 2, selo: { tom: 'erro' } });
     expect(lista[1].selo).toMatchObject({ tom: 'atencao' });
-    expect(await contarContestacoes(db)).toEqual({ AGUARDANDO_GESTOR: 2, ENVIADA: 0, FALHOU: 0 });
+    expect(await contarContestacoes(db, await escopoPadraoTeste(db))).toEqual({ AGUARDANDO_GESTOR: 2, ENVIADA: 0, FALHOU: 0 });
   });
 
   it('detalhe: itens com problema, fotos candidatas (nomes do PDF) e quais estão escolhidas', async () => {
@@ -110,7 +111,7 @@ describe('revisarEEnviar (o Gestor clica em "Enviar ao ML")', () => {
       },
     ]);
     expect(await acoes(d.id)).toContain('contestacao_revisada');
-    expect((await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA))[0].enviando).toBe(true);
+    expect((await listarContestacoes(db, await escopoPadraoTeste(db), 'AGUARDANDO_GESTOR', AGORA))[0].enviando).toBe(true);
     await expect(revisar(c.id, { evidencias: [fotos[1].id] })).rejects.toThrow('O envio já foi pedido');
   });
 

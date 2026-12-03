@@ -5,8 +5,9 @@ import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, CARTAO, LINK_VOLTAR, ROTULO, V
 import { Selo } from '@/components/Selo';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
-import type { ParametrosBusca } from '@/lib/parametros';
+import { primeiroValor, type ParametrosBusca } from '@/lib/parametros';
 import { exigirOuBancada } from '@/modules/auth/servidor';
+import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 import type { TomSelo } from '@/modules/devolucoes/selos';
 import { listarVoltaAoArmazem, resumirVoltaAoArmazem } from '@/modules/volta-armazem/consulta';
 import {
@@ -63,16 +64,22 @@ function CartaoVolta({ linha }: { linha: LinhaVolta }) {
  * conferências concluídas e itens das retiradas do Full conferidas. Só leitura; Fiscal e Gestor (acompanhar, E29: o Operador vai para a Bancada).
  */
 export default async function PaginaEstoqueBom({ searchParams }: { searchParams: Promise<ParametrosBusca> }) {
-  await exigirOuBancada('acompanhar');
-  const periodo = lerPeriodo(await searchParams);
+  const usuario = await exigirOuBancada('acompanhar');
+  const parametros = await searchParams;
+  // (extra, E34) Da empresa ativa; a planilha baixada é da mesma empresa da tela.
+  const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
+  const periodo = lerPeriodo(parametros);
   const db = obterDb();
   // Os cartões: no máximo 201 linhas, as mais recentes primeiro. Os totais vêm de uma consulta agregada; a planilha traz tudo.
   const [linhas, resumo] = periodo.valido
-    ? await Promise.all([listarVoltaAoArmazem(db, periodo, { ordem: 'desc', limite: CARTOES_MAXIMOS + 1 }), resumirVoltaAoArmazem(db, periodo)])
+    ? await Promise.all([
+        listarVoltaAoArmazem(db, escopo, periodo, { ordem: 'desc', limite: CARTOES_MAXIMOS + 1 }),
+        resumirVoltaAoArmazem(db, escopo, periodo),
+      ])
     : [[], { linhas: 0, unidades: 0 }];
   const { unidades } = resumo;
   const atalho = atalhoAtivo(periodo);
-  const consulta = new URLSearchParams({ de: periodo.de, ate: periodo.ate });
+  const consulta = new URLSearchParams({ de: periodo.de, ate: periodo.ate, empresa: escopo.empresaId });
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">

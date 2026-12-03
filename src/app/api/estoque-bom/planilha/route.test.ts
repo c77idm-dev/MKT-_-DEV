@@ -4,6 +4,10 @@ import { paraArrayBuffer } from '../../../../../tests/helpers/xlsx';
 
 const exigirPermissao = vi.hoisted(() => vi.fn(async () => ({ id: 'u1', perfil: 'FISCAL' })));
 const listarVoltaAoArmazem = vi.hoisted(() => vi.fn());
+/** (E34) A empresa vem de `obterEscopo` (o `?empresa=` da tela, conferido contra as permitidas). */
+const ESCOPO = vi.hoisted(() => ({ empresaId: 'e1', aClassificar: false, usuario: { id: 'u1', perfil: 'FISCAL' } }));
+const obterEscopo = vi.hoisted(() => vi.fn(async () => ESCOPO));
+vi.mock('@/modules/empresas/escopo-servidor', () => ({ obterEscopo }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao }));
 vi.mock('@/db', () => ({ obterDb: () => ({}) }));
 vi.mock('@/modules/volta-armazem/consulta', () => ({ listarVoltaAoArmazem }));
@@ -31,9 +35,10 @@ describe('GET /api/estoque-bom/planilha (melhoria 4)', () => {
         serial: null,
       },
     ]);
-    const resposta = await GET(new Request('http://localhost/api/estoque-bom/planilha?de=2026-11-01&ate=2026-11-16'));
+    const resposta = await GET(new Request('http://localhost/api/estoque-bom/planilha?de=2026-11-01&ate=2026-11-16&empresa=e1'));
     expect(exigirPermissao).toHaveBeenCalledWith('acompanhar');
-    expect(listarVoltaAoArmazem).toHaveBeenCalledWith({}, { de: '2026-11-01', ate: '2026-11-16' });
+    expect(obterEscopo).toHaveBeenCalledWith({ id: 'u1', perfil: 'FISCAL' }, 'e1');
+    expect(listarVoltaAoArmazem).toHaveBeenCalledWith({}, ESCOPO, { de: '2026-11-01', ate: '2026-11-16' });
     expect(resposta.status).toBe(200);
     expect(resposta.headers.get('content-type')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     expect(resposta.headers.get('content-disposition')).toBe('attachment; filename="volta-ao-armazem_2026-11-01_a_2026-11-16.xlsx"');

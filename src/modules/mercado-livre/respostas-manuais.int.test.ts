@@ -4,6 +4,7 @@ import { definirConectorParaTestes } from '@/conectores/marketplace/registro';
 import { contestacoesCanal, reclamacoesMl } from '@/db/schema';
 import { FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { configBitbrainTeste, contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
@@ -122,12 +123,12 @@ describe('"OK para responder no ML"', () => {
     const d = await conferidaBom();
     await db.insert(reclamacoesMl).values({ claimId: d.externa!.reclamacaoId, devolucaoId: d.id, conta: 'loja-falsa-1', sincronizadaEm: AGORA });
     await processarResultadoConferencia(db, d.id, AGORA, BB);
-    expect(await listarOkPendentes(db, AGORA)).toEqual([
+    expect(await listarOkPendentes(db, await escopoPadraoTeste(db), AGORA)).toEqual([
       expect.objectContaining({ devolucaoId: d.id, codigo: d.codigo, reclamacaoId: d.externa!.reclamacaoId, conta: 'Loja Falsa 1', pedidos: d.externa!.pedidos }),
     ]);
     const gestor = await criarUsuarioTeste(db, 'GESTOR');
     await marcarOkRespondido(db, d.id, gestor, AGORA, BB);
-    expect(await listarOkPendentes(db, AGORA)).toEqual([]);
+    expect(await listarOkPendentes(db, await escopoPadraoTeste(db), AGORA)).toEqual([]);
     expect((await listarEventos(db, 'devolucao', d.id)).find((e) => e.acao === 'ml_ok_respondido_a_mao')?.usuarioNome).toBe(gestor.nome);
     await expect(marcarOkRespondido(db, d.id, gestor, AGORA, BB)).rejects.toThrow('não tem "OK" para responder');
   });
@@ -140,7 +141,7 @@ describe('"OK para responder no ML"', () => {
     const respondida = await conferidaProblema();
     await processarResultadoConferencia(db, respondida.id, AGORA, BB);
     await marcarContestacaoRespondida(db, (await contestacaoDe(respondida.id)).id, await criarUsuarioTeste(db, 'GESTOR'), AGORA, BB);
-    expect(await contarRespostasParaDarNoML(db)).toBe(2);
+    expect(await contarRespostasParaDarNoML(db, await escopoPadraoTeste(db))).toBe(2);
   });
 });
 

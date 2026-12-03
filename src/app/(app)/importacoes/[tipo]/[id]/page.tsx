@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ALERTA_ATENCAO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CARTAO, LINK_VOLTAR } from '@/components/estilos';
 import { obterDb } from '@/db';
+import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
 import { obterDefinicao } from '@/modules/importacao/definicoes';
 import { calcularPrevia, mapeamentoEfetivo, obterImportacao } from '@/modules/importacao/servico';
 import { definirMapeamentoAcao, confirmarImportacaoAcao } from '../acoes';
@@ -19,7 +20,7 @@ export default async function PaginaImportacao({ params }: { params: Promise<{ t
   const { tipo, id } = await params;
   const def = obterDefinicao(tipo);
   if (!def) notFound();
-  await exigirDaImportacao(def);
+  const usuario = await exigirDaImportacao(def);
   const db = obterDb();
   const imp = await obterImportacao(db, id, def.tipo);
   if (!imp) notFound();
@@ -61,6 +62,14 @@ export default async function PaginaImportacao({ params }: { params: Promise<{ t
     );
   }
 
+  // (extra, E34) As devoluções importadas vão para a empresa que o Gestor escolher (só as que recebem registro novo).
+  const empresas =
+    def.tipo === 'devolucoes'
+      ? await empresasEAtiva(usuario).then(({ permitidas, ativa }) => {
+          const opcoes = permitidas.filter((e) => e.ativa && !e.aClassificar).map((e) => ({ id: e.id, nome: e.nome }));
+          return { opcoes, ativa: opcoes.some((o) => o.id === ativa?.id) ? (ativa?.id ?? null) : (opcoes[0]?.id ?? null) };
+        })
+      : undefined;
   const mapeamento = await mapeamentoEfetivo(db, def, imp);
   const previa = await calcularPrevia(db, def, imp, mapeamento);
   const exemplo = imp.linhas[0] ?? [];
@@ -125,6 +134,7 @@ export default async function PaginaImportacao({ params }: { params: Promise<{ t
             acao={confirmarImportacaoAcao.bind(null, def.tipo, imp.id)}
             mapeamento={mapeamento}
             habilitado={previa.faltando.length === 0 && previa.validas > 0}
+            empresas={empresas}
           />
         </section>
       </ImportacaoInterativa>

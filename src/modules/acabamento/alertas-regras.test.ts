@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertasDoPerfil, backupAtrasado, DEFINICAO_ALERTA, diasUteisDepois, discoQuaseCheio, prazoVencendo } from './alertas-regras';
+import { alertasDoPerfil, backupAtrasado, DEFINICAO_ALERTA, diasUteisDepois, discoQuaseCheio, HORAS_ANALISE_PARADA, prazoVencendo } from './alertas-regras';
 
 const h = (iso: string) => new Date(iso);
 
@@ -15,7 +15,18 @@ describe('alertas do painel (spec §6.0.1)', () => {
   it('cada perfil vê só os seus (decisão 9)', () => {
     expect(alertasDoPerfil('OPERADOR')).toEqual(['prazo_ml', 'entregue_sem_leitura']);
     expect(alertasDoPerfil('FISCAL')).toEqual(['nf_rejeitada', 'sem_fornecedor', 'lote_nf_cancelada']);
-    expect(alertasDoPerfil('GESTOR')).toHaveLength(13);
+    expect(alertasDoPerfil('GESTOR')).toHaveLength(17);
+  });
+});
+
+describe('(E34) alertas novos do Gestor', () => {
+  it('títulos, só do Gestor, logo depois das respostas do ML', () => {
+    expect(DEFINICAO_ALERTA.guarda_vencida).toMatchObject({ titulo: 'Decidida e não guardada no dia', perfis: ['GESTOR'], tom: 'erro' });
+    expect(DEFINICAO_ALERTA.analise_parada.titulo).toBe(`Análise parada há mais de ${HORAS_ANALISE_PARADA} horas`);
+    expect(DEFINICAO_ALERTA.operadores_todas_empresas).toMatchObject({ titulo: 'Operadores com acesso a todas as empresas', href: '/configuracoes/usuarios' });
+    expect(DEFINICAO_ALERTA.sem_empresa).toMatchObject({ titulo: 'Registros sem empresa', href: '/configuracoes/empresas' });
+    expect(alertasDoPerfil('GESTOR').slice(0, 4)).toEqual(['prazo_ml', 'respostas_ml', 'guarda_vencida', 'analise_parada']);
+    expect(alertasDoPerfil('OPERADOR')).not.toContain('guarda_vencida');
   });
 });
 
