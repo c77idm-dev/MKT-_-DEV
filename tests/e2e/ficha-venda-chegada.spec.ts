@@ -62,8 +62,10 @@ test.describe('Receber pacote pelo número do pedido do ML', () => {
     await expect(resultado).toContainText('Este pacote já chegou');
 
     await page.goto(`/fluxo/devolucoes/${d.codigo}`);
-    const historico = page.getByRole('region', { name: 'Histórico' });
-    await expect(historico).toContainText('Chegada registrada (voltou do armazém do ML)');
+    // (E34) A linha do tempo: o rótulo e o complemento ficam em parágrafos separados.
+    const historico = page.getByRole('region', { name: 'Histórico desta devolução' });
+    await expect(historico).toContainText('Chegada registrada · você');
+    await expect(historico).toContainText('· (voltou do armazém do ML)');
     await expect(historico).toContainText('No CD do marketplace → Aguardando conferência');
   });
 
@@ -206,7 +208,10 @@ test.describe('Retirada do Full: etiqueta amarela (devolução do ML)', () => {
     await expect(page.getByRole('button', { name: 'Concluir retirada' })).toHaveCount(0);
 
     await page.goto(`/fluxo/devolucoes/${d.codigo}`);
-    await expect(page.getByRole('region', { name: 'Histórico' })).toContainText(`Chegada registrada (voltou do armazém do ML) (pela Retirada do Full ${rf})`);
+    // (E34) A linha do tempo: o rótulo e o complemento ficam em parágrafos separados.
+    const historico = page.getByRole('region', { name: 'Histórico desta devolução' });
+    await expect(historico).toContainText('Chegada registrada · você');
+    await expect(historico).toContainText(`· (voltou do armazém do ML) (pela Retirada do Full ${rf})`);
   });
 
   test('mais de uma esperando: a lista, só a tocada chega; pedido desconhecido avisa', async ({ page }) => {

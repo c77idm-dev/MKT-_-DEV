@@ -39,11 +39,11 @@ test('dossiê de provas (extra): o botão só aparece depois da conferência e b
   await expect(secao.getByText('Gerando o PDF')).toHaveCount(0);
   await expect(botao).not.toHaveAttribute('aria-disabled', 'true');
 
-  // O histórico registra quem gerou o dossiê.
+  // (E34) Na visão do Operador, a linha do tempo não mostra o dossiê (lista branca).
   await page.reload();
-  const historico = page.getByRole('region', { name: 'Histórico' });
-  await expect(historico.getByText('Dossiê de provas (PDF) gerado')).toBeVisible();
-  await expect(historico).toContainText(USUARIOS_E2E.operador.nome);
+  const historico = page.getByRole('region', { name: 'Histórico desta devolução' });
+  await expect(historico).toBeVisible();
+  await expect(historico.getByText('Dossiê de provas (PDF) gerado')).toHaveCount(0);
 
   // Sessão vencida numa aba antiga: o toque leva à tela de login, sem salvar o HTML dela como .pdf.
   const downloads: string[] = [];
@@ -53,6 +53,13 @@ test('dossiê de provas (extra): o botão só aparece depois da conferência e b
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible();
   expect(downloads).toEqual([]);
+
+  // O histórico registra quem gerou o dossiê: o Gestor vê (E34: visão completa).
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  await page.goto(`/fluxo/devolucoes/${d.codigo}`);
+  const doGestor = page.getByRole('region', { name: 'Histórico desta devolução' });
+  await expect(doGestor.getByText('Dossiê de provas (PDF) gerado')).toBeVisible();
+  await expect(doGestor.getByRole('listitem').filter({ hasText: 'Dossiê de provas (PDF) gerado' })).toContainText(USUARIOS_E2E.operador.nome);
 });
 
 test('dossiê sem sessão: a rota manda para o login', async ({ playwright }, testInfo) => {
