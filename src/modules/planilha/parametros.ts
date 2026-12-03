@@ -52,7 +52,8 @@ export function lerParametrosPlanilha(parametros: ParametrosBusca): ParametrosPl
 
   const grupo = GRUPOS.find((g) => GRUPO_NA_URL[g] === primeiroValor(parametros.grupo));
   if (grupo) p.grupo = grupo;
-  const q = primeiroValor(parametros.q).slice(0, BUSCA_TAMANHO_MAXIMO).trim();
+  // (E34) Sem caracteres de controle: o NUL derrubava a consulta no Postgres (erro 22021).
+  const q = primeiroValor(parametros.q).replace(/\p{Cc}/gu, '').slice(0, BUSCA_TAMANHO_MAXIMO).trim();
   if (q) p.q = q;
   const tipo = TIPOS_PLANILHA.find((t) => TIPO_NA_URL[t] === primeiroValor(parametros.tipo));
   if (tipo) p.tipo = tipo;
