@@ -2,7 +2,10 @@
 
 import { revalidatePath } from 'next/cache';
 import { obterDb } from '@/db';
-import { empresaParaCriar } from '@/modules/empresas/escopo-servidor';
+import { exigirAcessoDevolucaoPorCodigo, exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { CAMINHO_SEM_EMPRESA, empresaParaCriar, empresasEAtiva } from '@/modules/empresas/escopo-servidor';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
+import { redirect } from 'next/navigation';
 import { formatarDataHora } from '@/lib/formatar';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
@@ -54,6 +57,10 @@ export type EstadoRecebimento =
    * conferência (ou está em conferência com quem leu); `retirada`: o link da Retirada do Full.
    */
   | { tipo: 'codigo_interno'; titulo: string; mensagem: string; nota: string; codigos: string[]; conferir?: string; retirada?: { codigo: string; rotulo: string } }
+  /** (extra, E34, contrato §3.4) O pacote é de outra empresa que a pessoa acessa: "Trocar para X". Nada foi registrado. */
+  | { tipo: 'outra_empresa'; titulo: string; mensagem: string; codigo: string; empresa: { id: string; nome: string } }
+  /** (extra, E34, R2) O pacote espera a chegada e não tem empresa (dados antigos): "De qual empresa?". Nada foi registrado. */
+  | { tipo: 'escolher_empresa'; rastreio: string; codigos: string[] }
   | { tipo: 'erro'; mensagem: string };
 
 const MENSAGEM_MUDOU = 'A situação desta devolução mudou agora. Leia o pacote de novo.';
@@ -66,7 +73,8 @@ async function estadoDoCodigoInterno(db: ReturnType<typeof obterDb>, interno: Co
   const base = { tipo: 'codigo_interno' as const, nota: NOTA_CODIGO_INTERNO };
   if (interno.tipo === 'RF') {
     const r = await obterRetirada(db, interno.codigo);
-    if (!r) return { tipo: 'erro', mensagem: `Retirada ${interno.codigo} não encontrada.` };
+    // (extra, E34) A retirada de outra empresa sem acesso é como se não existisse.
+    if (!r || !(await temAcesso(() => exigirAcessoRetirada(db, usuario, r.id)))) return { tipo: 'erro', mensagem: `Retirada ${interno.codigo} não encontrada.` };
     if (r.situacao === 'ABERTA') {
       return { ...base, titulo: `Esta é a retirada ${r.codigo}`, mensagem: 'A Retirada do Full está aberta: continue a conferência dela.', codigos: [], retirada: { codigo: r.codigo, rotulo: 'Continuar' } };
     }
@@ -79,7 +87,9 @@ async function estadoDoCodigoInterno(db: ReturnType<typeof obterDb>, interno: Co
     };
   }
   const d = await devolucaoPeloCodigo(db, interno.codigo);
-  if (!d) return { tipo: 'erro', mensagem: `Devolução ${interno.codigo} não encontrada.` };
+  if (!d || !(await temAcesso(() => exigirAcessoDevolucaoPorCodigo(db, usuario, interno.codigo)))) {
+    return { tipo: 'erro', mensagem: `Devolução ${interno.codigo} não encontrada.` };
+  }
   const status = rotuloStatus(d.status);
   switch (d.status) {
     case 'PENDENTE_CHEGADA':
@@ -100,6 +110,29 @@ async function estadoDoCodigoInterno(db: ReturnType<typeof obterDb>, interno: Co
     default:
       return { ...base, titulo: `Devolução ${d.codigo}`, mensagem: `Status: ${status}.`, codigos: [d.codigo] };
   }
+}
+
+/** (extra, E34) O acesso à empresa do registro: sem ele, a tela responde "não encontrada". */
+async function temAcesso(conferir: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await conferir();
+    return true;
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return false;
+    throw erro;
+  }
+}
+
+/**
+ * (extra, E34) A empresa ativa da tela: o campo oculto `empresaId` do formulário (renderizado pela página; o cookie nunca é
+ * autoridade para escrever), conferido contra as permitidas. Sem o campo, a ativa da pessoa.
+ */
+async function empresaDaTela(usuario: UsuarioSessao, dados: FormData): Promise<string> {
+  const doForm = String(dados.get('empresaId') ?? '').trim();
+  if (doForm) return (await exigirAcessoEmpresa(obterDb(), usuario, doForm)).id;
+  const { ativa } = await empresasEAtiva(usuario);
+  if (!ativa) redirect(CAMINHO_SEM_EMPRESA);
+  return ativa.id;
 }
 
 /** Só põe a nota no estado quando há uma (o estado da leitura pelo rastreio fica como sempre foi). */
@@ -160,6 +193,16 @@ function estadoDaResposta(r: Exclude<ResultadoRecebimento, { tipo: 'escolher' }>
       );
     case 'nao_encontrada':
       return { tipo: 'nao_encontrada', rastreio: r.rastreio };
+    case 'outra_empresa':
+      return {
+        tipo: 'outra_empresa',
+        titulo: `Este pacote é da empresa ${r.empresa.nome}`,
+        mensagem: `${r.codigo} é da empresa ${r.empresa.nome}. Troque para ela para registrar a chegada. Nada foi registrado.`,
+        codigo: r.codigo,
+        empresa: r.empresa,
+      };
+    case 'escolher_empresa':
+      return { tipo: 'escolher_empresa', rastreio: r.rastreio, codigos: r.codigos };
   }
 }
 
@@ -210,7 +253,7 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
     if (intencao === 'dar_chegada') {
       const devolucaoId = String(dados.get('devolucaoId') ?? '');
       const codigoLido = String(dados.get('codigoLido') ?? '');
-      const r = await darChegadaPeloPedido(db, { devolucaoId, codigoLido }, usuario);
+      const r = await darChegadaPeloPedido(db, { devolucaoId, codigoLido, empresaId: await empresaDaTela(usuario, dados) }, usuario);
       if (r.tipo === 'escolher') return { tipo: 'erro', mensagem: MENSAGEM_MUDOU }; // não acontece: a chegada não procura
       return estadoDaResposta(r, anterior, false);
     }
@@ -221,7 +264,11 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
     // mesma etiqueta: o cartão fica (guarda.ts).
     const mesmaEtiquetaDesconhecida = desconhecidoDaMesmaEtiqueta(anterior, daCamera, proximo);
     if (mesmaEtiquetaDesconhecida && normalizarRastreio(rastreio).length > LIMITE_RASTREIO) return anterior;
-    const r = await receberPorRastreio(db, rastreio, usuario);
+    // (extra, E34) A empresa da tela; `empresaBalde`: a resposta do "De qual empresa?" para o pacote sem empresa.
+    const ativaId = await empresaDaTela(usuario, dados);
+    const paraBaldeTexto = String(dados.get('empresaBalde') ?? '').trim();
+    const paraBalde = paraBaldeTexto ? (await exigirAcessoEmpresa(db, usuario, paraBaldeTexto, { escrita: true })).id : null;
+    const r = await receberPorRastreio(db, rastreio, usuario, new Date(), { ativaId, paraBalde });
     if (r.tipo === 'nao_encontrada' && mesmaEtiquetaDesconhecida) return anterior;
     if (r.tipo !== 'escolher') return estadoDaResposta(r, anterior, daCamera);
     // (E27) A câmera continua lendo a mesma etiqueta: outro código do mesmo pedido não troca a ficha aberta, o cartão

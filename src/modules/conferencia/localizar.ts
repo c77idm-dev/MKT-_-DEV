@@ -6,7 +6,23 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { rotuloStatus, type StatusDevolucao } from '@/modules/devolucoes/dominio';
 import { normalizarRastreio } from '@/modules/devolucoes/rastreio';
 import { devolucoesDoPedidoML } from '@/modules/devolucoes/recebimento';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { ErroConferencia } from './erros';
+
+/** (extra, E34) Só as devoluções da empresa que o usuário acessa: a de outra empresa é como se não existisse. */
+async function acessiveis<T extends { id: string }>(db: DbOuTx, usuario: UsuarioSessao, lista: T[]): Promise<T[]> {
+  const saida: T[] = [];
+  for (const d of lista) {
+    try {
+      await exigirAcessoDevolucao(db, usuario, d.id);
+      saida.push(d);
+    } catch (erro) {
+      if (!(erro instanceof ErroEmpresa)) throw erro;
+    }
+  }
+  return saida;
+}
 
 /**
  * O que o "Conferir pacote" achou: uma devolução (pelo código DEV ou pelo rastreio), que abre a conferência; ou (extra,
@@ -15,7 +31,7 @@ import { ErroConferencia } from './erros';
  */
 export type Localizada = { tipo: 'devolucao'; id: string; codigo: string } | { tipo: 'pedido'; codigoLido: string; ids: string[] };
 
-/** Abertas para a conferência. */
+/** Abertas para a conferência (no fluxo novo, também a que o Gestor devolveu para correção, que continua EM_CONFERENCIA). */
 const ABERTAS: StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
 
 /** Esperam o pacote: a chegada vem antes, no Recebimento (a No CD também, desde a E25). */
@@ -42,22 +58,29 @@ function erroDaMaisRecente(d: { codigo: string; status: StatusDevolucao }, peloP
  * Quem decide se pode conferir (trava, não identificada, sem unidades) é o iniciarConferencia.
  */
 export async function localizarParaConferencia(db: DbOuTx, texto: string, usuario: UsuarioSessao): Promise<Localizada> {
-  void usuario;
   const limpo = texto.trim();
   if (!limpo) throw new ErroConferencia('Leia ou digite o código de rastreamento, o código DEV ou o número do pedido do ML (extra).');
   if (/^DEV-\d+$/i.test(limpo)) {
-    const [d] = await db.select({ id: devolucoes.id, codigo: devolucoes.codigo }).from(devolucoes).where(and(eq(devolucoes.codigo, limpo.toUpperCase()), devolucaoVisivel));
+    const [d] = await acessiveis(
+      db,
+      usuario,
+      await db.select({ id: devolucoes.id, codigo: devolucoes.codigo }).from(devolucoes).where(and(eq(devolucoes.codigo, limpo.toUpperCase()), devolucaoVisivel)),
+    );
     if (!d) throw new ErroConferencia(`Devolução ${limpo.toUpperCase()} não encontrada.`);
     return { tipo: 'devolucao', ...d };
   }
   const codigo = normalizarRastreio(limpo);
-  const lista = await db
-    .select({ id: devolucoes.id, codigo: devolucoes.codigo, status: devolucoes.status })
-    .from(devolucoes)
-    .where(and(eq(devolucoes.rastreio, codigo), devolucaoVisivel))
-    .orderBy(desc(devolucoes.numero));
+  const lista = await acessiveis(
+    db,
+    usuario,
+    await db
+      .select({ id: devolucoes.id, codigo: devolucoes.codigo, status: devolucoes.status })
+      .from(devolucoes)
+      .where(and(eq(devolucoes.rastreio, codigo), devolucaoVisivel))
+      .orderBy(desc(devolucoes.numero)),
+  );
   if (lista.length === 0) {
-    const doPedido = await devolucoesDoPedidoML(db, codigo);
+    const doPedido = await acessiveis(db, usuario, await devolucoesDoPedidoML(db, codigo));
     if (doPedido.length > 0) {
       const abertas = doPedido.filter((d) => ABERTAS.includes(d.status));
       if (abertas.length > 0) return { tipo: 'pedido', codigoLido: codigo, ids: abertas.map((d) => d.id) };

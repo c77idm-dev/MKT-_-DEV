@@ -17,7 +17,7 @@ import type { ArmazenamentoMemoria } from '@/modules/midia/armazenamento-memoria
 import { processarFoto } from '@/modules/midia/processamento';
 import { autorizarEnvio, registrarRecebida, type MetadadosEnvio } from '@/modules/midia/recepcao';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { listarRetiradas, obterRetirada } from './consultas';
 import { ErroRetirada } from './erros';
 import {
@@ -38,7 +38,8 @@ let pasta: string;
 beforeEach(async () => {
   await limparTabelas(sql);
   definirFilaParaTestes(new FilaMemoria());
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E34) O Operador acessa a empresa das retiradas e devoluções de teste (a etiqueta amarela procura na empresa da retirada).
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
   pasta = await mkdtemp(join(tmpdir(), 'rf-'));
 });
 afterEach(async () => {

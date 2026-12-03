@@ -3,6 +3,8 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { devolucoes, eventosHistorico, itensDevolucao } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarFilaBancada } from '@/modules/bancada/fila';
+import { escopoDe } from '@/modules/empresas/escopo';
+import { empresas } from '@/db/schema';
 import { concluirConferencia } from '@/modules/conferencia/concluir';
 import { iniciarConferencia } from '@/modules/conferencia/trava';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
@@ -19,6 +21,12 @@ import { validarProdutosInformados } from './produtos-informados';
 // (extra, E32) O Operador recebe sozinho o pacote desconhecido de outro marketplace: informa os produtos (EAN e quantidade),
 // o sistema cria as unidades e a conferência segue sem o Gestor.
 const { db, sql } = criarDbTeste();
+
+/** (E34) O escopo da empresa padrão das fábricas, para a fila da Bancada. */
+async function escopoPadrao(usuario: UsuarioSessao) {
+  const [e] = await db.select().from(empresas).where(eq(empresas.id, await empresaPadraoTeste(db)));
+  return escopoDe({ id: e.id, nome: e.nome, contaBitbrain: e.contaBitbrain, aClassificar: e.aClassificar, ativa: e.ativa }, usuario);
+}
 const AGORA = new Date('2026-12-01T15:00:00Z');
 const EAN_FONE = '7891000100103';
 let operador: UsuarioSessao;
@@ -151,7 +159,7 @@ describe('o Operador sozinho: receber, conferir, concluir Bom e Problema (E32)',
       { ean: '7890000000009', quantidade: 1 },
     ]));
     // A fila da Bancada: tem "Conferir" (não espera o Gestor) e o título é o produto.
-    const filaBancada = await listarFilaBancada(db, operador.id, AGORA);
+    const filaBancada = await listarFilaBancada(db, await escopoPadrao(operador), AGORA);
     expect(filaBancada.esperando).toMatchObject([{ codigo: criada.codigo, naoIdentificada: false, titulo: 'Fone Bluetooth + 2 unidades' }]);
 
     await iniciarConferencia(db, criada.id, operador, AGORA);
@@ -174,7 +182,7 @@ describe('o Operador sozinho: receber, conferir, concluir Bom e Problema (E32)',
   it('a conferência do pacote sem produtos continua recusada até o Gestor identificar (E31)', async () => {
     const criada = await criarNaoIdentificada(db, 'BRSEMPROD02', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE');
     await expect(iniciarConferencia(db, criada.id, operador, AGORA)).rejects.toThrow('Pacote não identificado');
-    const filaBancada = await listarFilaBancada(db, operador.id, AGORA);
+    const filaBancada = await listarFilaBancada(db, await escopoPadrao(operador), AGORA);
     expect(filaBancada.esperando).toMatchObject([{ naoIdentificada: true, titulo: 'Pacote não identificado' }]);
   });
 
@@ -250,6 +258,6 @@ describe('as regras da E29 valem para o pacote com produtos informados (E32)', (
     const criada = await criarNaoIdentificada(db, 'BRSHOPEE9999', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }]));
     await encerrarPendente(db, criada.id, 'CANCELADA', 'Pacote de outra loja', gestor, AGORA);
     expect(await linha(criada.id)).toMatchObject({ status: 'CANCELADA' });
-    expect((await listarFilaBancada(db, operador.id, AGORA)).esperando).toEqual([]);
+    expect((await listarFilaBancada(db, await escopoPadrao(operador), AGORA)).esperando).toEqual([]);
   });
 });

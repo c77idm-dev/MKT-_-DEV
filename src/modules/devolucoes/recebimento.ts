@@ -1,9 +1,11 @@
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
-import { devolucoes, itensDevolucao } from '@/db/schema';
+import { devolucoes, empresas, itensDevolucao } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { empresasDoUsuario, exigirAcessoDevolucao } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from './codigo-interno';
 import { FLUXO_DAS_NOVAS, type Canal, type StatusDevolucao } from './dominio';
@@ -44,11 +46,68 @@ export type ResultadoRecebimento =
    * (ou a lista) e a pessoa toca na que chegou ("Dar chegada", `darChegadaPeloPedido`).
    */
   | { tipo: 'escolher'; codigoLido: string; ids: string[]; codigos: string[]; codigosDoPedido: string[]; achadaPor: 'PEDIDO_ML' }
-  | { tipo: 'nao_encontrada'; rastreio: string };
+  | { tipo: 'nao_encontrada'; rastreio: string }
+  /**
+   * (extra, E34, contrato §3.4) O pacote é de outra empresa que a pessoa acessa: nada é registrado; a tela diz "Este pacote
+   * é da empresa X" e oferece "Trocar para X".
+   */
+  | { tipo: 'outra_empresa'; codigo: string; empresa: { id: string; nome: string } }
+  /**
+   * (extra, E34, R2 e decisão 3) O pacote espera a chegada e ainda não tem empresa (o balde "A classificar" dos dados
+   * antigos): nada é registrado; a tela pergunta "De qual empresa?" e lê de novo com a resposta.
+   */
+  | { tipo: 'escolher_empresa'; rastreio: string; codigos: string[] };
 
 /** Uma devolução achada por uma regra, em qualquer status. */
-export type DevolucaoAchada = { id: string; codigo: string; status: StatusDevolucao };
+export type DevolucaoAchada = { id: string; codigo: string; status: StatusDevolucao; empresaId: string | null };
 type Candidata = DevolucaoAchada;
+
+/**
+ * (extra, E34) A empresa da tela do Recebimento: a ativa (campo oculto do formulário; o servidor confere o acesso) e, para o
+ * pacote do balde, a resposta do "De qual empresa?". Sem este contexto (chamadas antigas e do sistema), não filtra.
+ */
+export type EmpresaDoRecebimento = { ativaId: string; paraBalde?: string | null };
+
+/** O que a pessoa enxerga das empresas na recepção: as permitidas, as que recebem registro novo e o balde. */
+type VisaoEmpresas = { ativaId: string; permitidas: Map<string, string>; paraEscrever: string[]; balde: string | null; paraBalde: string | null };
+
+async function visaoEmpresas(db: DbOuTx, usuario: UsuarioSessao, e: EmpresaDoRecebimento): Promise<VisaoEmpresas> {
+  const lista = await empresasDoUsuario(db, usuario);
+  const [b] = await db.select({ id: empresas.id }).from(empresas).where(eq(empresas.aClassificar, true)).limit(1);
+  const paraEscrever = lista.filter((x) => x.ativa && !x.aClassificar).map((x) => x.id);
+  if (!lista.some((x) => x.id === e.ativaId)) throw new ErroEmpresa('Empresa não encontrada.');
+  if (e.paraBalde && !paraEscrever.includes(e.paraBalde)) throw new ErroEmpresa('Esta empresa não recebe registros novos. Escolha outra.');
+  return { ativaId: e.ativaId, permitidas: new Map(lista.map((x) => [x.id, x.nome])), paraEscrever, balde: b?.id ?? null, paraBalde: e.paraBalde ?? null };
+}
+
+function doBalde(v: VisaoEmpresas, d: Candidata): boolean {
+  return d.empresaId === null || d.empresaId === v.balde;
+}
+
+/**
+ * (extra, E34) Separa as achadas pela empresa: as da empresa ativa; as do balde que esperam a chegada (R2: a recepção as
+ * acha e pergunta a empresa); as de outra empresa permitida. As de empresa sem acesso (e as do balde que não esperam mais
+ * o pacote) somem: para a pessoa, o código é desconhecido.
+ */
+function separarPorEmpresa(v: VisaoEmpresas, achadas: Candidata[]) {
+  const daAtiva = achadas.filter((d) => d.empresaId === v.ativaId && !doBalde(v, d));
+  const doBaldePendentes = achadas.filter((d) => doBalde(v, d) && A_RECEBER.includes(d.status));
+  const deOutra = achadas.filter((d) => !doBalde(v, d) && d.empresaId !== v.ativaId && v.permitidas.has(d.empresaId ?? ''));
+  return { daAtiva, doBaldePendentes, deOutra };
+}
+
+/** A empresa que recebe o pacote do balde: a resposta do "De qual empresa?" ou, com uma empresa só, ela (sem pergunta). */
+function empresaParaOBalde(v: VisaoEmpresas): string | null {
+  if (v.paraBalde) return v.paraBalde;
+  return v.paraEscrever.length === 1 ? v.paraEscrever[0] : null;
+}
+
+/** A de outra empresa, mais recente: "Este pacote é da empresa X". */
+function respostaOutraEmpresa(v: VisaoEmpresas, deOutra: Candidata[]): ResultadoRecebimento {
+  const d = deOutra[deOutra.length - 1];
+  const empresaId = d.empresaId ?? '';
+  return { tipo: 'outra_empresa', codigo: d.codigo, empresa: { id: empresaId, nome: v.permitidas.get(empresaId) ?? '' } };
+}
 
 function rastreioOuErro(bruto: string): string {
   const rastreio = normalizarRastreio(bruto);
@@ -59,7 +118,7 @@ function rastreioOuErro(bruto: string): string {
 
 async function maisRecentePorRastreio(db: DbOuTx, rastreio: string) {
   const [linha] = await db
-    .select({ codigo: devolucoes.codigo, status: devolucoes.status, recebidaEm: devolucoes.recebidaEm })
+    .select({ id: devolucoes.id, codigo: devolucoes.codigo, status: devolucoes.status, recebidaEm: devolucoes.recebidaEm, empresaId: devolucoes.empresaId })
     .from(devolucoes)
     .where(and(eq(devolucoes.rastreio, rastreio), devolucaoVisivel))
     .orderBy(desc(devolucoes.numero))
@@ -85,7 +144,7 @@ async function maisRecenteEntre(db: DbOuTx, ids: string[]) {
 function candidatas(db: DbOuTx, condicao: SQL): Promise<Candidata[]> {
   // Ordem fixa: duas transações travam as linhas na mesma ordem, sem deadlock.
   return db
-    .select({ id: devolucoes.id, codigo: devolucoes.codigo, status: devolucoes.status })
+    .select({ id: devolucoes.id, codigo: devolucoes.codigo, status: devolucoes.status, empresaId: devolucoes.empresaId })
     .from(devolucoes)
     .where(and(condicao, devolucaoVisivel))
     .orderBy(asc(devolucoes.numero));
@@ -177,10 +236,29 @@ export async function receberPorRastreio(
   rastreioBruto: string,
   usuario: UsuarioSessao,
   agora: Date = new Date(),
+  /** (extra, E34, contrato §3.4 e R2) A empresa da tela; com ela, a busca respeita as empresas da pessoa. */
+  empresa?: EmpresaDoRecebimento,
 ): Promise<ResultadoRecebimento> {
   exigirTransicao({ de: 'PENDENTE_CHEGADA', para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil }, MENSAGEM_PERFIL);
   const rastreio = rastreioOuErro(rastreioBruto);
-  const { achadas, achadaPor } = await procurar(db, rastreio);
+  const busca = await procurar(db, rastreio);
+  const achadaPor = busca.achadaPor;
+  let achadas = busca.achadas;
+  // (extra, E34) A empresa que recebe as achadas do balde que esperavam a chegada (atribuída sob a trava, R2).
+  let empresaDoBalde: string | null = null;
+  if (empresa && achadas.length > 0) {
+    const v = await visaoEmpresas(db, usuario, empresa);
+    const { daAtiva, doBaldePendentes, deOutra } = separarPorEmpresa(v, achadas);
+    if (daAtiva.length > 0) achadas = daAtiva;
+    else if (doBaldePendentes.length > 0) {
+      if (achadaPor !== 'PEDIDO_ML') {
+        empresaDoBalde = empresaParaOBalde(v);
+        if (!empresaDoBalde) return { tipo: 'escolher_empresa', rastreio, codigos: doBaldePendentes.map((d) => d.codigo) };
+      }
+      achadas = doBaldePendentes;
+    } else if (deOutra.length > 0) return respostaOutraEmpresa(v, deOutra);
+    else achadas = [];
+  }
   if (achadas.length === 0) return { tipo: 'nao_encontrada', rastreio };
   if (achadaPor === 'PEDIDO_ML') return escolhaDoPedido(db, achadas, rastreio);
   const comoAchou = achadaPor ? { achadaPor } : {};
@@ -195,16 +273,24 @@ export async function receberPorRastreio(
         // O status de agora, com trava: outra leitura pode ter acabado de registrar a chegada (fica a dela), e a
         // sincronização do ML pode ter trocado Pendente e No CD entre si, ou cancelado (fica para o fallback).
         const [linha] = await tx
-          .select({ status: devolucoes.status })
+          .select({ status: devolucoes.status, empresaId: devolucoes.empresaId })
           .from(devolucoes)
           .where(and(eq(devolucoes.id, d.id), devolucaoVisivel))
           .for('update');
         if (!linha || !A_RECEBER.includes(linha.status)) continue;
+        // (extra, E34, R2) A do balde só recebe a empresa se continua sem dono (relida com a trava).
+        if (empresaDoBalde && linha.empresaId !== d.empresaId) continue;
         const de = linha.status;
         exigirTransicao({ de, para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil }, MENSAGEM_PERFIL);
         const [atualizada] = await tx
           .update(devolucoes)
-          .set({ status: 'AGUARDANDO_CONFERENCIA', recebidaEm: agora, recebidaPor: usuario.id, atualizadaEm: agora })
+          .set({
+            status: 'AGUARDANDO_CONFERENCIA',
+            recebidaEm: agora,
+            recebidaPor: usuario.id,
+            atualizadaEm: agora,
+            ...(empresaDoBalde ? { empresaId: empresaDoBalde } : {}),
+          })
           .where(and(eq(devolucoes.id, d.id), eq(devolucoes.status, de)))
           .returning({ id: devolucoes.id, codigo: devolucoes.codigo });
         if (!atualizada) continue; // não acontece com a trava; fica por segurança
@@ -216,7 +302,7 @@ export async function receberPorRastreio(
           de,
           para: 'AGUARDANDO_CONFERENCIA',
           usuarioId: usuario.id,
-          dados: { ...lido, ...(doArmazemML ? { voltouDoArmazemML: true } : {}) },
+          dados: { ...lido, ...(doArmazemML ? { voltouDoArmazemML: true } : {}), ...(empresaDoBalde ? { empresaAtribuida: empresaDoBalde } : {}) },
           em: agora,
         });
         feitas.push({ codigo: atualizada.codigo, doArmazemML });
@@ -248,12 +334,26 @@ export async function receberPorRastreio(
  * (extra, E27) Só o número do pedido do ML (o campo da etiqueta amarela na Retirada do Full): a regra 2 da E25, sem o
  * rastreio nem o número do envio. Nada é registrado; a resposta é a mesma do Recebimento pelo pedido.
  */
-export async function procurarPeloPedidoML(db: DbOuTx, codigoBruto: string, usuario: UsuarioSessao): Promise<ResultadoRecebimento> {
+export async function procurarPeloPedidoML(
+  db: DbOuTx,
+  codigoBruto: string,
+  usuario: UsuarioSessao,
+  /** (extra, E34) A empresa da tela, como no `receberPorRastreio`. */
+  empresa?: EmpresaDoRecebimento,
+): Promise<ResultadoRecebimento> {
   exigirTransicao({ de: 'PENDENTE_CHEGADA', para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil }, MENSAGEM_PERFIL);
   const codigo = normalizarRastreio(codigoBruto);
   if (!codigo) throw new ErroDevolucao('Digite o número do pedido.');
   if (pedidosDoCodigo(codigo).length === 0) throw new ErroDevolucao('O número do pedido tem só algarismos.');
-  const achadas = await devolucoesDoPedidoML(db, codigo);
+  let achadas = await devolucoesDoPedidoML(db, codigo);
+  if (empresa && achadas.length > 0) {
+    const v = await visaoEmpresas(db, usuario, empresa);
+    const { daAtiva, doBaldePendentes, deOutra } = separarPorEmpresa(v, achadas);
+    const mantidas = new Set([...daAtiva, ...doBaldePendentes].map((d) => d.id));
+    if (mantidas.size > 0) achadas = achadas.filter((d) => mantidas.has(d.id));
+    else if (deOutra.length > 0) return respostaOutraEmpresa(v, deOutra);
+    else achadas = [];
+  }
   if (achadas.length === 0) return { tipo: 'nao_encontrada', rastreio: codigo };
   return escolhaDoPedido(db, achadas, codigo);
 }
@@ -272,7 +372,8 @@ export async function procurarPeloPedidoML(db: DbOuTx, codigoBruto: string, usua
  */
 export async function darChegadaPeloPedido(
   db: DbOuTx,
-  p: { devolucaoId: string; codigoLido: string; retiradaFull?: string },
+  /** `empresaId` (extra, E34): a empresa da tela, conferida por quem chama; a devolução do balde a recebe (R2). */
+  p: { devolucaoId: string; codigoLido: string; retiradaFull?: string; empresaId?: string },
   usuario: UsuarioSessao,
   agora: Date = new Date(),
 ): Promise<ResultadoRecebimento> {
@@ -289,11 +390,23 @@ export async function darChegadaPeloPedido(
         canal: devolucoes.canal,
         pedidos: devolucoes.pedidosExternos,
         recebidaEm: devolucoes.recebidaEm,
+        empresaId: devolucoes.empresaId,
       })
       .from(devolucoes)
       .where(and(eq(devolucoes.id, p.devolucaoId), devolucaoVisivel))
       .for('update');
     if (!linha) throw new ErroDevolucao('Devolução não encontrada.');
+    // (extra, E34) Com a empresa da tela: a do balde recebe a empresa; a de outra empresa não recebe a chegada daqui.
+    let atribuir: string | null = null;
+    if (p.empresaId) {
+      const [balde] = await tx.select({ id: empresas.id }).from(empresas).where(eq(empresas.aClassificar, true)).limit(1);
+      const doBaldeAgora = linha.empresaId === null || linha.empresaId === balde?.id;
+      if (doBaldeAgora) atribuir = p.empresaId;
+      else if (linha.empresaId !== p.empresaId) {
+        await exigirAcessoDevolucao(tx, usuario, p.devolucaoId);
+        throw new ErroDevolucao(`${linha.codigo} é de outra empresa. Troque a empresa para dar a chegada.`);
+      }
+    }
     if (linha.canal !== 'MERCADO_LIVRE' || !linha.pedidos.some((x) => pedidos.includes(x))) {
       throw new ErroDevolucao('Esta devolução não é deste pedido. Leia o número do pedido de novo.');
     }
@@ -305,7 +418,7 @@ export async function darChegadaPeloPedido(
     exigirTransicao({ de, para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil }, MENSAGEM_PERFIL);
     await tx
       .update(devolucoes)
-      .set({ status: 'AGUARDANDO_CONFERENCIA', recebidaEm: agora, recebidaPor: usuario.id, atualizadaEm: agora })
+      .set({ status: 'AGUARDANDO_CONFERENCIA', recebidaEm: agora, recebidaPor: usuario.id, atualizadaEm: agora, ...(atribuir ? { empresaId: atribuir } : {}) })
       .where(and(eq(devolucoes.id, p.devolucaoId), eq(devolucoes.status, de)));
     const doArmazemML = de === 'NO_CD_MARKETPLACE';
     await registrarEvento(tx, {
@@ -320,6 +433,7 @@ export async function darChegadaPeloPedido(
         achadaPor: 'PEDIDO_ML',
         ...(doArmazemML ? { voltouDoArmazemML: true } : {}),
         ...(p.retiradaFull ? { retiradaFull: p.retiradaFull } : {}),
+        ...(atribuir ? { empresaAtribuida: atribuir } : {}),
       },
       em: agora,
     });
@@ -393,7 +507,18 @@ export async function criarNaoIdentificada(
     // simultâneas de um código novo: a segunda enxerga a linha da primeira e recusa.
     await tx.execute(sql`select pg_advisory_xact_lock(1, hashtext(${rastreio}))`);
     const existente = await maisRecentePorRastreio(tx, rastreio);
-    if (existente) throw new ErroDevolucao(`Já existe a devolução ${existente.codigo} com este rastreio. Registre a chegada por ela.`);
+    if (existente) {
+      // (extra, E34) A de outra empresa: sem acesso a ela, o código não aparece (a existência não vaza).
+      if (existente.empresaId !== empresaId) {
+        try {
+          await exigirAcessoDevolucao(tx, usuario, existente.id);
+        } catch (erro) {
+          if (erro instanceof ErroEmpresa) throw new ErroDevolucao('Este rastreio já está cadastrado em outra empresa. Fale com o Gestor.');
+          throw erro;
+        }
+      }
+      throw new ErroDevolucao(`Já existe a devolução ${existente.codigo} com este rastreio. Registre a chegada por ela.`);
+    }
     const resolvidos = produtos ? await resolverProdutosInformados(tx, produtos.itens) : [];
     const pedidoJaTem = guardarPedido && canal ? (await codigosAtivosPorPedido(tx, [{ canal, pedido }])).get(chavePedido(canal, pedido)) : undefined;
     const [criada] = await tx

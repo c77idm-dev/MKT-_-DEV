@@ -26,6 +26,7 @@ vi.mock('@/modules/retiradas/retiradas', () => ({
 }));
 vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: vi.fn(async () => []) }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: mocks.fichas }));
+vi.mock('@/modules/empresas/acesso', () => ({ exigirAcessoRetirada: vi.fn(async () => ({ empresaId: 'e1' })) }));
 
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { ErroRetirada } from '@/modules/retiradas/erros';

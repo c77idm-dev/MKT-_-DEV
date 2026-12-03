@@ -3,6 +3,7 @@ import { filaDeAnalise } from '@/modules/analise/consultas';
 import { caixaDeEntrada, idsConversasAbertas, idsNaoVistasDoOperador } from '@/modules/chat/caixa';
 import { historicoDoGestor } from '@/modules/historico/historico-gestor';
 import { FUNCOES_ESCOPADAS_FRENTE_E } from '@/modules/devolucoes/escopo-gestor.manifesto';
+import { listarFilaBancada } from '@/modules/bancada/fila';
 import { idsDevolucoesNoEscopo, idsRetiradasNoEscopo } from './escopo';
 import type { Escopo } from './tipos';
 
@@ -40,6 +41,15 @@ export const FUNCOES_ESCOPADAS: FuncaoEscopada[] = [
   { nome: 'contagemNaoVistasDoOperador', frente: 'C', ids: idsNaoVistasDoOperador },
   // Frente E: as consultas do Gestor (lista própria em devolucoes/escopo-gestor.manifesto.ts).
   ...FUNCOES_ESCOPADAS_FRENTE_E,
+  // Frente A: a fila da Bancada (todas as listas de devolução: esperando, continuar, aguardando o Gestor, para guardar).
+  {
+    nome: 'listarFilaBancada',
+    frente: 'A',
+    ids: async (db, escopo) => {
+      const f = await listarFilaBancada(db, escopo);
+      return [...f.esperando, ...f.continuar, ...f.aguardandoGestor, ...f.paraGuardar].map((c) => c.id);
+    },
+  },
 ];
 
 /**
@@ -57,14 +67,9 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/acabamento/retencao.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (retenção de mídia)' },
   'src/modules/apagadas/expurgo.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (expurgo dos 90 dias)' },
   'src/modules/apagadas/filtro.ts': { tipo: 'PERMANENTE', motivo: 'define o filtro de apagadas (o escopo o complementa)' },
-  'src/modules/bancada/fila.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/conferencia/concluir.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/conferencia/itens.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/conferencia/leitura.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/conferencia/localizar.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/conferencia/trava.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/criar.ts': { tipo: 'PERMANENTE', motivo: 'criação: recebe a empresa já conferida por quem chama' },
-  'src/modules/devolucoes/recebimento.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/dossie/video.ts': { tipo: 'A_MIGRAR', frente: 'B', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/fiscal/cancelamento.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Fiscal e lotes continuam únicos, pergunta 10)' },
   'src/modules/fiscal/ciclo.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Fiscal)' },

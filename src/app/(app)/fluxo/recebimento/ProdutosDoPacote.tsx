@@ -31,12 +31,15 @@ export function ProdutosDoPacote({
   acao,
   pendente,
   aoVoltar,
+  empresaId = null,
 }: {
   rastreio: string;
   canal: Canal | '';
   acao: (dados: FormData) => void;
   pendente: boolean;
   aoVoltar: () => void;
+  /** (extra, E34, decisão 3) A resposta do "De qual empresa?": o pacote nasce nela. */
+  empresaId?: string | null;
 }) {
   const id = useId();
   const proxima = useRef(1);
@@ -94,6 +97,7 @@ export function ProdutosDoPacote({
       <input type="hidden" name="intencao" value="criar_nao_identificada" />
       <input type="hidden" name="rastreio" value={rastreio} />
       {canal && <input type="hidden" name="canal" value={canal} />}
+      {empresaId && <input type="hidden" name="empresaId" value={empresaId} />}
       {linhas.map((l) => (
         <span key={l.chave} hidden>
           <input type="hidden" name="produtoEan" value={l.ean} />

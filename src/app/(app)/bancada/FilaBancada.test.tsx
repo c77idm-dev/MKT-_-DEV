@@ -23,7 +23,7 @@ function cartao(codigo: string, mudancas: Partial<CartaoFila> = {}): CartaoFila 
   };
 }
 
-const VAZIA: Fila = { esperando: [], totalEsperando: 0, continuar: [], retiradas: [] };
+const VAZIA: Fila = { esperando: [], totalEsperando: 0, continuar: [], aguardandoGestor: [], paraGuardar: [], retiradas: [] };
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['performance'] });
@@ -94,5 +94,60 @@ describe('FilaBancada (E29)', () => {
     render(<FilaBancada fila={VAZIA} />);
     expect(screen.getByRole('region', { name: 'Esperando conferência (0)' }).textContent).toContain('Nenhuma devolução esperando conferência.');
     expect(screen.getByRole('region', { name: 'Retirada do Full aberta' }).textContent).toContain('Nenhuma retirada do Full aberta.');
+  });
+});
+
+describe('FilaBancada: fluxo novo (E34)', () => {
+  it('"Continuar" mostra as fotos tiradas; a correção pedida pelo Gestor tem o motivo e "Corrigir"', () => {
+    render(
+      <FilaBancada
+        fila={{
+          ...VAZIA,
+          continuar: [
+            cartao('DEV-000010', { fotosV2: 7, correcaoPedida: null }),
+            cartao('DEV-000011', { fotosV2: 12, correcaoPedida: 'Etiqueta desfocada', semDono: true }),
+          ],
+        }}
+      />,
+    );
+    const itens = within(screen.getByRole('region', { name: 'Esperando conferência (0)' })).getAllByRole('listitem');
+    expect(itens[0].textContent).toContain('Fotos: 7 de 12');
+    expect(within(itens[0]).getByRole('link', { name: 'Continuar DEV-000010' }).getAttribute('href')).toBe('/fluxo/devolucoes/DEV-000010/conferencia');
+    expect(itens[1].textContent).toContain('O Gestor pediu: Etiqueta desfocada');
+    expect(within(itens[1]).getByRole('button', { name: 'Corrigir DEV-000011' })).toBeTruthy();
+  });
+
+  it('"Aguardando o Gestor": quando foi enviada e "Ver e editar"', () => {
+    render(<FilaBancada fila={{ ...VAZIA, aguardandoGestor: [{ ...cartao('DEV-000012'), enviadaEm: new Date('2026-12-03T12:12:00Z') }] }} />);
+    const secao = screen.getByRole('region', { name: 'Aguardando o Gestor (1)' });
+    expect(secao.textContent).toContain('Enviada em 03/12/2026 09:12');
+    expect(within(secao).getByRole('link', { name: 'Ver e editar DEV-000012' }).getAttribute('href')).toBe('/fluxo/devolucoes/DEV-000012/conferencia');
+    expect(secao.textContent).toContain('Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu.');
+  });
+
+  it('"Para guardar": a decisão ("Problema", nunca "ruim"), a observação e o cartão vermelho da vencida', () => {
+    const base = { decisaoVersao: 1, editada: false, analisadaEm: new Date('2026-12-02T13:00:00Z'), observacao: null };
+    render(
+      <FilaBancada
+        fila={{
+          ...VAZIA,
+          paraGuardar: [
+            { ...cartao('DEV-000013'), ...base, destino: 'PROBLEMA', vencida: true, observacao: 'Tela trincada' },
+            { ...cartao('DEV-000014'), ...base, destino: 'BOM', vencida: false, editada: true },
+          ],
+        }}
+      />,
+    );
+    const itens = within(screen.getByRole('region', { name: 'Para guardar (2)' })).getAllByRole('listitem');
+    expect(itens[0].textContent).toContain('Estoque Problema');
+    expect(itens[0].textContent).toContain('Guardar hoje: passou do dia da decisão');
+    expect(itens[0].textContent).toContain('Obs. do Gestor: Tela trincada');
+    expect(itens[0].getAttribute('data-vencida')).toBe('sim');
+    expect(itens[0].className).toContain('border-erro');
+    expect(itens[1].textContent).toContain('Estoque Bom');
+    expect(itens[1].textContent).toContain('Editada: aguarde o Gestor');
+    expect(itens[1].getAttribute('data-vencida')).toBeNull();
+    expect(within(itens[1]).getByRole('link', { name: 'Guardar DEV-000014' }).getAttribute('href')).toBe('/fluxo/devolucoes/DEV-000014/conferencia');
+    expect(document.body.textContent?.toLowerCase()).not.toContain('ruim');
   });
 });

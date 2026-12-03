@@ -5,6 +5,9 @@ import { redirect } from 'next/navigation';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { rotuloStatus } from '@/modules/devolucoes/dominio';
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import type { ResultadoRecebimento } from '@/modules/devolucoes/recebimento';
@@ -68,6 +71,29 @@ async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoRe
       };
     case 'nao_encontrada':
       return { tipo: 'erro', mensagem: `Nenhuma devolução do ML com o pedido ${r.rastreio}. Confira o número na etiqueta amarela.` };
+    // (extra, E34) A devolução é de outra empresa que a pessoa acessa: nada é registrado nesta retirada.
+    case 'outra_empresa':
+      return {
+        tipo: 'aviso',
+        titulo: `Este pacote é da empresa ${r.empresa.nome}`,
+        mensagem: `${r.codigo} é de outra empresa: registre a chegada pelo Receber pacote, com a empresa ${r.empresa.nome}.`,
+        codigos: [r.codigo],
+      };
+    case 'escolher_empresa':
+      return { tipo: 'erro', mensagem: MENSAGEM_MUDOU };
+  }
+}
+
+/**
+ * (extra, E34) Toda ação sobre a retirada confere o acesso à empresa dela (fora do acesso: "Retirada não encontrada.",
+ * sem vazar a existência).
+ */
+async function exigirRetiradaDaPessoa(retiradaId: string, usuario: UsuarioSessao): Promise<void> {
+  try {
+    await exigirAcessoRetirada(obterDb(), usuario, String(retiradaId));
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) throw new ErroRetirada('Retirada não encontrada.');
+    throw erro;
   }
 }
 
@@ -84,21 +110,30 @@ async function naEtiqueta(fazer: (db: ReturnType<typeof obterDb>) => Promise<Res
 /** (extra, E27) "Etiqueta amarela": procura o número do pedido impresso na etiqueta. Nada é registrado. */
 export async function procurarEtiquetaAmarelaAcao(retiradaId: string, numero: string): Promise<ResultadoEtiquetaAmarela> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return naEtiqueta((db) => procurarPelaEtiquetaAmarela(db, String(retiradaId), String(numero ?? ''), usuario));
+  return naEtiqueta(async (db) => {
+    await exigirRetiradaDaPessoa(retiradaId, usuario);
+    return procurarPelaEtiquetaAmarela(db, String(retiradaId), String(numero ?? ''), usuario);
+  });
 }
 
 /** (extra, E27) "Dar chegada nesta devolução": a chegada da devolução tocada, pela retirada. */
 export async function darChegadaEtiquetaAmarelaAcao(retiradaId: string, devolucaoId: string, codigoLido: string): Promise<ResultadoEtiquetaAmarela> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return naEtiqueta((db) =>
-    darChegadaPelaEtiquetaAmarela(db, String(retiradaId), { devolucaoId: String(devolucaoId), codigoLido: String(codigoLido ?? '') }, usuario),
-  );
+  return naEtiqueta(async (db) => {
+    await exigirRetiradaDaPessoa(retiradaId, usuario);
+    return darChegadaPelaEtiquetaAmarela(db, String(retiradaId), { devolucaoId: String(devolucaoId), codigoLido: String(codigoLido ?? '') }, usuario);
+  });
 }
 
 /** Toda ação da tela devolve a lista de itens atualizada (a tela não precisa recarregar a página). */
-async function executar(retiradaId: string, fazer: (db: ReturnType<typeof obterDb>) => Promise<string | void>): Promise<ResultadoAcaoRetirada> {
+async function executar(
+  retiradaId: string,
+  usuario: UsuarioSessao,
+  fazer: (db: ReturnType<typeof obterDb>) => Promise<string | void>,
+): Promise<ResultadoAcaoRetirada> {
   const db = obterDb();
   try {
+    await exigirRetiradaDaPessoa(retiradaId, usuario);
     const pedirDescricao = await fazer(db);
     const itens = await listarItensRetirada(db, String(retiradaId));
     return pedirDescricao ? { ok: true, itens, pedirDescricao } : { ok: true, itens };
@@ -110,7 +145,7 @@ async function executar(retiradaId: string, fazer: (db: ReturnType<typeof obterD
 
 export async function biparAcao(retiradaId: string, ean: string, descricao: string | null): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return executar(retiradaId, async (db) => {
+  return executar(retiradaId, usuario, async (db) => {
     const r = await biparProduto(db, String(retiradaId), String(ean ?? ''), descricao === null ? null : String(descricao), usuario);
     return r.tipo === 'pedir_descricao' ? r.ean : undefined;
   });
@@ -118,12 +153,12 @@ export async function biparAcao(retiradaId: string, ean: string, descricao: stri
 
 export async function quantidadeAcao(retiradaId: string, itemId: string, delta: 1 | -1): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return executar(retiradaId, (db) => alterarQuantidade(db, String(retiradaId), String(itemId), Number(delta) === 1 ? 1 : -1, usuario));
+  return executar(retiradaId, usuario, (db) => alterarQuantidade(db, String(retiradaId), String(itemId), Number(delta) === 1 ? 1 : -1, usuario));
 }
 
 export async function removerAcao(retiradaId: string, itemId: string): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return executar(retiradaId, (db) => removerItem(db, String(retiradaId), String(itemId), usuario));
+  return executar(retiradaId, usuario, (db) => removerItem(db, String(retiradaId), String(itemId), usuario));
 }
 
 /** (extra, E30) O Operador decide o destino do item (Estoque Bom ou Estoque Problema). As regras ficam no serviço. */
@@ -133,7 +168,7 @@ export async function destinoAcao(
   escolha: { destino: string; motivo: string | null; observacao: string },
 ): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return executar(retiradaId, (db) =>
+  return executar(retiradaId, usuario, (db) =>
     decidirDestinoItem(
       db,
       String(retiradaId),
@@ -151,7 +186,7 @@ export async function dividirAcao(
   p: { quantidade: number; motivo: string | null; observacao: string },
 ): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return executar(retiradaId, async (db) => {
+  return executar(retiradaId, usuario, async (db) => {
     await dividirItem(db, String(retiradaId), String(itemId), { quantidade: p?.quantidade, motivo: p?.motivo ?? null, observacao: typeof p?.observacao === 'string' ? p.observacao : '' }, usuario);
   });
 }
@@ -159,12 +194,12 @@ export async function dividirAcao(
 /** (extra, E30) Desfaz a divisão: junta a linha na outra do mesmo produto. */
 export async function juntarAcao(retiradaId: string, itemId: string): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return executar(retiradaId, (db) => juntarItem(db, String(retiradaId), String(itemId), usuario));
+  return executar(retiradaId, usuario, (db) => juntarItem(db, String(retiradaId), String(itemId), usuario));
 }
 
 export async function concluirAcao(retiradaId: string): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  const r = await executar(retiradaId, (db) => concluirRetirada(db, String(retiradaId), usuario));
+  const r = await executar(retiradaId, usuario, (db) => concluirRetirada(db, String(retiradaId), usuario));
   if (r.ok) revalidatePath('/fluxo/retiradas-full', 'layout');
   return r;
 }

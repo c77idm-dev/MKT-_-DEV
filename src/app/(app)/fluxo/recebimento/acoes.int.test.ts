@@ -5,13 +5,16 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../../../tests/helpers/db';
 import { criarDevolucaoChegada } from '../../../../../tests/helpers/fabricas-conferencia';
 import { criarRetiradaTeste } from '../../../../../tests/helpers/fabricas-retiradas';
-import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../../../tests/helpers/fabricas';
 
 const estado = vi.hoisted(() => ({ db: null as unknown, usuario: null as unknown }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/db', () => ({ obterDb: () => estado.db }));
 vi.mock('@/modules/empresas/escopo-servidor', () => ({
+  CAMINHO_SEM_EMPRESA: '/empresa/sem-empresa',
   empresaParaCriar: async () => (await import('../../../../../tests/helpers/fabricas')).empresaPadraoTeste(estado.db as never),
+  // (E34) A empresa ativa da tela: a padrão das fábricas.
+  empresasEAtiva: async () => ({ permitidas: [], ativa: { id: await (await import('../../../../../tests/helpers/fabricas')).empresaPadraoTeste(estado.db as never) } }),
 }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => estado.usuario) }));
 
@@ -27,7 +30,8 @@ let gestor: UsuarioSessao;
 
 beforeEach(async () => {
   await limparTabelas(sql);
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E34) O Operador acessa a empresa padrão das fábricas.
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
   gestor = await criarUsuarioTeste(db, 'GESTOR');
   estado.usuario = operador;
 });
