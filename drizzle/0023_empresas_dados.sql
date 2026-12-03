@@ -1,9 +1,10 @@
 -- (E34) Backfill da empresa. SO DADOS. Idempotente: roda de novo sem efeito colateral (a repeticao pos-deploy esta em scripts/e34/).
 -- Empresa = cada conta do cadastro do ML (contas_bitbrain). O relatorio vai para a tabela empresas_backfill_relatorio
 -- (o migrate.ts descarta RAISE NOTICE).
--- 1. Uma empresa por conta (inclusive as indisponiveis, que ficam inativas).
+-- 1. Uma empresa por conta (inclusive as indisponiveis). Ativa quando a conta esta disponivel OU recebe devolucoes:
+-- "disponivel" e passageiro (o Bitbrain pode tira-la da lista por um tempo) e uma empresa inativa some para os Operadores.
 WITH base AS (
-  SELECT c."empresa", c."disponivel",
+  SELECT c."empresa", (c."disponivel" OR c."recebe_devolucoes") AS "ativa",
     CASE WHEN char_length(btrim(c."nome")) >= 2 THEN left(btrim(c."nome"), 60) ELSE left(c."empresa", 60) END AS "nome"
   FROM "contas_bitbrain" c
   WHERE NOT EXISTS (SELECT 1 FROM "empresas" e WHERE e."conta_bitbrain" = c."empresa")
@@ -18,7 +19,7 @@ SELECT
   CASE WHEN n."repetidos" > 1 OR n."ja_existe"
     THEN left(left(n."nome", greatest(2, 60 - char_length(' (' || n."empresa" || ')'))) || ' (' || n."empresa" || ')', 60)
     ELSE n."nome" END,
-  n."empresa", n."disponivel"
+  n."empresa", n."ativa"
 FROM numerada n
 ON CONFLICT ("conta_bitbrain") WHERE "conta_bitbrain" IS NOT NULL DO NOTHING;
 --> statement-breakpoint
@@ -52,6 +53,27 @@ UPDATE "devolucoes" SET "empresa_id" = (SELECT "id" FROM "empresas" WHERE "a_cla
 --> statement-breakpoint
 -- 4. Retiradas do Full: a retirada nao guarda conta.
 UPDATE "retiradas_full" SET "empresa_id" = (SELECT "id" FROM "empresas" WHERE "a_classificar") WHERE "empresa_id" IS NULL;
+--> statement-breakpoint
+-- 4b. Com EXATAMENTE UMA empresa ativa fora do balde nao ha ambiguidade: tudo o que ficou no balde (devolucoes e retiradas)
+-- vai para ela, senao as pendentes somem da Bancada e das fotos do Operador (que nunca e vinculado ao balde).
+-- Com 2+ empresas nada muda: o Gestor tria pelo Corrigir > Mudar de empresa e o Recebimento pergunta "De qual empresa?".
+-- Idempotente: na segunda vez o balde ja esta vazio (o relatorio grava quantidade 0).
+WITH unica AS (
+  SELECT (array_agg("id"))[1] AS "id" FROM "empresas" WHERE "ativa" AND NOT "a_classificar" HAVING count(*) = 1
+), dev AS (
+  UPDATE "devolucoes" d SET "empresa_id" = u."id"
+  FROM unica u, "empresas" b
+  WHERE b."a_classificar" AND d."empresa_id" = b."id"
+  RETURNING d."id"
+), ret AS (
+  UPDATE "retiradas_full" r SET "empresa_id" = u."id"
+  FROM unica u, "empresas" b
+  WHERE b."a_classificar" AND r."empresa_id" = b."id"
+  RETURNING r."id"
+)
+INSERT INTO "empresas_backfill_relatorio" ("chave", "quantidade", "detalhe")
+SELECT 'balde_para_empresa_unica', (SELECT count(*) FROM dev) + (SELECT count(*) FROM ret),
+  jsonb_build_object('empresaId', (SELECT "id" FROM unica), 'devolucoes', (SELECT count(*) FROM dev), 'retiradas', (SELECT count(*) FROM ret));
 --> statement-breakpoint
 -- 5. Todo Operador ativo ja existente fica vinculado a todas as empresas ativas (menos o balde), com um evento por vinculo.
 WITH novos AS (

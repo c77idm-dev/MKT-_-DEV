@@ -20,7 +20,17 @@ WHERE d."id" = a."devolucao_id" AND d."empresa_id" IS NULL AND cardinality(a."co
 UPDATE "devolucoes" SET "empresa_id" = (SELECT "id" FROM "empresas" WHERE "a_classificar") WHERE "empresa_id" IS NULL;
 UPDATE "retiradas_full" SET "empresa_id" = (SELECT "id" FROM "empresas" WHERE "a_classificar") WHERE "empresa_id" IS NULL;
 
+-- Mesma regra da 0023 (passo 4b): com EXATAMENTE UMA empresa ativa fora do balde, o balde vai todo para ela.
+UPDATE "devolucoes" d SET "empresa_id" = u."id"
+FROM (SELECT (array_agg("id"))[1] AS "id" FROM "empresas" WHERE "ativa" AND NOT "a_classificar" HAVING count(*) = 1) u, "empresas" b
+WHERE b."a_classificar" AND d."empresa_id" = b."id";
+UPDATE "retiradas_full" r SET "empresa_id" = u."id"
+FROM (SELECT (array_agg("id"))[1] AS "id" FROM "empresas" WHERE "ativa" AND NOT "a_classificar" HAVING count(*) = 1) u, "empresas" b
+WHERE b."a_classificar" AND r."empresa_id" = b."id";
+
 DROP TABLE "_e34_atribuicao";
 
 SELECT 'devolucoes sem empresa' AS "conferencia", count(*) FROM "devolucoes" WHERE "empresa_id" IS NULL
-UNION ALL SELECT 'retiradas sem empresa', count(*) FROM "retiradas_full" WHERE "empresa_id" IS NULL;
+UNION ALL SELECT 'retiradas sem empresa', count(*) FROM "retiradas_full" WHERE "empresa_id" IS NULL
+UNION ALL SELECT 'devolucoes no balde', count(*) FROM "devolucoes" d JOIN "empresas" e ON e."id" = d."empresa_id" AND e."a_classificar"
+UNION ALL SELECT 'retiradas no balde', count(*) FROM "retiradas_full" r JOIN "empresas" e ON e."id" = r."empresa_id" AND e."a_classificar";

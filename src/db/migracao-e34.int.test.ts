@@ -47,6 +47,8 @@ describe('0023: backfill de empresa (casos do contrato R2)', () => {
     await sql`insert into contas_bitbrain (empresa, nome, seller_id, disponivel) values
       ('biociclo', '  Biociclo  ', '1', true), ('general', 'General', '2', true), ('velha', 'Conta Velha', '3', false),
       ('dup1', 'Mesma', '4', true), ('dup2', 'Mesma', '5', true)`;
+    // Fora da lista do Bitbrain por um tempo, mas marcada para receber devoluções: a empresa continua ativa.
+    await sql`insert into contas_bitbrain (empresa, nome, seller_id, disponivel, recebe_devolucoes) values ('pausada', 'Pausada', '6', false, true)`;
     const inicial = await criarEmpresaTeste(db, { nome: 'Pre-existente' });
     const nova = async (pedido: string) => {
       const d = await criarDevolucaoTeste(db, operador, { pedido, rastreio: `R${pedido}` }, inicial);
@@ -84,6 +86,7 @@ describe('0023: backfill de empresa (casos do contrato R2)', () => {
     const porConta = new Map(todas.filter((e) => e.contaBitbrain).map((e) => [e.contaBitbrain, e]));
     expect(porConta.get('biociclo')!.nome).toBe('Biociclo');
     expect(porConta.get('velha')!.ativa).toBe(false);
+    expect(porConta.get('pausada')!.ativa).toBe(true);
     expect(porConta.get('general')!.ativa).toBe(true);
     expect([porConta.get('dup1')!.nome, porConta.get('dup2')!.nome]).toEqual(['Mesma (dup1)', 'Mesma (dup2)']);
     expect(todas.filter((e) => e.aClassificar)).toHaveLength(1);
@@ -115,6 +118,37 @@ describe('0023: backfill de empresa (casos do contrato R2)', () => {
     expect(q('devolucoes_sem_conta')[0].quantidade).toBe(1);
     expect(q('retiradas_no_balde')[0].quantidade).toBe(1);
     expect(q('devolucoes_por_empresa').reduce((n, l) => n + l.quantidade, 0)).toBe(5);
+    // 2+ empresas ativas: o balde fica para o Gestor triar.
+    expect(q('balde_para_empresa_unica')[0].quantidade).toBe(0);
+  });
+
+  it('com uma empresa ativa só, o balde inteiro (devoluções e retiradas) vai para ela e o Operador a vê; repetir não muda nada', async () => {
+    await sql`insert into contas_bitbrain (empresa, nome, seller_id, disponivel) values ('unica', 'Única', '1', true), ('morta', 'Morta', '2', false)`;
+    const inicial = await criarEmpresaTeste(db, { nome: 'Pre-existente' });
+    const semConta = await criarDevolucaoTeste(db, operador, { pedido: 'U1', rastreio: 'RU1' }, inicial);
+    const ambigua = await criarDevolucaoTeste(db, operador, { pedido: 'U2', rastreio: 'RU2' }, inicial);
+    await db.update(devolucoes).set({ empresaId: null });
+    await db.insert(vendasMl).values({ pedidoId: 'U2', conta: 'unica', atualizadaEm: new Date() });
+    await db.insert(reclamacoesMl).values({ claimId: `c-${randomUUID()}`, devolucaoId: ambigua.id, conta: 'morta', sincronizadaEm: new Date() });
+    const retirada = await criarRetiradaTeste(db, operador, { itens: [{ descricao: 'Item', quantidade: 1 }], empresaId: inicial });
+    await db.update(retiradasFull).set({ empresaId: null });
+    await db.update(empresas).set({ ativa: false }).where(eq(empresas.id, inicial));
+
+    await rodarBackfill();
+    const [unica] = await db.select().from(empresas).where(eq(empresas.contaBitbrain, 'unica'));
+    expect(await empresaDe(semConta.id)).toBe(unica.id);
+    expect(await empresaDe(ambigua.id)).toBe(unica.id);
+    const [r] = await db.select({ e: retiradasFull.empresaId }).from(retiradasFull).where(eq(retiradasFull.id, retirada.id));
+    expect(r.e).toBe(unica.id);
+    const vinculos = await db.select().from(usuariosEmpresas).where(eq(usuariosEmpresas.usuarioId, operador.id));
+    expect(vinculos.map((v) => v.empresaId)).toEqual([unica.id]);
+    const relatorio = async () => (await db.select().from(empresasBackfillRelatorio)).filter((l) => l.chave === 'balde_para_empresa_unica');
+    expect((await relatorio())[0]).toMatchObject({ quantidade: 3, detalhe: { empresaId: unica.id, devolucoes: 2, retiradas: 1 } });
+
+    await rodarBackfill();
+    expect(await empresaDe(semConta.id)).toBe(unica.id);
+    expect(await db.select().from(usuariosEmpresas)).toHaveLength(1);
+    expect((await relatorio()).map((l) => l.quantidade).sort()).toEqual([0, 3]);
   });
 
   it('vincula só Operadores ativos às empresas ativas (sem o balde), com um evento por vínculo', async () => {

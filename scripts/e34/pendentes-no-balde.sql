@@ -1,5 +1,10 @@
--- (E34) PRE-REQUISITO DE DEPLOY: pendentes que cairao no balde "A classificar" e precisam ser achadas pelo codigo no Recebimento
--- (o Operador responde "De qual empresa?"). Rode ANTES do deploy (na producao, so leitura) e guarde o resultado.
+-- (E34) PRE-REQUISITO DE DEPLOY: pendentes que cairao no balde "A classificar". Rode ANTES do deploy (na producao, so leitura)
+-- e guarde o resultado.
+-- Com UMA empresa ativa so, a 0023 move o balde inteiro para ela (nada a fazer). Com 2+ empresas, o que ficar no balde:
+--   * PENDENTE_CHEGADA e NO_CD_MARKETPLACE: o Recebimento resolve (acha no balde e pergunta "De qual empresa?" ao Operador).
+--   * AGUARDANDO_CONFERENCIA, EM_CONFERENCIA e retiradas do Full ABERTA: precisam do Gestor (Corrigir > Mudar de empresa),
+--     senao somem da Bancada e das fotos do Operador (ele nunca e vinculado ao balde).
+--   * AGUARDANDO_NF: so Gestor e Fiscal mexem; o Gestor reclassifica quando puder.
 -- Uso: psql "$DATABASE_URL" -f scripts/e34/pendentes-no-balde.sql
 -- Devolucoes sem nenhuma conta do ML ligada (reclamacao ou venda), ainda nao recebidas ou nao concluidas:
 SELECT d."codigo", d."status", d."origem", d."rastreio", d."nao_identificada"
