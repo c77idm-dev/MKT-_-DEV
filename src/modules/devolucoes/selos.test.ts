@@ -37,6 +37,24 @@ describe('selosDaDevolucao (cartão do protótipo C)', () => {
   });
 });
 
+describe('(E34) selos dos status novos', () => {
+  it('o prazo do ML continua valendo em Aguardando análise e Aguardando guardar (a resposta ao ML só sai no "Guardei")', () => {
+    const prazo = new Date('2026-11-13T06:00:00Z');
+    for (const status of ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const) {
+      expect(selosDaDevolucao({ ...BASE, status, prazoConferenciaCanal: prazo }, AGORA)).toEqual([{ texto: 'Prazo 13/11', tom: 'erro' }]);
+    }
+  });
+
+  it('decidida e não guardada no mesmo dia: selo vermelho; no dia da decisão, nada', () => {
+    const base = { ...BASE, status: 'AGUARDANDO_GUARDAR' as const };
+    // Agora: 12/11 09:00 em São Paulo. Decidida às 08:00 do mesmo dia: nada.
+    expect(selosDaDevolucao({ ...base, analisadaEm: new Date('2026-11-12T11:00:00Z') }, AGORA)).toEqual([]);
+    expect(selosDaDevolucao({ ...base, analisadaEm: new Date('2026-11-11T20:00:00Z') }, AGORA)).toEqual([{ texto: 'Guardar: venceu', tom: 'erro' }]);
+    // Fora de Aguardando guardar a data da decisão não gera selo.
+    expect(selosDaDevolucao({ ...BASE, status: 'AGUARDANDO_NF', analisadaEm: new Date('2026-11-01T20:00:00Z') }, AGORA)).toEqual([]);
+  });
+});
+
 describe('selos da NF de devolução (Fase 4)', () => {
   const aguardando = { ...BASE, canal: 'SHOPEE' as const, status: 'AGUARDANDO_NF' as const };
 

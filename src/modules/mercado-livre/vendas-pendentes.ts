@@ -41,7 +41,8 @@ export const NOVA_TENTATIVA_MS = 24 * 60 * 60_000;
 /** Status em que a devolução espera o pacote: a ficha faz mais falta no Receber pacote, então elas vêm primeiro. */
 const ESPERANDO_PACOTE = ['PENDENTE_CHEGADA', 'NO_CD_MARKETPLACE'] as const;
 /** Onde a ficha é usada (Receber pacote, Conferir pacote, Retirada do Full): só elas ganham nova tentativa. */
-const NO_FLUXO = [...ESPERANDO_PACOTE, 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'] as const;
+// (extra, E34; R9-3) A análise do Gestor e o "Guardei" também usam a ficha.
+const NO_FLUXO = [...ESPERANDO_PACOTE, 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const;
 
 /** A linha de vendas_ml sem nenhum dado da venda (a do passo, antes da leitura ou depois de uma recusa). */
 function linhaVazia(v: SQL): SQL {

@@ -5,6 +5,7 @@ import { ITEM_LISTA, VAZIO } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { primeiroValor } from '@/lib/parametros';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 import { configML } from '@/modules/mercado-livre/config';
 import { contarContestacoes, listarContestacoes } from '@/modules/mercado-livre/contestacoes';
 import { ehStatusContestacao, ROTULO_MOTIVO_CANAL, ROTULO_STATUS_CONTESTACAO, type StatusContestacao } from '@/modules/mercado-livre/dominio';
@@ -21,19 +22,24 @@ const FILTROS: { status: StatusContestacao; rotulo: string; vazio: string }[] = 
   { status: 'ENVIADA', rotulo: 'Enviadas', vazio: 'Nenhuma contestação enviada ainda.' },
 ];
 
-type Props = { searchParams: Promise<{ status?: string | string[] }> };
+type Props = { searchParams: Promise<{ status?: string | string[]; empresa?: string | string[] }> };
 
-/** Spec §6.6 (extra do PDF, aprovado na spec): fila das contestações com o prazo do ML em destaque. Só o Gestor (§6.9). */
+/**
+ * Spec §6.6 (extra do PDF, aprovado na spec): fila das contestações com o prazo do ML em destaque. Só o Gestor (§6.9).
+ * (extra, E34) Da empresa ativa.
+ */
 export default async function PaginaContestacoes({ searchParams }: Props) {
-  await exigirPermissao('administrar');
+  const usuario = await exigirPermissao('administrar');
+  const parametros = await searchParams;
+  const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
   const modoBitbrain = configML().modo === 'bitbrain';
-  const pedido = primeiroValor((await searchParams).status);
+  const pedido = primeiroValor(parametros.status);
   const status: StatusContestacao = ehStatusContestacao(pedido) ? pedido : 'AGUARDANDO_GESTOR';
   const db = obterDb();
   const [lista, contagem, okPendentes] = await Promise.all([
-    listarContestacoes(db, status),
-    contarContestacoes(db),
-    modoBitbrain ? listarOkPendentes(db) : Promise.resolve([]),
+    listarContestacoes(db, escopo, status),
+    contarContestacoes(db, escopo),
+    modoBitbrain ? listarOkPendentes(db, escopo) : Promise.resolve([]),
   ]);
   const filtro = FILTROS.find((f) => f.status === status) ?? FILTROS[0];
   return (

@@ -6,6 +6,7 @@ import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
 import { obterFila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { alocarUnidadeProblema, incluirNoLote } from '@/modules/lotes/alocacao';
@@ -22,10 +23,11 @@ import {
   mensagemUnidadeEmLote,
   motivoSemDesfazer,
   motivoSemReabrir,
+  REABRIVEIS,
   situacaoContestacao,
 } from './correcoes-permitidas';
 import { chavePedido, codigosAtivosPorPedido, codigosNaoIdentificadosPorRastreio, mensagemRastreioNaoIdentificado } from './criar';
-import { type Canal, ehCanal, MOTIVOS_ITEM, ROTULO_CANAL, rotuloStatus, type DestinoItem, type MotivoItem, type StatusDevolucao, type StatusItem } from './dominio';
+import { type Canal, ehCanal, FLUXO_E34, MOTIVOS_ITEM, ROTULO_CANAL, rotuloStatus, type DestinoItem, type MotivoItem, type StatusDevolucao, type StatusItem } from './dominio';
 import { ErroDevolucao } from './erros';
 import { travandoComEsperaCurta } from './espera-da-linha';
 import { exigirSemNotaAtiva } from './excecoes';
@@ -59,7 +61,8 @@ export type CamposCorrigiveis = {
   itens?: { itemId: string; produtoRecebidoId?: string; observacao?: string }[];
 };
 
-const ANTES_DA_NF: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_NF'];
+/** (extra, E34) Os dois status da análise do Gestor entram onde a chegada se desfaz (contrato §4.3). */
+const ANTES_DA_NF: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'AGUARDANDO_NF'];
 const ENCERRADAS: readonly StatusDevolucao[] = ['CANCELADA', 'EXTRAVIADA', 'CONCLUIDA'];
 const LIMITE_OBSERVACOES = 1000;
 /** O mesmo limite da observação da unidade na conferência (`validarItem`). */
@@ -70,14 +73,29 @@ function exigirGestor(usuario: UsuarioSessao, mensagem: string): void {
   if (!pode(usuario.perfil, 'administrar')) throw new ErroDevolucao(mensagem);
 }
 
-/** A devolução travada até o fim da transação. Sem `incluirApagada`, a apagada não é achada. */
-async function travar(tx: DbOuTx, id: string, opcoes: { incluirApagada?: boolean } = {}) {
+/**
+ * A devolução travada até o fim da transação. Sem `incluirApagada`, a apagada não é achada. (extra, E34) Fora do acesso à
+ * empresa da devolução: "não encontrada", como o id que não existe (o Gestor acessa todas; a regra fica para quem mais vier).
+ */
+async function travar(tx: DbOuTx, id: string, usuario: UsuarioSessao, opcoes: { incluirApagada?: boolean } = {}) {
   if (!ehUuid(id)) throw new ErroDevolucao('Devolução não encontrada.');
+  await exigirAcessoDevolucao(tx, usuario, id);
   const [d] = await travandoComEsperaCurta(tx, () => tx
     .select({
       id: devolucoes.id,
       codigo: devolucoes.codigo,
       status: devolucoes.status,
+      fluxoVersao: devolucoes.fluxoVersao,
+      enviadaAnaliseEm: devolucoes.enviadaAnaliseEm,
+      enviadaAnalisePor: devolucoes.enviadaAnalisePor,
+      analisadaEm: devolucoes.analisadaEm,
+      analisadaPor: devolucoes.analisadaPor,
+      analiseObservacao: devolucoes.analiseObservacao,
+      editadaAposDecisaoEm: devolucoes.editadaAposDecisaoEm,
+      guardadaEm: devolucoes.guardadaEm,
+      guardadaPor: devolucoes.guardadaPor,
+      correcaoPedidaMotivo: devolucoes.correcaoPedidaMotivo,
+      correcaoPedidaEm: devolucoes.correcaoPedidaEm,
       canal: devolucoes.canal,
       origem: devolucoes.origem,
       pedidos: devolucoes.pedidosExternos,
@@ -103,6 +121,39 @@ type Travada = Awaited<ReturnType<typeof travar>>;
 
 function iso(data: Date | null): string | null {
   return data ? data.toISOString() : null;
+}
+
+/** (extra, E34) O que a análise do Gestor gravou na devolução e que reabrir e desfazer a chegada zeram (contrato §8.5). */
+const ANALISE_ZERADA = {
+  enviadaAnaliseEm: null,
+  enviadaAnalisePor: null,
+  analisadaEm: null,
+  analisadaPor: null,
+  analiseObservacao: null,
+  editadaAposDecisaoEm: null,
+  guardadaEm: null,
+  guardadaPor: null,
+  correcaoPedidaMotivo: null,
+  correcaoPedidaEm: null,
+} as const;
+
+/**
+ * (extra, E34) O retrato da análise para o evento (R8: "o retrato dos campos zerados"). Sem nada gravado (fluxo antigo),
+ * nada; com `null`, o retrato do depois (tudo vazio).
+ */
+function retratoDaAnalise(dev: Travada | null): Record<string, string | null> | undefined {
+  if (dev && !dev.enviadaAnaliseEm && !dev.analisadaEm && !dev.guardadaEm && !dev.correcaoPedidaEm && !dev.editadaAposDecisaoEm) return undefined;
+  return {
+    enviadaAnaliseEm: iso(dev?.enviadaAnaliseEm ?? null),
+    enviadaAnalisePor: dev?.enviadaAnalisePor ?? null,
+    analisadaEm: iso(dev?.analisadaEm ?? null),
+    analisadaPor: dev?.analisadaPor ?? null,
+    analiseObservacao: dev?.analiseObservacao ?? null,
+    editadaAposDecisaoEm: iso(dev?.editadaAposDecisaoEm ?? null),
+    guardadaEm: iso(dev?.guardadaEm ?? null),
+    guardadaPor: dev?.guardadaPor ?? null,
+    correcaoPedidaMotivo: dev?.correcaoPedidaMotivo ?? null,
+  };
 }
 
 async function unidadesDe(tx: DbOuTx, devolucaoId: string) {
@@ -200,6 +251,9 @@ function exigirConferenciaTerminada(status: StatusDevolucao): void {
   if (status === 'CANCELADA' || status === 'EXTRAVIADA') {
     throw new ErroDevolucao(`A devolução está ${rotuloStatus(status).toLowerCase()}: o estoque das unidades não muda mais.`);
   }
+  if (status === 'AGUARDANDO_ANALISE' || status === 'AGUARDANDO_GUARDAR') {
+    throw new ErroDevolucao('O Gestor ainda pode mudar a decisão na análise desta devolução: o estoque da unidade se escolhe lá.');
+  }
   throw new ErroDevolucao('A conferência desta devolução ainda não terminou: o estoque da unidade se escolhe na conferência.');
 }
 
@@ -235,7 +289,7 @@ export async function trocarDestinoItem(
     const [previa] = await tx.select({ devolucaoId: itensDevolucao.devolucaoId }).from(itensDevolucao).where(eq(itensDevolucao.id, itemId));
     if (!previa) throw new ErroDevolucao('Unidade não encontrada.');
     if (previa.devolucaoId !== devolucaoId) throw new ErroDevolucao('Unidade não encontrada nesta devolução.');
-    const dev = await travar(tx, previa.devolucaoId);
+    const dev = await travar(tx, previa.devolucaoId, usuario);
     exigirConferenciaTerminada(dev.status);
 
     // Ordem das travas igual à dos lotes (lote, depois unidade): quem move a unidade de lote trava o lote antes.
@@ -372,41 +426,61 @@ export async function trocarDestinoItem(
  * preenchido fica (destinos, motivos, campos e evidências); as unidades voltam a PENDENTE para quem abrir a conferência
  * continuar de onde estava. A contestação que espera o Gestor é descartada e volta no fim da nova conferência (a fila
  * ganha uma chave nova em `concluirConferencia`).
+ * (extra, E34; contrato §8.5) Vale também em Aguardando análise do Gestor e Aguardando guardar. Zera o que a análise
+ * gravou (envio, decisão, observação do Gestor, edição depois da decisão, guarda e pedido de correção) e, no fluxo novo
+ * (v2), solta o destino das unidades (o Gestor decide de novo; "Ausente" fica). As versões (`dados_versao`,
+ * `decisao_versao`) não voltam: só crescem. O evento guarda o retrato do que foi zerado (R8).
  */
 export async function reabrirConferencia(db: Db, devolucaoId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<ResultadoCorrecao> {
   exigirGestor(usuario, 'Só o Gestor reabre a conferência.');
   return db.transaction(async (tx) => {
-    const dev = await travar(tx, devolucaoId);
+    const dev = await travar(tx, devolucaoId, usuario);
     await esperarResultadoEmVoo(tx, dev);
     // A NF primeiro: na concluída com NF autorizada, o caminho é o Fiscal cancelar a NF (ela volta a Aguardando NF).
     await exigirSemNotaAtiva(tx, dev.id);
-    if (dev.status !== 'AGUARDANDO_NF') throw new ErroDevolucao('Só dá para reabrir a conferência de uma devolução Aguardando NF.');
-    exigirTransicao({ de: 'AGUARDANDO_NF', para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil });
+    if (!REABRIVEIS.includes(dev.status)) {
+      throw new ErroDevolucao('Só dá para reabrir a conferência de uma devolução Aguardando análise do Gestor, Aguardando guardar ou Aguardando NF.');
+    }
+    exigirTransicao({ de: dev.status, para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil });
     const unidades = await unidadesDe(tx, dev.id);
     exigirSemUnidadeEmLote(unidades, 'reabrir a conferência');
     await exigirContestacaoPermite(tx, dev, 'reabrir');
     for (const u of unidades) {
       if (u.status !== 'PENDENTE') exigirTransicaoItem({ de: u.status, para: 'PENDENTE', ator: usuario.perfil });
     }
-    await tx.update(itensDevolucao).set({ status: 'PENDENTE' }).where(eq(itensDevolucao.devolucaoId, dev.id));
+    const soltarDestino = dev.fluxoVersao === FLUXO_E34;
+    await tx
+      .update(itensDevolucao)
+      .set({
+        status: 'PENDENTE',
+        // v2: o Gestor decide de novo; a unidade ausente continua ausente (motivo AUSENTE sem destino).
+        ...(soltarDestino ? { destino: null, motivo: sql`case when ${itensDevolucao.motivo} = 'AUSENTE' then 'AUSENTE'::motivo_item else null end` } : {}),
+      })
+      .where(eq(itensDevolucao.devolucaoId, dev.id));
     await tx
       .update(devolucoes)
-      .set({ status: 'AGUARDANDO_CONFERENCIA', conferenteId: null, conferenciaIniciadaEm: null, conferidaEm: null, atualizadaEm: agora })
+      .set({ status: 'AGUARDANDO_CONFERENCIA', conferenteId: null, conferenciaIniciadaEm: null, conferidaEm: null, ...ANALISE_ZERADA, atualizadaEm: agora })
       .where(eq(devolucoes.id, dev.id));
     const { descartada, aviso } = await descartarContestacao(tx, dev.id);
     const ok = await okDaCorrecao(tx, dev, agora, usuario, 'Conferência reaberta pelo Gestor.');
+    const analiseAntes = retratoDaAnalise(dev);
     await registrarEvento(tx, {
       entidade: 'devolucao',
       entidadeId: dev.id,
       acao: 'conferencia_reaberta',
-      de: 'AGUARDANDO_NF',
+      de: dev.status,
       para: 'AGUARDANDO_CONFERENCIA',
       usuarioId: usuario.id,
       em: agora,
       dados: {
-        antes: comOkPendente({ status: 'AGUARDANDO_NF', conferenteId: dev.conferenteId, conferidaEm: iso(dev.conferidaEm) }, ok.okPendenteDescartado, 'OK'),
-        depois: comOkPendente({ status: 'AGUARDANDO_CONFERENCIA', conferenteId: null, conferidaEm: null }, ok.okPendenteDescartado, null),
+        antes: comOkPendente({ status: dev.status, conferenteId: dev.conferenteId, conferidaEm: iso(dev.conferidaEm), ...analiseAntes }, ok.okPendenteDescartado, 'OK'),
+        depois: comOkPendente(
+          { status: 'AGUARDANDO_CONFERENCIA', conferenteId: null, conferidaEm: null, ...(analiseAntes ? retratoDaAnalise(null) : {}) },
+          ok.okPendenteDescartado,
+          null,
+        ),
         unidades: unidades.length,
+        ...(soltarDestino ? { destinosSoltos: unidades.filter((u) => u.destino !== null).map((u) => ({ unidade: u.unidade, destino: u.destino, motivo: u.motivo })) } : {}),
         ...(descartada ? { contestacaoDescartada: descartada } : {}),
       },
     });
@@ -436,12 +510,14 @@ async function statusAntesDaChegada(tx: DbOuTx, devolucaoId: string): Promise<'P
 export async function desfazerChegada(db: Db, devolucaoId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<ResultadoCorrecao> {
   exigirGestor(usuario, 'Só o Gestor desfaz a chegada.');
   const { resultado, arquivos } = await db.transaction(async (tx) => {
-    const dev = await travar(tx, devolucaoId);
+    const dev = await travar(tx, devolucaoId, usuario);
     await esperarResultadoEmVoo(tx, dev);
     if (dev.naoIdentificada) throw new ErroDevolucao('O pacote não identificado não tem para onde voltar. Para tirá-lo da lista, apague-o.');
     await exigirSemNotaAtiva(tx, dev.id);
     if (!ANTES_DA_NF.includes(dev.status)) {
-      throw new ErroDevolucao('Só dá para desfazer a chegada de uma devolução Aguardando conferência, Em conferência ou Aguardando NF.');
+      throw new ErroDevolucao(
+        'Só dá para desfazer a chegada de uma devolução Aguardando conferência, Em conferência, Aguardando análise do Gestor, Aguardando guardar ou Aguardando NF.',
+      );
     }
     const para = await statusAntesDaChegada(tx, dev.id);
     exigirTransicao({ de: dev.status, para, ator: usuario.perfil });
@@ -468,10 +544,24 @@ export async function desfazerChegada(db: Db, devolucaoId: string, usuario: Usua
         entrouNaPlanilhaEm: null,
       })
       .where(eq(itensDevolucao.devolucaoId, dev.id));
-    const apagadas = await tx.delete(evidencias).where(eq(evidencias.devolucaoId, dev.id)).returning();
+    // (extra, E34) As fotos do chat não são da conferência: ficam (contrato §4.4).
+    const apagadas = await tx
+      .delete(evidencias)
+      .where(and(eq(evidencias.devolucaoId, dev.id), sql`${evidencias.tipo}::text <> 'CHAT'`))
+      .returning();
     await tx
       .update(devolucoes)
-      .set({ status: para, recebidaEm: null, recebidaPor: null, conferenteId: null, conferenciaIniciadaEm: null, conferidaEm: null, atualizadaEm: agora })
+      .set({
+        status: para,
+        recebidaEm: null,
+        recebidaPor: null,
+        conferenteId: null,
+        conferenciaIniciadaEm: null,
+        conferidaEm: null,
+        // (extra, E34) A análise do Gestor recomeça junto com a conferência.
+        ...ANALISE_ZERADA,
+        atualizadaEm: agora,
+      })
       .where(eq(devolucoes.id, dev.id));
     const { descartada, aviso } = await descartarContestacao(tx, dev.id);
     const ok = await okDaCorrecao(tx, dev, agora, usuario, 'Chegada desfeita pelo Gestor.');
@@ -545,7 +635,7 @@ export async function corrigirDados(
   if (new Set(itens.map((i) => i.itemId)).size !== itens.length) throw new ErroDevolucao('A mesma unidade veio duas vezes.');
 
   return db.transaction(async (tx) => {
-    const dev = await travar(tx, devolucaoId);
+    const dev = await travar(tx, devolucaoId, usuario);
     const antes: Record<string, unknown> = {};
     const depois: Record<string, unknown> = {};
     if (observacoes !== undefined && observacoes !== dev.observacoes) {
@@ -669,7 +759,7 @@ export async function corrigirDados(
 export async function apagarDevolucao(db: Db, devolucaoId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<ResultadoCorrecao> {
   exigirGestor(usuario, 'Só o Gestor apaga devoluções.');
   return db.transaction(async (tx) => {
-    const dev = await travar(tx, devolucaoId, { incluirApagada: true });
+    const dev = await travar(tx, devolucaoId, usuario, { incluirApagada: true });
     if (dev.apagadaEm) throw new ErroDevolucao('Esta devolução já está apagada.');
     await exigirSemNotaAtiva(tx, dev.id);
     exigirSemUnidadeEmLote(await unidadesDe(tx, dev.id), 'apagar a devolução');
@@ -708,7 +798,7 @@ export async function apagarDevolucao(db: Db, devolucaoId: string, usuario: Usua
 export async function restaurarDevolucao(db: Db, devolucaoId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<ResultadoCorrecao> {
   exigirGestor(usuario, 'Só o Gestor restaura devoluções.');
   return db.transaction(async (tx) => {
-    const dev = await travar(tx, devolucaoId, { incluirApagada: true });
+    const dev = await travar(tx, devolucaoId, usuario, { incluirApagada: true });
     if (!dev.apagadaEm) throw new ErroDevolucao('Esta devolução não está apagada.');
     if (dev.expurgadaEm) throw new ErroDevolucao('Esta devolução foi apagada de vez depois de 90 dias e não volta.');
     if (prazoVencido(dev.apagadaEm, agora)) throw new ErroDevolucao(MENSAGEM_PRAZO_VENCIDO);

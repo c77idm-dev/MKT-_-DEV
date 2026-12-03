@@ -3,17 +3,27 @@ import type { DbOuTx } from '@/db/client';
 import { contestacoesCanal, devolucoes, itensDevolucao, lotes, notasFiscais, produtos } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { situacaoContestacao, type DadosCorrecao } from './correcoes-permitidas';
 
 /**
  * (extra, E29) O que a seção "Corrigir (Gestor)" do detalhe precisa para mostrar só o que o status deixa: a devolução,
  * a NF de devolução ativa (em processamento ou autorizada) e cada unidade com o produto recebido e o lote. A apagada não
- * é achada (ela não tem a seção).
+ * é achada (ela não tem a seção). (extra, E34) Fora do acesso à empresa, também não (null).
  */
-export async function obterDadosCorrecao(db: DbOuTx, devolucaoId: string): Promise<DadosCorrecao | null> {
+export async function obterDadosCorrecao(db: DbOuTx, usuario: UsuarioSessao, devolucaoId: string): Promise<DadosCorrecao | null> {
   if (!ehUuid(devolucaoId)) return null;
+  try {
+    await exigirAcessoDevolucao(db, usuario, devolucaoId);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
   const [d] = await db
     .select({
+      empresaId: devolucoes.empresaId,
       status: devolucoes.status,
       naoIdentificada: devolucoes.naoIdentificada,
       origem: devolucoes.origem,

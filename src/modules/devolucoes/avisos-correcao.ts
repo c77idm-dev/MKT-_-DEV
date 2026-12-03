@@ -8,6 +8,8 @@ export const AVISOS_CORRECAO = {
   contestacao_pedida: 'O envio da contestação desta devolução ao Mercado Livre já foi pedido: ela continua lá.',
   contestacao_pedida_cancelada: 'O envio da contestação ao Mercado Livre tinha sido pedido, mas a devolução foi cancelada ou marcada como extraviada, então ele não vai.',
   ok_enviado: 'O "OK" desta devolução já foi dado ao Mercado Livre e não volta: uma contestação aberta agora pode ser recusada lá.',
+  // (extra, E34) "Mudar de empresa" numa devolução do ML cuja conta é de outra empresa.
+  conta_ml_outra_empresa: 'A conta do Mercado Livre desta devolução é de outra empresa. A sincronização não muda a empresa de volta. (extra)',
 } as const;
 
 export type ChaveAviso = keyof typeof AVISOS_CORRECAO;

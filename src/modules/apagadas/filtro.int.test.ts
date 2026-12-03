@@ -30,6 +30,8 @@ import { contarRespostasParaDarNoML, listarOkPendentes } from '@/modules/mercado
 import { listarRetiradas, obterRetirada } from '@/modules/retiradas/consultas';
 import { biparProduto, criarRetirada, situacaoParaEnvio } from '@/modules/retiradas/retiradas';
 import { listarVoltaAoArmazem, resumirVoltaAoArmazem } from '@/modules/volta-armazem/consulta';
+import type { Escopo } from '@/modules/empresas/tipos';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarContestacaoTeste, criarNotaRejeitadaTeste } from '../../../tests/helpers/fabricas-acabamento';
 import { criarDevolucaoChegada } from '../../../tests/helpers/fabricas-conferencia';
@@ -43,11 +45,14 @@ const AGORA = new Date('2026-11-27T15:00:00Z');
 const HOJE = { de: '2026-11-27', ate: '2026-11-27' };
 let operador: UsuarioSessao;
 let gestor: UsuarioSessao;
+/** (E34) O escopo da empresa padrão dos testes. */
+let escopo: Escopo;
 
 beforeEach(async () => {
   await limparTabelas(sql);
   operador = await criarUsuarioTeste(db, 'OPERADOR');
   gestor = await criarUsuarioTeste(db, 'GESTOR');
+  escopo = await escopoPadraoTeste(db, gestor);
 });
 afterAll(() => sql.end());
 
@@ -69,12 +74,12 @@ describe('quadro, etapas, busca e contagens (E29: nada mostra o que está apagad
     const visivel = await criarDevolucaoTeste(db, operador);
     const apagada = await criarDevolucaoTeste(db, operador);
     await esconder(apagada.id);
-    const busca = await buscarDevolucoes(db, {});
+    const busca = await buscarDevolucoes(db, escopo, {});
     expect(busca.devolucoes.map((d) => d.codigo)).toEqual([visivel.codigo]);
     expect(busca.total).toBe(1);
-    const porId = await buscarDevolucoes(db, {}, { ids: [visivel.id, apagada.id] });
+    const porId = await buscarDevolucoes(db, escopo, {}, { ids: [visivel.id, apagada.id] });
     expect(porId.devolucoes.map((d) => d.codigo)).toEqual([visivel.codigo]);
-    const quadro = await montarQuadro(db, AGORA);
+    const quadro = await montarQuadro(db, escopo, AGORA);
     expect(quadro[0].total).toBe(1);
     expect(quadro[0].cartoes.map((c) => c.codigo)).toEqual([visivel.codigo]);
   });
@@ -83,7 +88,7 @@ describe('quadro, etapas, busca e contagens (E29: nada mostra o que está apagad
     await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
     const apagada = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }, { destino: 'PROBLEMA' }] });
     await esconder(apagada.id);
-    expect(await contarEstoque(db)).toEqual({ bom: 1, problema: 0 });
+    expect(await contarEstoque(db, escopo)).toEqual({ bom: 1, problema: 0 });
   });
 
   it('contarAfetamReputacao ignora a apagada', async () => {
@@ -92,7 +97,7 @@ describe('quadro, etapas, busca e contagens (E29: nada mostra o que está apagad
       await db.insert(reclamacoesMl).values({ claimId: `5100000${i}`, devolucaoId: d.id, afetaReputacao: 'AFETA', sincronizadaEm: AGORA });
       if (esconde) await esconder(d.id);
     }
-    expect(await contarAfetamReputacao(db)).toBe(1);
+    expect(await contarAfetamReputacao(db, escopo)).toBe(1);
   });
 });
 
@@ -113,13 +118,13 @@ describe('alertas do painel', () => {
       ids.push({ visivel: esconde ? '' : d.id, apagada: esconde ? d.id : '' });
     }
     const visivel = ids[0].visivel;
-    expect(await devolucoesComPrazoVencendo(db, AGORA)).toEqual([visivel]);
-    expect(await devolucoesEntreguesSemLeitura(db, AGORA)).toEqual([visivel]);
-    expect((await notasRejeitadas(db)).devolucaoIds).toEqual([visivel]);
-    expect(await contestacoesComPrazoVencendo(db, AGORA)).toHaveLength(1);
-    expect(await devolucoesComMLEncerradoAposChegada(db, AGORA)).toEqual([visivel]);
-    expect(await devolucoesComAlertaLote(db, AGORA)).toEqual([visivel]);
-    expect(await contarSemFornecedor(db)).toBe(1);
+    expect(await devolucoesComPrazoVencendo(db, escopo, AGORA)).toEqual([visivel]);
+    expect(await devolucoesEntreguesSemLeitura(db, escopo, AGORA)).toEqual([visivel]);
+    expect((await notasRejeitadas(db, escopo)).devolucaoIds).toEqual([visivel]);
+    expect(await contestacoesComPrazoVencendo(db, escopo, AGORA)).toHaveLength(1);
+    expect(await devolucoesComMLEncerradoAposChegada(db, escopo, AGORA)).toEqual([visivel]);
+    expect(await devolucoesComAlertaLote(db, escopo, AGORA)).toEqual([visivel]);
+    expect(await contarSemFornecedor(db, escopo)).toBe(1);
     const semFornecedor = await listarSemFornecedor(db);
     expect(semFornecedor.total).toBe(1);
     expect(semFornecedor.unidades).toHaveLength(1);
@@ -196,9 +201,9 @@ describe('planilha Volta ao armazém', () => {
     const rVisivel = await criarRetiradaTeste(db, operador, { itens: [{ descricao: 'Fone', eanLido: '789', quantidade: 2 }], concluidaEm: AGORA });
     const rApagada = await criarRetiradaTeste(db, operador, { itens: [{ descricao: 'Mouse', eanLido: '790', quantidade: 5 }], concluidaEm: AGORA });
     await esconderRetirada(rApagada.id);
-    const linhas = await listarVoltaAoArmazem(db, HOJE);
+    const linhas = await listarVoltaAoArmazem(db, escopo, HOJE);
     expect(linhas.map((l) => l.origem).sort()).toEqual([visivel.codigo, rVisivel.codigo].sort());
-    expect(await resumirVoltaAoArmazem(db, HOJE)).toEqual({ linhas: 2, unidades: 3 });
+    expect(await resumirVoltaAoArmazem(db, escopo, HOJE)).toEqual({ linhas: 2, unidades: 3 });
   });
 });
 
@@ -209,10 +214,10 @@ describe('contestações e respostas para dar no ML', () => {
     await criarContestacaoTeste(db, visivel.id, { status: 'AGUARDANDO_GESTOR', prazo: null });
     const escondida = await criarContestacaoTeste(db, apagada.id, { status: 'AGUARDANDO_GESTOR', prazo: null });
     await esconder(apagada.id);
-    expect((await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).map((c) => c.codigo)).toEqual([visivel.codigo]);
-    expect((await contarContestacoes(db)).AGUARDANDO_GESTOR).toBe(1);
-    expect(await obterContestacao(db, escondida.id, AGORA)).toBeNull();
-    expect(await contarRespostasParaDarNoML(db)).toBe(1);
+    expect((await listarContestacoes(db, escopo, 'AGUARDANDO_GESTOR', AGORA)).map((c) => c.codigo)).toEqual([visivel.codigo]);
+    expect((await contarContestacoes(db, escopo)).AGUARDANDO_GESTOR).toBe(1);
+    expect(await obterContestacao(db, gestor, escondida.id, AGORA)).toBeNull();
+    expect(await contarRespostasParaDarNoML(db, escopo)).toBe(1);
   });
 
   it('o "OK" pendente da apagada sai da lista e da contagem', async () => {
@@ -221,8 +226,8 @@ describe('contestações e respostas para dar no ML', () => {
       await db.insert(reclamacoesMl).values({ claimId: `5200000${i}`, devolucaoId: d.id, respostaPendente: 'OK', sincronizadaEm: AGORA });
       if (esconde) await esconder(d.id);
     }
-    expect(await listarOkPendentes(db, AGORA)).toHaveLength(1);
-    expect(await contarRespostasParaDarNoML(db)).toBe(1);
+    expect(await listarOkPendentes(db, escopo, AGORA)).toHaveLength(1);
+    expect(await contarRespostasParaDarNoML(db, escopo)).toBe(1);
   });
 });
 
@@ -231,7 +236,7 @@ describe('retiradas do Full', () => {
     const visivel = await criarRetiradaTeste(db, operador, { itens: [] });
     const apagada = await criarRetiradaTeste(db, operador, { itens: [] });
     await esconderRetirada(apagada.id);
-    const lista = await listarRetiradas(db, { pagina: 1 });
+    const lista = await listarRetiradas(db, escopo, { pagina: 1 });
     expect(lista.retiradas.map((r) => r.codigo)).toEqual([visivel.codigo]);
     expect(lista.total).toBe(1);
     expect(await obterRetirada(db, apagada.codigo)).toBeNull();

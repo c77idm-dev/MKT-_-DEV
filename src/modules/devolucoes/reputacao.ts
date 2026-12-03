@@ -2,6 +2,8 @@ import { and, count, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes } from '@/db/schema';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
+import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
+import type { Escopo } from '@/modules/empresas/tipos';
 import { STATUS_DEVOLUCAO, type StatusDevolucao } from './dominio';
 
 const ENCERRADAS: readonly StatusDevolucao[] = ['CONCLUIDA', 'CANCELADA', 'EXTRAVIADA'];
@@ -28,8 +30,12 @@ export function condicaoAfetaReputacao(comStatusEscolhido = false): SQL {
   return and(ULTIMA_RECLAMACAO_AFETA, inArray(devolucoes.status, [...STATUS_EM_ANDAMENTO])) as SQL;
 }
 
-/** (extra) O número do botão "Afetam a reputação" do Fluxo, numa consulta só. */
-export async function contarAfetamReputacao(db: DbOuTx): Promise<number> {
-  const [{ total }] = await db.select({ total: count() }).from(devolucoes).where(and(condicaoAfetaReputacao(), devolucaoVisivel));
+/** (extra) O número do botão "Afetam a reputação" do Fluxo, numa consulta só. (extra, E34) Da empresa do escopo. */
+export async function contarAfetamReputacao(db: DbOuTx, escopo: Escopo): Promise<number>;
+/** @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `fluxo/page.tsx` (Frente D) até a integração. */
+export async function contarAfetamReputacao(db: DbOuTx): Promise<number>;
+export async function contarAfetamReputacao(db: DbOuTx, escopo?: Escopo): Promise<number> {
+  const daEmpresa = escopo ? devolucaoNoEscopo(escopo) : devolucaoVisivel;
+  const [{ total }] = await db.select({ total: count() }).from(devolucoes).where(and(condicaoAfetaReputacao(), daEmpresa));
   return total;
 }

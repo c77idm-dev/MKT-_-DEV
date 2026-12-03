@@ -8,16 +8,19 @@ import { criarContestacaoTeste, criarExecucaoBackupTeste, criarFalhaTeste } from
 import { configBitbrainTeste, contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
 import { contaMLTeste, devolucaoMLConferidaTeste } from '../../../tests/helpers/fabricas-ml';
 import { usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { carregarAlertas, detalhesDosAlertas, type FontesAlertas } from './alertas';
 
 const { db, sql } = criarDbTeste();
 const AGORA = new Date('2026-11-20T12:00:00Z');
 const semDisco: FontesAlertas = { usoDisco: async () => null };
+/** (E34) O escopo da empresa padrão dos testes, com um usuário do perfil. */
+const escopoDo = async (perfil: 'OPERADOR' | 'FISCAL' | 'GESTOR') => escopoPadraoTeste(db, await criarUsuarioTeste(db, perfil));
 beforeEach(() => limparTabelas(sql));
 afterAll(() => sql.end());
 
 const ids = async (perfil: 'OPERADOR' | 'FISCAL' | 'GESTOR', fontes: FontesAlertas = semDisco) =>
-  (await carregarAlertas(db, perfil, AGORA, fontes)).map((a) => a.id);
+  (await carregarAlertas(db, await escopoDo(perfil), AGORA, fontes)).map((a) => a.id);
 
 describe('carregarAlertas', () => {
   it('sem nada pendente, nenhum alerta', async () => {
@@ -38,7 +41,7 @@ describe('carregarAlertas', () => {
     await criarFalhaTeste(db);
     await criarExecucaoBackupTeste(db, { situacao: 'OK', iniciadoEm: new Date('2026-11-19T05:30:00Z') });
     const cheio = { usoDisco: async () => ({ totalBytes: 100, livreBytes: 8 }) };
-    const alertas = await carregarAlertas(db, 'GESTOR', AGORA, cheio);
+    const alertas = await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, cheio);
     expect(alertas.map((a) => [a.id, a.quantidade, a.detalhe])).toEqual([
       ['falhas', 2, null],
       ['backup', null, null],
@@ -56,10 +59,10 @@ describe('carregarAlertas', () => {
     const outra = await criarDevolucaoTeste(db, operador);
     await criarContestacaoTeste(db, outra.id, { status: 'AGUARDANDO_GESTOR', prazo: new Date('2026-11-20T18:00:00Z') });
     const quantidade = async (perfil: 'OPERADOR' | 'GESTOR') =>
-      (await carregarAlertas(db, perfil, AGORA, semDisco)).find((a) => a.id === 'prazo_ml')?.quantidade;
+      (await carregarAlertas(db, await escopoDo(perfil), AGORA, semDisco)).find((a) => a.id === 'prazo_ml')?.quantidade;
     expect(await quantidade('OPERADOR')).toBe(1);
     expect(await quantidade('GESTOR')).toBe(2);
-    const [detalhe] = await detalhesDosAlertas(db, 'GESTOR', AGORA);
+    const [detalhe] = await detalhesDosAlertas(db, await escopoDo('GESTOR'), AGORA);
     expect(detalhe).toMatchObject({ id: 'prazo_ml', devolucaoIds: [d.id] });
     expect(detalhe.links).toEqual([{ texto: `Contestação da ${outra.codigo}`, href: expect.stringMatching(/^\/contestacoes\//) }]);
   });
@@ -74,7 +77,7 @@ describe('modo bitbrain (integração de 18/11, D10)', () => {
     await processarResultadoConferencia(db, d.id, AGORA, configBitbrainTeste());
     const outra = await criarDevolucaoTeste(db, await criarUsuarioTeste(db), { canal: 'MERCADO_LIVRE' });
     await criarContestacaoTeste(db, outra.id, { status: 'FALHOU', prazo: new Date('2026-12-30T12:00:00Z') });
-    const alerta = (await carregarAlertas(db, 'GESTOR', AGORA, semDisco)).find((a) => a.id === 'respostas_ml');
+    const alerta = (await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, semDisco)).find((a) => a.id === 'respostas_ml');
     expect(alerta).toMatchObject({ titulo: 'Respostas para dar no ML', quantidade: 2, href: '/contestacoes' });
     expect(await ids('OPERADOR')).not.toContain('respostas_ml');
   });
@@ -83,7 +86,7 @@ describe('modo bitbrain (integração de 18/11, D10)', () => {
     await contasFalsasTeste(db, { recebe: ['loja-falsa-1', 'loja-falsa-2'] });
     await db.update(contasBitbrain).set({ ultimaSincronizacaoEm: new Date('2026-11-20T10:00:00Z'), atualizadaEm: new Date('2026-11-20T09:00:00Z') });
     await db.update(contasBitbrain).set({ disponivel: false }).where(eq(contasBitbrain.empresa, 'loja-falsa-2'));
-    const alertas = await carregarAlertas(db, 'GESTOR', AGORA, semDisco);
+    const alertas = await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, semDisco);
     expect(alertas.find((a) => a.id === 'sincronizacao_ml')?.quantidade).toBe(1);
     expect(alertas.find((a) => a.id === 'conta_bitbrain_indisponivel')).toMatchObject({ titulo: 'Conta do ML indisponível no Bitbrain', quantidade: 1 });
   });

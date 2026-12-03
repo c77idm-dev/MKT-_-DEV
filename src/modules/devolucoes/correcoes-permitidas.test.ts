@@ -43,24 +43,34 @@ describe('correcoesPermitidas (E29: cada correção só quando o status deixa)',
     expect(emCada(STATUS_DEVOLUCAO, 'trocarEstoque')).toEqual(['AGUARDANDO_NF', 'CONCLUIDA']);
   });
 
-  it('reabrir a conferência: só em Aguardando NF, sem NF ativa e sem unidade em lote', () => {
-    expect(emCada(STATUS_DEVOLUCAO, 'reabrir')).toEqual(['AGUARDANDO_NF']);
+  it('reabrir a conferência: Aguardando NF e (E34) Aguardando análise e Aguardando guardar, sem NF ativa e sem unidade em lote', () => {
+    expect(emCada(STATUS_DEVOLUCAO, 'reabrir')).toEqual(['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'AGUARDANDO_NF']);
     expect(correcoesPermitidas(dados({ notaAtiva: 'AUTORIZADA' })).reabrir).toBe(false);
     expect(correcoesPermitidas(dados({ notaAtiva: 'PROCESSANDO' })).reabrir).toBe(false);
     expect(correcoesPermitidas(dados({ unidades: [unidade({ loteCodigo: 'LOT-000001', loteStatus: 'ABERTO', status: 'EM_LOTE' })] })).reabrir).toBe(false);
   });
 
-  it('desfazer a chegada: Aguardando conferência, Em conferência e Aguardando NF, menos a não identificada', () => {
-    expect(emCada(STATUS_DEVOLUCAO, 'desfazer')).toEqual(['AGUARDANDO_CONFERENCIA', 'AGUARDANDO_NF', 'EM_CONFERENCIA']);
+  it('desfazer a chegada: Aguardando conferência, Em conferência, (E34) os dois status da análise e Aguardando NF, menos a não identificada', () => {
+    expect(emCada(STATUS_DEVOLUCAO, 'desfazer')).toEqual(['AGUARDANDO_ANALISE', 'AGUARDANDO_CONFERENCIA', 'AGUARDANDO_GUARDAR', 'AGUARDANDO_NF', 'EM_CONFERENCIA']);
     expect(emCada(STATUS_DEVOLUCAO, 'desfazer', { naoIdentificada: true })).toEqual([]);
     expect(correcoesPermitidas(dados({ notaAtiva: 'AUTORIZADA' })).desfazer).toBe(false);
     expect(correcoesPermitidas(dados({ unidades: [unidade({ loteCodigo: 'LOT-000001', loteStatus: 'ABERTO', status: 'EM_LOTE' })] })).desfazer).toBe(false);
   });
 
   it('cancelar ou extraviar: só com a conferência por terminar; em Aguardando NF some e a dica manda reabrir a conferência', () => {
-    expect(emCada(STATUS_DEVOLUCAO, 'encerrar')).toEqual(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'PENDENTE_CHEGADA']);
+    expect(emCada(STATUS_DEVOLUCAO, 'encerrar')).toEqual(['AGUARDANDO_ANALISE', 'AGUARDANDO_CONFERENCIA', 'AGUARDANDO_GUARDAR', 'EM_CONFERENCIA', 'PENDENTE_CHEGADA']);
     expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_NF' })).dicaEncerrar).toBe('Para cancelar uma devolução já conferida, reabra a conferência primeiro.');
     expect(correcoesPermitidas(dados({ status: 'EM_CONFERENCIA' })).dicaEncerrar).toBeNull();
+  });
+
+  it('(E34) mudar a empresa: em qualquer status, menos com unidade em lote', () => {
+    expect(emCada(STATUS_DEVOLUCAO, 'mudarEmpresa')).toEqual([...STATUS_DEVOLUCAO].sort());
+    expect(correcoesPermitidas(dados({ unidades: [unidade({ loteCodigo: 'LOT-000001', loteStatus: 'ABERTO', status: 'EM_LOTE' })] })).mudarEmpresa).toBe(false);
+  });
+
+  it('(E34) o marketplace também se corrige em Aguardando análise e Aguardando guardar (a resposta ao ML só sai no "Guardei")', () => {
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_ANALISE' })).editarCanal).toBe(true);
+    expect(correcoesPermitidas(dados({ status: 'AGUARDANDO_GUARDAR' })).editarCanal).toBe(true);
   });
 
   it('apagar: em qualquer status, sem NF ativa e sem unidade em lote', () => {

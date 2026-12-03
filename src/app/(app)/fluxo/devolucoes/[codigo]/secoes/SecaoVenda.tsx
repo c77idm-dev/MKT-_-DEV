@@ -9,8 +9,8 @@ import type { PropsSecao } from './tipos';
  * Seção "Venda (extra)" do detalhe da devolução (emenda E27): a ficha da venda do ML. Some fora do canal ML. O valor
  * aparece para todos que veem a devolução (decisão do usuário).
  */
-export async function SecaoVenda({ devolucaoId }: PropsSecao): Promise<ReactNode> {
-  const ficha = await fichaDaDevolucao(obterDb(), devolucaoId);
+export async function SecaoVenda({ devolucaoId, usuario }: PropsSecao): Promise<ReactNode> {
+  const ficha = await fichaDaDevolucao(obterDb(), usuario, devolucaoId);
   if (!ficha) return null;
   return (
     <section aria-labelledby="titulo-venda" className={`${CARTAO} flex flex-col gap-3`}>

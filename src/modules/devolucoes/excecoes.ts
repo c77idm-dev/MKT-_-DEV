@@ -6,6 +6,7 @@ import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { idsDosProdutos } from '@/modules/catalogo/produtos';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { descartarOkPendente } from '@/modules/mercado-livre/resultado';
 import type { ResultadoCorrecao } from './correcoes';
@@ -48,7 +49,14 @@ export async function exigirSemNotaAtiva(tx: DbOuTx, devolucaoId: string): Promi
  * Onde o Gestor cancela ou marca como extraviada: antes da chegada (spec §5.2) e, desde a E29 (extra), enquanto a
  * conferência não terminou. Em Aguardando NF não: reabre-se a conferência antes (decisão do usuário de 30/11).
  */
-const ENCERRAVEIS: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
+const ENCERRAVEIS: readonly StatusDevolucao[] = [
+  'PENDENTE_CHEGADA',
+  'AGUARDANDO_CONFERENCIA',
+  'EM_CONFERENCIA',
+  // (extra, E34) Antes do "Guardei" o produto ainda não está no estoque (contrato §4.3).
+  'AGUARDANDO_ANALISE',
+  'AGUARDANDO_GUARDAR',
+];
 const MENSAGEM_SO_GESTOR = 'Só o Gestor cancela ou marca como extraviada uma devolução.';
 
 /**
@@ -73,6 +81,8 @@ export async function encerrarPendente(
   if (motivo.length > 500) throw new ErroDevolucao('Motivo: no máximo 500 caracteres.');
   if (!ehUuid(id)) throw new ErroDevolucao('Devolução não encontrada.');
   return db.transaction(async (tx) => {
+    // (extra, E34) Fora do acesso à empresa da devolução: "não encontrada", como o id que não existe.
+    await exigirAcessoDevolucao(tx, usuario, id);
     const [d] = await travandoComEsperaCurta(tx, () =>
       tx
         .select({ status: devolucoes.status, conferenteId: devolucoes.conferenteId })
@@ -85,7 +95,7 @@ export async function encerrarPendente(
       throw new ErroDevolucao(
         d.status === 'AGUARDANDO_NF'
           ? 'Para cancelar uma devolução já conferida, reabra a conferência primeiro.'
-          : 'Só dá para cancelar ou marcar como extraviada uma devolução Pendente de chegada, em Aguardando conferência ou Em conferência.',
+          : 'Só dá para cancelar ou marcar como extraviada uma devolução Pendente de chegada, em Aguardando conferência, Em conferência, Aguardando análise do Gestor ou Aguardando guardar.',
       );
     }
     exigirTransicao({ de: d.status, para, ator: usuario.perfil }, MENSAGEM_SO_GESTOR);
@@ -141,6 +151,7 @@ export async function identificarDevolucao(
 ): Promise<void> {
   if (!pode(usuario.perfil, 'administrar')) throw new ErroDevolucao('Só o Gestor identifica um pacote não identificado.');
   if (!ehUuid(id)) throw new ErroDevolucao('Devolução não encontrada.');
+  await exigirAcessoDevolucao(db, usuario, id);
   const { dados, erros } = validarNovaDevolucao(entrada, { exigirItens: false });
   if (!dados) throw new ErroDevolucao(erros.join('; '));
   // Conferência de pedido duplicado fora da transação: padrão aceito (PF7), a corrida é estreita e o Gestor revê.

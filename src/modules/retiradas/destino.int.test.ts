@@ -6,6 +6,7 @@ import { evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarEventos } from '@/modules/historico/eventos';
 import { listarVoltaAoArmazem, resumirVoltaAoArmazem } from '@/modules/volta-armazem/consulta';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
@@ -150,7 +151,7 @@ describe('concluirRetirada com o destino (E30)', () => {
     expect(fone.entrouNaPlanilhaEm).toEqual(DIA_16);
     expect(cabo.entrouNaPlanilhaEm).toBeNull();
     expect(await descricoes(D16)).toEqual(['Fone']);
-    expect(await resumirVoltaAoArmazem(db, D16)).toEqual({ linhas: 1, unidades: 1 });
+    expect(await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), D16)).toEqual({ linhas: 1, unidades: 1 });
   });
 
   it('reabrir e concluir de novo mantém a data da primeira conclusão do item Bom', async () => {
@@ -240,15 +241,15 @@ describe('listarProblemasDeRetiradas (E30)', () => {
     const apagada = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '4', descricao: 'Teclado', quantidade: 1, destino: 'PROBLEMA', motivo: 'USADO' }], concluidaEm: DIA_16 });
     await apagarRetirada(db, apagada.id, gestor);
 
-    const todos = await listarProblemasDeRetiradas(db, { pagina: 1 });
+    const todos = await listarProblemasDeRetiradas(db, await escopoPadraoTeste(db), { pagina: 1 });
     expect(todos.total).toBe(2);
     expect(todos.itens.map((i) => [i.retiradaCodigo, i.descricao, i.quantidade, i.motivo, i.observacao])).toEqual([
       [b.codigo, 'Mouse', 1, 'USADO', null],
       [a.codigo, 'Fone', 2, 'AVARIADO', 'rasgado'],
     ]);
-    expect((await listarProblemasDeRetiradas(db, { pagina: 1, motivo: 'USADO' })).itens.map((i) => i.descricao)).toEqual(['Mouse']);
-    expect((await listarProblemasDeRetiradas(db, { pagina: 1, codigo: a.codigo.toLowerCase() })).itens.map((i) => i.descricao)).toEqual(['Fone']);
-    expect((await listarProblemasDeRetiradas(db, { pagina: 1, codigo: '%' })).total).toBe(0);
+    expect((await listarProblemasDeRetiradas(db, await escopoPadraoTeste(db), { pagina: 1, motivo: 'USADO' })).itens.map((i) => i.descricao)).toEqual(['Mouse']);
+    expect((await listarProblemasDeRetiradas(db, await escopoPadraoTeste(db), { pagina: 1, codigo: a.codigo.toLowerCase() })).itens.map((i) => i.descricao)).toEqual(['Fone']);
+    expect((await listarProblemasDeRetiradas(db, await escopoPadraoTeste(db), { pagina: 1, codigo: '%' })).total).toBe(0);
   });
 });
 
@@ -256,7 +257,7 @@ describe('retiradas antigas e a migração 0020', () => {
   it('a retirada conferida sem escolha (a de antes da E30) segue Bom e na planilha', async () => {
     const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '1', descricao: 'Fone', quantidade: 3 }], concluidaEm: DIA_16 });
     expect((await itens(r.id))[0].destino).toBe('BOM');
-    expect(await resumirVoltaAoArmazem(db, D16)).toEqual({ linhas: 1, unidades: 3 });
+    expect(await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), D16)).toEqual({ linhas: 1, unidades: 3 });
   });
 
   it('o backfill marca BOM só os itens das retiradas Conferidas; os da Aberta ficam não decididos', async () => {
@@ -337,9 +338,9 @@ describe('dividir e juntar o item (E30, extra)', () => {
     await expect(concluirRetirada(db, r.id, operador)).rejects.toThrow('Escolha o destino do item que falta');
     await decidirDestinoItem(db, r.id, r.item.id, { destino: 'BOM' }, operador);
     await concluirRetirada(db, r.id, operador, DIA_16);
-    expect(await resumirVoltaAoArmazem(db, D16)).toEqual({ linhas: 1, unidades: 4 });
+    expect(await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), D16)).toEqual({ linhas: 1, unidades: 4 });
     expect((await listarVoltaAoArmazem(db, D16)).map((l) => [l.descricao, l.quantidade])).toEqual([['Fone', 4]]);
-    expect((await listarProblemasDeRetiradas(db, { pagina: 1 })).itens.map((i) => [i.quantidade, i.motivo])).toEqual([[1, 'USADO']]);
+    expect((await listarProblemasDeRetiradas(db, await escopoPadraoTeste(db), { pagina: 1 })).itens.map((i) => [i.quantidade, i.motivo])).toEqual([[1, 'USADO']]);
   });
 
   it('recusa: quantidade inválida, item com 1 unidade, sem motivo, outra retirada, perfil, retirada conferida ou apagada', async () => {
@@ -446,7 +447,7 @@ describe('dividir e juntar o item (E30, extra)', () => {
     expect(linhas).toHaveLength(a.status === 'fulfilled' ? 2 : 1);
     expect((await obterRetirada(db, r.codigo))?.situacao).toBe('CONFERIDA');
     const bom = linhas.filter((i) => i.destino === 'BOM').reduce((n, i) => n + i.quantidade, 0);
-    expect((await resumirVoltaAoArmazem(db, D16)).unidades).toBe(bom);
+    expect((await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), D16)).unidades).toBe(bom);
   });
 
   it('o Gestor troca o destino por linha na retirada conferida com o item dividido', async () => {
@@ -457,7 +458,7 @@ describe('dividir e juntar o item (E30, extra)', () => {
     await trocarDestinoItemRetirada(db, r.id, novoItemId, { destino: 'BOM' }, gestor, DIA_18);
     // Problema → Bom depois da conclusão: a linha entra com a data da conclusão (como na devolução).
     expect((await listarVoltaAoArmazem(db, D16)).map((l) => l.quantidade).sort()).toEqual([1, 4]);
-    expect((await resumirVoltaAoArmazem(db, D18)).unidades).toBe(0);
+    expect((await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), D18)).unidades).toBe(0);
   });
 });
 

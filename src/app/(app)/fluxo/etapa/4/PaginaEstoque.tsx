@@ -12,6 +12,7 @@ import { buscarDevolucoes } from '@/modules/devolucoes/busca';
 import { ETAPAS } from '@/modules/devolucoes/etapas';
 import { filtrosParaQuery, lerFiltros, POR_PAGINA_DEVOLUCOES } from '@/modules/devolucoes/filtros';
 import { contarEstoque } from '@/modules/devolucoes/quadro';
+import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 import { pendenciasFiscais } from '@/modules/fiscal/configuracao';
 import { ABAS_ESTOQUE, type DestinoEstoque } from '@/modules/fiscal/dominio';
 import { MENSAGEM_ERRO_XMLS, periodoDoMesAtual } from '@/modules/fiscal/periodo';
@@ -25,14 +26,16 @@ const ABA = 'flex min-h-11 items-center justify-center rounded-full border px-4 
 export async function PaginaEstoque({ aba, searchParams }: { aba: DestinoEstoque; searchParams: Promise<ParametrosBusca> }) {
   const usuario = await exigirOuBancada('acompanhar'); // (E29) o Operador vai para a Bancada
   const parametros = await searchParams;
+  // (extra, E34) Da empresa ativa.
+  const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
   const filtros = lerFiltros(parametros);
   const pagina = lerPagina(parametros);
   const atual = ABAS_ESTOQUE.find((a) => a.destino === aba) ?? ABAS_ESTOQUE[0];
   const podeEmitir = pode(usuario.perfil, 'gerir_fiscal');
   const db = obterDb();
   const [{ devolucoes, total }, contagem, pendencias] = await Promise.all([
-    buscarDevolucoes(db, filtros, { status: ['AGUARDANDO_NF'], destino: aba, ordem: 'recentes', pagina }),
-    contarEstoque(db),
+    buscarDevolucoes(db, escopo, filtros, { status: ['AGUARDANDO_NF'], destino: aba, ordem: 'recentes', pagina }),
+    contarEstoque(db, escopo),
     podeEmitir ? pendenciasFiscais(db) : Promise.resolve<string[]>([]),
   ]);
   const totais = { BOM: contagem.bom, PROBLEMA: contagem.problema };

@@ -26,6 +26,7 @@ import { criarDevolucaoNoEstoqueTeste, inserirNotaVendaTeste } from '../../../te
 import { dadosDevolucaoMLTeste, devolucaoExternaTeste, fotoTeste } from '../../../tests/helpers/fabricas-ml';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { listarApagadas } from './consultas';
 import { expurgarApagadas } from './expurgo';
 
@@ -151,7 +152,7 @@ describe('expurgarApagadas: a tarefa diária dos 90 dias (E29, spec §9)', () =>
     expect(await eventosDe([id, item.id])).toBe(0);
     const [reclamacao] = await db.select({ devolucaoId: reclamacoesMl.devolucaoId }).from(reclamacoesMl).where(eq(reclamacoesMl.claimId, externa.reclamacaoId!));
     expect(reclamacao.devolucaoId).toBe(id);
-    expect(await listarApagadas(db, AGORA)).toEqual([]);
+    expect(await listarApagadas(db, await escopoPadraoTeste(db), AGORA)).toEqual([]);
     // Uma 2ª rodada não mexe de novo.
     expect(await expurgarApagadas(db, DEPOIS)).toEqual({ devolucoes: 0, retiradas: 0 });
 
@@ -196,7 +197,7 @@ describe('expurgarApagadas: a tarefa diária dos 90 dias (E29, spec §9)', () =>
     expect(await db.select().from(retiradasFull).where(eq(retiradasFull.id, retirada.id))).toEqual([]);
     // A que falhou fica inteira (a transação dela voltou) e continua na lista.
     expect(await db.select({ id: evidencias.id }).from(evidencias).where(eq(evidencias.devolucaoId, falha.id))).toEqual([{ id: falha.foto.id }]);
-    expect((await listarApagadas(db, AGORA)).map((i) => i.id)).toEqual([falha.id]);
+    expect((await listarApagadas(db, await escopoPadraoTeste(db), AGORA)).map((i) => i.id)).toEqual([falha.id]);
 
     armazenamento.falhar.clear();
     expect(await expurgarApagadas(db, DEPOIS)).toEqual({ devolucoes: 1, retiradas: 0 });

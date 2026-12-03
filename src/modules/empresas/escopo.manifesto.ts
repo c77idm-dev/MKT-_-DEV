@@ -1,5 +1,6 @@
 import type { DbOuTx } from '@/db/client';
 import { contagemParaDecidir } from '@/modules/analise/consultas';
+import { FUNCOES_ESCOPADAS_FRENTE_E } from '@/modules/devolucoes/escopo-gestor.manifesto';
 import { idsDevolucoesNoEscopo, idsRetiradasNoEscopo } from './escopo';
 import type { Escopo } from './tipos';
 
@@ -23,6 +24,8 @@ export const FUNCOES_ESCOPADAS: FuncaoEscopada[] = [
   { nome: 'idsRetiradasNoEscopo', frente: '0', ids: idsRetiradasNoEscopo },
   // Esqueleto da Frente B (devolve 0 até lá): registrado para a Frente B só trocar o corpo.
   { nome: 'contagemParaDecidir', frente: 'B', ids: async (db, escopo) => Array.from({ length: await contagemParaDecidir(db, escopo) }, () => '') },
+  // Frente E: as consultas do Gestor (lista própria, para o merge não conflitar com as outras frentes).
+  ...FUNCOES_ESCOPADAS_FRENTE_E,
 ];
 
 /**
@@ -36,10 +39,8 @@ export type ExcecaoArquitetura =
   | { tipo: 'A_MIGRAR'; frente: 'A' | 'B' | 'C' | 'D' | 'E'; motivo: string };
 
 export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
-  'src/modules/acabamento/alertas-devolucoes.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/acabamento/falhas.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (falhas de processamento), sem usuário' },
   'src/modules/acabamento/retencao.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (retenção de mídia)' },
-  'src/modules/apagadas/consultas.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/apagadas/expurgo.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (expurgo dos 90 dias)' },
   'src/modules/apagadas/filtro.ts': { tipo: 'PERMANENTE', motivo: 'define o filtro de apagadas (o escopo o complementa)' },
   'src/modules/bancada/fila.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
@@ -48,15 +49,8 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/conferencia/leitura.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/conferencia/localizar.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/conferencia/trava.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/devolucoes/busca.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/devolucoes/correcoes-tela.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/devolucoes/correcoes.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/criar.ts': { tipo: 'PERMANENTE', motivo: 'criação: recebe a empresa já conferida por quem chama' },
-  'src/modules/devolucoes/detalhe.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/devolucoes/excecoes.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/devolucoes/quadro.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/recebimento.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/devolucoes/reputacao.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/dossie/carregar.ts': { tipo: 'A_MIGRAR', frente: 'B', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/dossie/video.ts': { tipo: 'A_MIGRAR', frente: 'B', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/fiscal/cancelamento.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Fiscal e lotes continuam únicos, pergunta 10)' },
@@ -75,13 +69,9 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/lotes/montar-remessa.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Lotes)' },
   'src/modules/lotes/pendentes.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Lotes)' },
   'src/modules/lotes/repositorio.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Lotes)' },
-  'src/modules/mercado-livre/consultas.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/mercado-livre/contestacoes.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/mercado-livre/ficha-venda.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/mercado-livre/respostas-manuais.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/mercado-livre/resultado.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (resultado ao ML)' },
   'src/modules/mercado-livre/sincronizar.ts': { tipo: 'PERMANENTE', motivo: 'sincronização do ML (sistema, contrato §3.3 item 5)' },
-  'src/modules/mercado-livre/vendas-pendentes.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
+  'src/modules/mercado-livre/vendas-pendentes.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do worker (pede as vendas que faltam ao ML, sem usuário); a Frente E só acrescentou os status novos (R9-3)' },
   'src/modules/midia/limpeza.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (prazo de guarda)' },
   'src/modules/midia/processamento.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (processamento de mídia)' },
   'src/modules/midia/provas-publicas.ts': { tipo: 'PERMANENTE', motivo: 'link público assinado do dossiê (E28), sem sessão' },
@@ -89,8 +79,5 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/midia/registro-envio.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/midia/remocao.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/planilha/consulta.ts': { tipo: 'A_MIGRAR', frente: 'D', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/retiradas/consultas.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/retiradas/correcoes.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/retiradas/retiradas.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/volta-armazem/consulta.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
 };

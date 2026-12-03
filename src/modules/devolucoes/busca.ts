@@ -4,6 +4,8 @@ import { devolucoes, fornecedores, itensDevolucao, produtos } from '@/db/schema'
 import { escaparLike } from '@/lib/texto';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { somenteDigitos } from '@/modules/catalogo/documentos';
+import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
+import type { Escopo } from '@/modules/empresas/tipos';
 import type { DestinoEstoque, SituacaoNotaFiscal } from '@/modules/fiscal/dominio';
 import type { AfetaReputacao } from '@/modules/mercado-livre/dominio';
 import type { Canal, StatusDevolucao } from './dominio';
@@ -112,16 +114,39 @@ function condicoes(db: DbOuTx, f: FiltrosBusca): SQL[] {
   return lista;
 }
 
+/**
+ * (extra, E34) TRANSIÇÃO DA INTEGRAÇÃO: distingue a chamada nova (com `Escopo`) da assinatura antiga, que só os arquivos de
+ * OUTRAS frentes ainda usam no branch da Frente E (`bancada/fila.ts`, Frente A; `fluxo/page.tsx`, Frente D). O integrador
+ * remove as assinaturas marcadas `@deprecated TRANSICAO_E34` depois do merge de A e D; o compilador aponta o que sobrar.
+ */
+export function ehEscopo(x: unknown): x is Escopo {
+  return typeof x === 'object' && x !== null && 'empresaId' in x && 'usuario' in x && 'aClassificar' in x;
+}
+
+type ResultadoBusca = { devolucoes: ResumoDevolucao[]; total: number };
+
+/**
+ * A busca de devoluções que serve a Busca, as etapas, o quadro, os alertas e a Bancada. (extra, E34) Com o escopo, só a
+ * empresa ativa aparece (contrato §3.3).
+ */
+export async function buscarDevolucoes(db: DbOuTx, escopo: Escopo, filtros: FiltrosBusca, opcoes?: OpcoesBusca): Promise<ResultadoBusca>;
+/** @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `bancada/fila.ts` (Frente A) até a integração. */
+export async function buscarDevolucoes(db: DbOuTx, filtros: FiltrosBusca, opcoes?: OpcoesBusca): Promise<ResultadoBusca>;
 export async function buscarDevolucoes(
   db: DbOuTx,
-  filtros: FiltrosBusca,
-  opcoes: OpcoesBusca = {},
-): Promise<{ devolucoes: ResumoDevolucao[]; total: number }> {
+  a: Escopo | FiltrosBusca,
+  b: FiltrosBusca | OpcoesBusca = {},
+  c: OpcoesBusca = {},
+): Promise<ResultadoBusca> {
+  const escopo = ehEscopo(a) ? a : null;
+  const filtros = (escopo ? b : a) as FiltrosBusca;
+  const opcoes = (escopo ? c : b) as OpcoesBusca;
   const porPagina = opcoes.porPagina ?? POR_PAGINA_DEVOLUCOES;
   const pagina = Math.max(1, opcoes.pagina ?? 1);
   const lista = condicoes(db, filtros);
   // (extra, E29) A apagada não aparece na busca, nas etapas, no quadro nem nos alertas (que buscam pelos ids).
-  lista.push(devolucaoVisivel);
+  // (extra, E34) E só a empresa do escopo (o filtro central já embute o das apagadas).
+  lista.push(escopo ? devolucaoNoEscopo(escopo) : devolucaoVisivel);
   if (opcoes.status) lista.push(opcoes.status.length > 0 ? inArray(devolucoes.status, [...opcoes.status]) : sql`false`);
   if (opcoes.ids) lista.push(opcoes.ids.length > 0 ? inArray(devolucoes.id, [...opcoes.ids]) : sql`false`);
   if (opcoes.destino) {
@@ -152,6 +177,7 @@ export async function buscarDevolucoes(
       recebidaEm: devolucoes.recebidaEm,
       entregueSegundoCanalEm: devolucoes.entregueSegundoCanalEm,
       prazoConferenciaCanal: devolucoes.prazoConferenciaCanal,
+      analisadaEm: devolucoes.analisadaEm,
       // Colunas qualificadas à mão: o drizzle omite o nome da tabela nas subconsultas correlacionadas e o "id" ficaria ambíguo.
       produto: sql<string | null>`(
         select coalesce("produtos"."descricao", "itens_devolucao"."sku")
@@ -194,7 +220,7 @@ export async function buscarDevolucoes(
   const agora = opcoes.agora ?? new Date();
   return {
     total,
-    devolucoes: linhas.map(({ entregueSegundoCanalEm, prazoConferenciaCanal, estoqueBom, estoqueProblema, mlUrgente, mlAfetaReputacao, mlFull, ...resto }) => ({
+    devolucoes: linhas.map(({ entregueSegundoCanalEm, prazoConferenciaCanal, analisadaEm, estoqueBom, estoqueProblema, mlUrgente, mlAfetaReputacao, mlFull, ...resto }) => ({
       ...resto,
       destinos: { bom: estoqueBom, problema: estoqueProblema },
       selos: selosDaDevolucao(
@@ -204,6 +230,7 @@ export async function buscarDevolucoes(
           naoIdentificada: resto.naoIdentificada,
           entregueSegundoCanalEm,
           prazoConferenciaCanal,
+          analisadaEm,
           situacaoNota: resto.situacaoNota,
           ml: { urgente: mlUrgente, afetaReputacao: mlAfetaReputacao, ehFull: mlFull },
         },

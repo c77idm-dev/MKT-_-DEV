@@ -3,8 +3,11 @@ import type { ItemVendaML } from '@/conectores/marketplace/mercadolivre/tipos';
 import type { DbOuTx } from '@/db/client';
 import { contasBitbrain, devolucoes, itensDevolucao, motivosReclamacaoMl, produtos, reclamacoesMl, vendasMl } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { normalizarSku } from '@/modules/catalogo/documentos';
 import type { StatusDevolucao } from '@/modules/devolucoes/dominio';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { totalDaVenda, urlVendaML } from './venda';
 
 /**
@@ -149,7 +152,18 @@ export async function fichasDasDevolucoes(db: DbOuTx, ids: readonly string[]): P
   });
 }
 
-/** A ficha da venda de uma devolução do ML; null quando não é do ML, não existe ou o id não é uuid. */
-export async function fichaDaDevolucao(db: DbOuTx, devolucaoId: string): Promise<FichaVenda | null> {
+/**
+ * A ficha da venda de uma devolução do ML; null quando não é do ML, não existe ou o id não é uuid. (extra, E34) Null também
+ * fora do acesso à empresa da devolução. `fichasDasDevolucoes` recebe ids que quem chama já achou dentro do acesso
+ * (Recebimento e Retirada, Frente A).
+ */
+export async function fichaDaDevolucao(db: DbOuTx, usuario: UsuarioSessao, devolucaoId: string): Promise<FichaVenda | null> {
+  if (!ehUuid(devolucaoId)) return null;
+  try {
+    await exigirAcessoDevolucao(db, usuario, devolucaoId);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
   return (await fichasDasDevolucoes(db, [devolucaoId]))[0] ?? null;
 }

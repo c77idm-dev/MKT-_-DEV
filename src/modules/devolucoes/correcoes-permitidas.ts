@@ -92,6 +92,8 @@ export type DadosCorrecao = {
   /** (extra, E29) A contestação do ML (situacaoContestacao); null sem contestação. */
   contestacao: SituacaoContestacao | null;
   unidades: UnidadeCorrecao[];
+  /** (extra, E34) A empresa da devolução (null = ainda sem empresa, no balde "A classificar"). */
+  empresaId?: string | null;
 };
 
 export type CorrecoesPermitidas = {
@@ -105,14 +107,19 @@ export type CorrecoesPermitidas = {
   editarRastreio: boolean;
   /** (extra, E31) O marketplace só muda onde a origem não é a API do ML (a mesma regra do rastreio). */
   editarCanal: boolean;
+  /** (extra, E34) "Mudar de empresa": em qualquer status, menos com unidade num lote (o lote é de um fornecedor só). */
+  mudarEmpresa: boolean;
   /** Por que reabrir, desfazer, cancelar ou apagar sumiram (NF ativa, unidade em lote ou a contestação do ML). */
   bloqueio: string | null;
 };
 
 const DEPOIS_DA_CONFERENCIA: readonly StatusDevolucao[] = ['AGUARDANDO_NF', 'CONCLUIDA'];
-const ANTES_DA_NF: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_NF'];
+/** (extra, E34) Os dois status da análise do Gestor entram onde a conferência ainda não terminou (contrato §4.3 e §8.5). */
+const ANTES_DA_NF: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'AGUARDANDO_NF'];
+/** Onde se reabre a conferência: depois dela (Aguardando NF) e, desde a E34, enquanto o Gestor decide e o Operador guarda. */
+export const REABRIVEIS: readonly StatusDevolucao[] = ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'AGUARDANDO_NF'];
 /** Cancelar e extraviar: só com a conferência por terminar (em Aguardando NF, reabra a conferência antes). */
-const ENCERRAVEIS: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
+const ENCERRAVEIS: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'];
 export const DICA_CANCELAR_CONFERIDA = 'Para cancelar uma devolução já conferida, reabra a conferência primeiro.';
 
 const BLOQUEIO_NOTA = {
@@ -121,13 +128,13 @@ const BLOQUEIO_NOTA = {
 } as const;
 
 /** (extra, E32) O canal só se corrige antes da conclusão: depois, o resultado do ML e a contestação já dependem dele. */
-export const CANAL_EDITAVEL: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
+export const CANAL_EDITAVEL: readonly StatusDevolucao[] = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'];
 
 export function correcoesPermitidas(d: DadosCorrecao): CorrecoesPermitidas {
   const semNota = d.notaAtiva === null;
   const emLote = d.unidades.find((u) => u.loteCodigo !== null);
   const livre = semNota && !emLote;
-  const podeReabrir = d.status === 'AGUARDANDO_NF';
+  const podeReabrir = REABRIVEIS.includes(d.status);
   const podeDesfazer = ANTES_DA_NF.includes(d.status) && !d.naoIdentificada;
   const semReabrir = podeReabrir ? motivoSemReabrir(d.contestacao) : null;
   const semDesfazer = podeDesfazer ? motivoSemDesfazer(d.contestacao, d.status) : null;
@@ -145,6 +152,7 @@ export function correcoesPermitidas(d: DadosCorrecao): CorrecoesPermitidas {
     apagar: livre,
     editarRastreio: d.origem !== 'API' && d.devolucaoExternaId === null,
     editarCanal: d.origem !== 'API' && d.devolucaoExternaId === null && CANAL_EDITAVEL.includes(d.status),
+    mudarEmpresa: !emLote,
     bloqueio,
   };
 }

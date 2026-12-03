@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 import { ListaDevolucoes } from '@/components/ListaDevolucoes';
 import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, LINK_VOLTAR, VAZIO } from '@/components/estilos';
 import { obterDb } from '@/db';
-import { lerPagina, type ParametrosBusca } from '@/lib/parametros';
+import { lerPagina, primeiroValor, type ParametrosBusca } from '@/lib/parametros';
+import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 import type { Perfil } from '@/modules/auth/perfis';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirOuBancada } from '@/modules/auth/servidor';
@@ -82,9 +83,11 @@ export default async function PaginaEtapa({ params, searchParams }: Props) {
     );
   }
   const parametros = await searchParams;
+  // (extra, E34) Só a empresa ativa.
+  const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
   const filtros = lerFiltros(parametros);
   const pagina = lerPagina(parametros);
-  const { devolucoes, total } = await buscarDevolucoes(obterDb(), filtros, {
+  const { devolucoes, total } = await buscarDevolucoes(obterDb(), escopo, filtros, {
     status: statusDaEtapa(etapa.numero),
     ...ordemDaEtapa(etapa.numero),
     pagina,

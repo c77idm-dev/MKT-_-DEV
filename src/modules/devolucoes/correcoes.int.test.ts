@@ -15,6 +15,7 @@ import { listarOkPendentes, marcarOkRespondido } from '@/modules/mercado-livre/r
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { obterArmazenamento } from '@/modules/midia/armazenamento';
 import type { ArmazenamentoMemoria } from '@/modules/midia/armazenamento-memoria';
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoChegada, criarDevolucaoEmConferencia, criarEvidenciasCompletas } from '../../../tests/helpers/fabricas-conferencia';
 import { criarDevolucaoNoEstoqueTeste } from '../../../tests/helpers/fabricas-fiscal';
@@ -610,7 +611,7 @@ describe('6. apagarDevolucao e restaurarDevolucao', () => {
   it('grava quem e quando apagou, solta a trava e esconde a contestação; restaurar limpa a marca e o status fica o mesmo', async () => {
     const dev = await criarDevolucaoEmConferencia(db, operador, { canal: 'MERCADO_LIVRE' });
     await db.insert(contestacoesCanal).values({ devolucaoId: dev.id, motivoCanal: 'SRF2', mensagem: 'Teste da contestação' });
-    expect(await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).toHaveLength(1);
+    expect(await listarContestacoes(db, await escopoPadraoTeste(db), 'AGUARDANDO_GESTOR', AGORA)).toHaveLength(1);
     await expect(apagarDevolucao(db, dev.id, gestor, AGORA)).resolves.toEqual({ aviso: null });
     expect(await linhaDevolucao(dev.id)).toMatchObject({
       apagadaEm: AGORA,
@@ -619,7 +620,7 @@ describe('6. apagarDevolucao e restaurarDevolucao', () => {
       conferenteId: null,
       conferenciaIniciadaEm: null,
     });
-    expect(await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
+    expect(await listarContestacoes(db, await escopoPadraoTeste(db), 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
     expect(await contestacaoDe(dev.id)).not.toBeNull();
     expect(await ultimoEvento(dev.id, 'devolucao_apagada')).toMatchObject({
       de: 'EM_CONFERENCIA',
@@ -631,7 +632,7 @@ describe('6. apagarDevolucao e restaurarDevolucao', () => {
 
     await restaurarDevolucao(db, dev.id, gestor, AGORA);
     expect(await linhaDevolucao(dev.id)).toMatchObject({ apagadaEm: null, apagadaPor: null, status: 'AGUARDANDO_CONFERENCIA' });
-    expect(await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).toHaveLength(1);
+    expect(await listarContestacoes(db, await escopoPadraoTeste(db), 'AGUARDANDO_GESTOR', AGORA)).toHaveLength(1);
     expect(await ultimoEvento(dev.id, 'devolucao_restaurada')).toMatchObject({ usuarioNome: gestor.nome, dados: { antes: { apagadaPor: gestor.id } } });
     await expect(restaurarDevolucao(db, dev.id, gestor, AGORA)).rejects.toThrow('Esta devolução não está apagada.');
   });
@@ -742,7 +743,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
     await expect(trocarDestinoItem(db, dev.id, dev.itens[0].id, 'PROBLEMA', 'AVARIADO', gestor, AGORA)).resolves.toEqual({ aviso: null });
     expect(await pendente(dev.id)).toBeNull();
-    expect(await listarOkPendentes(db, AGORA)).toEqual([]);
+    expect(await listarOkPendentes(db, await escopoPadraoTeste(db), AGORA)).toEqual([]);
     expect(await contestacaoDe(dev.id)).toMatchObject({ status: 'AGUARDANDO_GESTOR' });
     expect(await ultimoEvento(dev.id, 'ml_ok_pendente_descartado')).toMatchObject({
       dados: { antes: { respostaPendente: 'OK' }, depois: { respostaPendente: null } },
@@ -753,7 +754,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     expect(tarefasResultado()).toEqual([expect.objectContaining({ dados: { devolucaoId: dev.id }, opcoes: expect.objectContaining({ chaveUnica: `${dev.id}:troca:2` }) })]);
     expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('ok_pendente_manual');
     expect(await pendente(dev.id)).toBe('OK');
-    expect((await listarOkPendentes(db, AGORA)).map((o) => o.codigo)).toEqual([dev.codigo]);
+    expect((await listarOkPendentes(db, await escopoPadraoTeste(db), AGORA)).map((o) => o.codigo)).toEqual([dev.codigo]);
   });
 
   it('Bom → Problema com o "OK" já dado no ML (respondido à mão ou enviado pela API): a contestação abre, como a E29 manda, e a tela avisa', async () => {
@@ -792,7 +793,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
     await conferirDeNovo(dev, { 1: { ...PROBLEMA, serial: 'SN-2' } });
     expect(await processarResultadoConferencia(db, dev.id, AGORA)).toBe('contestacao_criada');
     expect(await pendente(dev.id)).toBeNull();
-    expect(await listarOkPendentes(db, AGORA)).toEqual([]);
+    expect(await listarOkPendentes(db, await escopoPadraoTeste(db), AGORA)).toEqual([]);
   });
 
   it('bitbrain: desfazer a chegada com o "OK" pendente também o tira da lista', async () => {
@@ -854,7 +855,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
       await reabrirConferencia(db, dev.id, gestor, AGORA);
       expect(await contestacaoDe(dev.id)).toBeNull();
       await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: null });
-      expect(await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
+      expect(await listarContestacoes(db, await escopoPadraoTeste(db), 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
     });
 
     it('bitbrain: reabrir já tira o "OK" só pendente de "Respostas para dar no ML"; cancelar não o devolve', async () => {
@@ -865,7 +866,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
       await reabrirConferencia(db, dev.id, gestor, AGORA);
       await encerrarPendente(db, dev.id, 'EXTRAVIADA', 'Perdido pela transportadora', gestor, AGORA);
       expect(await pendente(dev.id)).toBeNull();
-      expect(await listarOkPendentes(db)).toEqual([]);
+      expect(await listarOkPendentes(db, await escopoPadraoTeste(db))).toEqual([]);
       expect(await ultimoEvento(dev.id, 'ml_ok_pendente_descartado')).toMatchObject({ dados: { motivo: 'Conferência reaberta pelo Gestor.' } });
     });
 
@@ -886,7 +887,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
       await expect(encerrarPendente(db, dev.id, 'EXTRAVIADA', 'Perdido', gestor, AGORA)).resolves.toEqual({ aviso: AVISOS_CORRECAO.contestacao_pedida_cancelada });
       expect(await contestacaoDe(dev.id)).toBeNull();
       expect((await ultimoEvento(dev.id, 'extraviada'))?.dados).toMatchObject({ contestacaoDescartada: pedida?.id, contestacaoDescartadaEnvioPedido: true });
-      expect(await listarContestacoes(db, 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
+      expect(await listarContestacoes(db, await escopoPadraoTeste(db), 'AGUARDANDO_GESTOR', AGORA)).toEqual([]);
     });
 
     it('sem pendência no ML, o aviso é nulo; a contestação que FALHOU sai junto, com o registro no evento', async () => {
@@ -903,7 +904,7 @@ describe('(E29) ML: o "OK" e a contestação acompanham as correções', () => {
       await expect(encerrarPendente(db, dev.id, 'CANCELADA', 'Cliente desistiu', gestor, AGORA)).resolves.toEqual({ aviso: null });
       expect(await contestacaoDe(dev.id)).toBeNull();
       expect((await ultimoEvento(dev.id, 'cancelada'))?.dados).toMatchObject({ contestacaoDescartada: falhada?.id, contestacaoDescartadaFalhou: true });
-      expect(await listarContestacoes(db, 'FALHOU', AGORA)).toEqual([]);
+      expect(await listarContestacoes(db, await escopoPadraoTeste(db), 'FALHOU', AGORA)).toEqual([]);
     });
 
     it('"Enviar ao ML" recusa a contestação de uma devolução cancelada ou extraviada (inclusive a que sobrou de antes)', async () => {
