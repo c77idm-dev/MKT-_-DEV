@@ -113,9 +113,11 @@ test('Corrigir: o Gestor muda a empresa; a tela avisa de quem é e troca a empre
   await ativar(page, a);
   await page.goto(`/fluxo/devolucoes/${dev.codigo}`);
   const bloco = await abrirCorrigir(page);
-  await bloco.getByLabel('Nova empresa').selectOption({ label: EMPRESA_B });
-  await bloco.getByLabel('Motivo').fill('Era da outra conta');
-  await bloco.getByRole('button', { name: `Mudar para ${EMPRESA_B}` }).click();
+  // O Corrigir tem outro "Motivo" (o do cancelar): o formulário certo é o do "Mudar de empresa".
+  const mudar = bloco.getByRole('form', { name: 'Mudar de empresa (extra)' });
+  await mudar.getByLabel('Nova empresa').selectOption({ label: EMPRESA_B });
+  await mudar.getByLabel('Motivo').fill('Era da outra conta');
+  await mudar.getByRole('button', { name: `Mudar para ${EMPRESA_B}` }).click();
   await expect(page).toHaveURL(`/fluxo/devolucoes/${dev.codigo}?ok=empresa_alterada`);
   const aviso = page.getByTestId('aviso-outra-empresa');
   await expect(aviso).toContainText(`Esta devolução é da empresa ${EMPRESA_B}`);
