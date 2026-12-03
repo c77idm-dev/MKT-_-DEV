@@ -306,7 +306,10 @@ describe('2. reabrirConferencia', () => {
 
   it('só a partir de Aguardando NF e sem NF de devolução em processamento ou autorizada', async () => {
     const chegou = await criarDevolucaoChegada(db, operador);
-    await expect(reabrirConferencia(db, chegou.id, gestor, AGORA)).rejects.toThrow('Só dá para reabrir a conferência de uma devolução Aguardando NF.');
+    // (E34) Também Aguardando análise do Gestor e Aguardando guardar (corrigir-e34.int.test.ts).
+    await expect(reabrirConferencia(db, chegou.id, gestor, AGORA)).rejects.toThrow(
+      'Só dá para reabrir a conferência de uma devolução Aguardando análise do Gestor, Aguardando guardar ou Aguardando NF.',
+    );
     const dev = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
     await notaDeDevolucao(dev.id, 'PROCESSANDO');
     await expect(reabrirConferencia(db, dev.id, gestor, AGORA)).rejects.toThrow(
@@ -413,7 +416,7 @@ describe('3. desfazerChegada', () => {
     );
     const pendente = await criarDevolucaoTeste(db, operador);
     await expect(desfazerChegada(db, pendente.id, gestor, AGORA)).rejects.toThrow(
-      'Só dá para desfazer a chegada de uma devolução Aguardando conferência, Em conferência ou Aguardando NF.',
+      'Só dá para desfazer a chegada de uma devolução Aguardando conferência, Em conferência, Aguardando análise do Gestor, Aguardando guardar ou Aguardando NF.',
     );
     const comNota = await criarDevolucaoNoEstoqueTeste(db, operador, { unidades: [{ destino: 'BOM' }] });
     await notaDeDevolucao(comNota.id, 'PROCESSANDO');
@@ -602,7 +605,7 @@ describe('5. encerrarPendente estendido (antes de a conferência terminar)', () 
     await expect(reabrirConferencia(db, processando.id, gestor, AGORA)).rejects.toThrow('A NF de devolução está em processamento: espere o resultado antes de corrigir.');
     const concluida = await depoisDaNf([{ destino: 'BOM' }]);
     await expect(encerrarPendente(db, concluida.id, 'CANCELADA', 'Tarde demais', gestor, AGORA)).rejects.toThrow(
-      'Só dá para cancelar ou marcar como extraviada uma devolução Pendente de chegada, em Aguardando conferência ou Em conferência.',
+      'Só dá para cancelar ou marcar como extraviada uma devolução Pendente de chegada, em Aguardando conferência, Em conferência, Aguardando análise do Gestor ou Aguardando guardar.',
     );
   });
 });
