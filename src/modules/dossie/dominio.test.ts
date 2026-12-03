@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { FOTOS_DO_PACOTE_V2 } from '@/modules/midia/dominio';
 import {
   caminhoDossie,
   cookieDossiePronto,
+  ehDossieV2,
   ehMarcaDossie,
   formatarDuracao,
+  GRUPOS_FOTOS_PACOTE_V2,
   IMAGEM_PADRAO,
   IMAGEM_REDUZIDA,
   LIMITE_BYTES_DOSSIE,
@@ -80,5 +83,22 @@ describe('dossiê de provas: domínio (extra)', () => {
     expect(formatarDuracao(42.4)).toBe('0:42');
     expect(formatarDuracao(65)).toBe('1:05');
     expect(formatarDuracao(3723)).toBe('1:02:03');
+  });
+});
+
+describe('dossiê da devolução nova (extra, E34: fluxo 2)', () => {
+  it('as 12 fotos do pacote em três grupos, na ordem da tela: Produto (8), Etiqueta (3), Código de barras (1)', () => {
+    expect(GRUPOS_FOTOS_PACOTE_V2.map((g) => [g.titulo, g.tipos.length])).toEqual([
+      ['Produto', 8],
+      ['Etiqueta', 3],
+      ['Código de barras', 1],
+    ]);
+    expect(GRUPOS_FOTOS_PACOTE_V2.flatMap((g) => g.tipos)).toEqual([...FOTOS_DO_PACOTE_V2]);
+  });
+
+  it('só o fluxo 2 é a devolução nova; sem a versão (dados antigos), fluxo 1', () => {
+    expect(ehDossieV2({ fluxoVersao: 2 })).toBe(true);
+    expect(ehDossieV2({ fluxoVersao: 1 })).toBe(false);
+    expect(ehDossieV2({})).toBe(false);
   });
 });

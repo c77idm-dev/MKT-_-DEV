@@ -50,6 +50,16 @@ describe('linksDasProvas (E28)', () => {
     const links = linksDasProvas(lista, { origem: ORIGEM, segredo: SEGREDO, agora: AGORA });
     expect([...links.keys()]).toEqual(lista.slice(6).map((e) => e.id));
   });
+
+  it('(E34) as 12 fotos do pacote e a do guardado ganham link; a foto do chat nunca', () => {
+    const base = evidencias()[0];
+    const tipos = ['PROD_FRENTE', 'ETIQ_1', 'CODIGO_BARRAS', 'GUARDADO', 'CHAT'] as const;
+    const lista = tipos.map((tipo, i) => ({ ...base, id: uuid(100 + i), tipo }));
+    const links = linksDasProvas(lista, { origem: ORIGEM, segredo: SEGREDO, agora: AGORA });
+    expect([...links.keys()]).toEqual(lista.slice(0, 4).map((e) => e.id));
+    expect(new URL(links.get(uuid(103))!).pathname).toBe('/api/provas/arquivo');
+    expect(JSON.parse(avisoSemLinks('DEV-000123', lista, { url: null, motivo: 'sem_https' }, AGORA)!)).toMatchObject({ provas: 4 });
+  });
 });
 
 describe('avisoSemLinks (E28: o PDF que sai sem links fica visível no log da VPS)', () => {

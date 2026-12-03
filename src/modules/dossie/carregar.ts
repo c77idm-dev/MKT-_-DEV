@@ -1,10 +1,14 @@
 import { eq, or, sql } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { contasBitbrain, devolucoes, reclamacoesMl } from '@/db/schema';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { obterConferencia } from '@/modules/conferencia/leitura';
 import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import { obterDetalhe } from '@/modules/devolucoes/detalhe';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { motivoEmCache } from '@/modules/mercado-livre/motivos';
+import { ehFotoDoChat } from '@/modules/midia/dominio';
 import type { DadosDossie } from './dominio';
 
 /**
@@ -12,10 +16,18 @@ import type { DadosDossie } from './dominio';
  * conferência (unidades e evidências); acrescenta só o que elas não trazem: a reclamação do ML (motivo e conta) e a
  * razão social. Nenhum campo de texto com dado do comprador (o destinatário da NF fica de fora); a Foto 1 pode mostrar
  * o nome e o endereço dele na etiqueta. Sem histórico, hashes nem nomes de pessoas (E28).
+ * (extra, E34) Só a devolução que o `usuario` acessa (a empresa dela): fora do acesso, null ("não encontrada"). As fotos
+ * do chat nunca entram; na devolução nova (fluxo 2), a foto apagada (substituída) também não.
  */
-export async function carregarDossie(db: DbOuTx, codigo: string, geracao: { em: Date }): Promise<DadosDossie | null> {
+export async function carregarDossie(db: DbOuTx, codigo: string, usuario: UsuarioSessao, geracao: { em: Date }): Promise<DadosDossie | null> {
   const detalhe = await obterDetalhe(db, codigo);
   if (!detalhe) return null;
+  try {
+    await exigirAcessoDevolucao(db, usuario, detalhe.id);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
   const conferencia = await obterConferencia(db, { id: detalhe.id });
   if (!conferencia) return null;
 
@@ -23,6 +35,7 @@ export async function carregarDossie(db: DbOuTx, codigo: string, geracao: { em: 
   const [ml] = await db
     .select({
       devolucaoExternaId: devolucoes.devolucaoExternaId,
+      fluxoVersao: devolucoes.fluxoVersao,
       motivoId: reclamacoesMl.motivoId,
       conta: sql<string | null>`coalesce(${contasBitbrain.nome}, ${reclamacoesMl.conta})`,
     })
@@ -34,6 +47,9 @@ export async function carregarDossie(db: DbOuTx, codigo: string, geracao: { em: 
     .limit(1);
   const motivoId = ehML ? (ml?.motivoId ?? null) : null;
   const config = await lerConfiguracao(db);
+  const fluxoVersao = ml?.fluxoVersao ?? 1;
+  // O fluxo antigo sai como antes: a apagada pelo prazo de guarda continua com o aviso no lugar da foto.
+  const entra = (e: { tipo: string; situacao: string }) => !ehFotoDoChat(e.tipo) && !(fluxoVersao === 2 && e.situacao === 'APAGADA');
 
   return {
     id: detalhe.id,
@@ -51,6 +67,7 @@ export async function carregarDossie(db: DbOuTx, codigo: string, geracao: { em: 
     recebidaEm: detalhe.recebidaEm,
     conferenciaIniciadaEm: conferencia.conferenciaIniciadaEm,
     conferidaEm: conferencia.conferidaEm,
+    fluxoVersao,
     unidades: conferencia.itens.map((i) => ({
       id: i.id,
       unidade: i.unidade,
@@ -68,7 +85,7 @@ export async function carregarDossie(db: DbOuTx, codigo: string, geracao: { em: 
       motivo: i.motivo,
       observacao: i.observacao,
     })),
-    evidencias: conferencia.evidencias.map((e) => ({
+    evidencias: conferencia.evidencias.filter(entra).map((e) => ({
       id: e.id,
       tipo: e.tipo,
       itemId: e.itemId,

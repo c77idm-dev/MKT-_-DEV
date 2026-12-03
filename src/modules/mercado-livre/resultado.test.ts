@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decidirResultado, mensagemContestacao, type ItemConferido } from './resultado';
+import { decidirResultado, MAX_FOTOS_CONTESTACAO, mensagemContestacao, TIPOS_FOTO_CONTESTACAO_V2, type ItemConferido } from './resultado';
 
 const item = (unidade: number, m: Partial<ItemConferido> = {}): ItemConferido => ({
   id: `i${unidade}`,
@@ -46,5 +46,57 @@ describe('mensagemContestacao', () => {
     expect(longa).not.toContain('anexadas');
     expect(longa).toHaveLength(2000);
     expect(longa.endsWith('…')).toBe(true);
+  });
+});
+
+describe('mensagemContestacao da devolução nova (extra, E34)', () => {
+  const problema = [item(1, { destino: 'PROBLEMA', motivo: 'COM_DEFEITO', observacao: 'Não liga.' })];
+
+  it('fluxo 2: a observação do Gestor antes da linha das fotos, que fala das fotos do pacote', () => {
+    expect(mensagemContestacao({ codigo: 'DEV-000200', itensProblema: problema, fotos: 10, fluxoVersao: 2, observacaoGestor: '  Lacre rompido e peça faltando.  ' })).toBe(
+      'Na conferência da devolução DEV-000200 encontramos:\n- Unidade 1 (SKU SKU-1): com defeito. Não liga.\nObservação: Lacre rompido e peça faltando.\nAs fotos do pacote estão anexadas.',
+    );
+  });
+
+  it('sem observação (nula ou só espaços): nenhuma linha de observação', () => {
+    for (const observacaoGestor of [null, undefined, '   ']) {
+      const texto = mensagemContestacao({ codigo: 'DEV-000200', itensProblema: problema, fotos: 2, fluxoVersao: 2, observacaoGestor });
+      expect(texto).not.toContain('Observação');
+      expect(texto.endsWith('\nAs fotos do pacote estão anexadas.')).toBe(true);
+    }
+  });
+
+  it('fluxo 2 sem fotos: só a observação, sem falar de anexo', () => {
+    const texto = mensagemContestacao({ codigo: 'DEV-000200', itensProblema: problema, fotos: 0, fluxoVersao: 2, observacaoGestor: 'Veio outro produto.' });
+    expect(texto.endsWith('\nObservação: Veio outro produto.')).toBe(true);
+    expect(texto).not.toContain('anexadas');
+  });
+
+  it('fluxo 1 (ou sem a versão): a linha de antes, das fotos da conferência', () => {
+    for (const fluxoVersao of [1, undefined]) {
+      expect(mensagemContestacao({ codigo: 'DEV-1', itensProblema: problema, fotos: 1, fluxoVersao }).endsWith('\nAs fotos da conferência estão anexadas.')).toBe(true);
+    }
+  });
+
+  it('com a observação, continua no limite de 2000 caracteres', () => {
+    const longa = mensagemContestacao({
+      codigo: 'DEV-1',
+      itensProblema: [item(1, { destino: 'PROBLEMA', motivo: 'OUTRO', observacao: 'x'.repeat(1900) })],
+      fotos: 10,
+      fluxoVersao: 2,
+      observacaoGestor: 'y'.repeat(500),
+    });
+    expect(longa).toHaveLength(2000);
+    expect(longa.endsWith('…')).toBe(true);
+  });
+});
+
+describe('fotos da contestação da devolução nova (extra, E34)', () => {
+  it('a ordem de envio: Defeito, Etiq. 1, o resto do produto, o código de barras; depois avaria, Etiq. 2 e 3. Nada do chat nem do guardado', () => {
+    expect(TIPOS_FOTO_CONTESTACAO_V2).toEqual([
+      'PROD_DEFEITO', 'ETIQ_1', 'PROD_FRENTE', 'PROD_VERSO', 'PROD_LADO_E', 'PROD_LADO_D', 'PROD_TOPO', 'PROD_BASE', 'PROD_EMBALAGEM',
+      'CODIGO_BARRAS', 'EXTRA', 'ETIQ_2', 'ETIQ_3',
+    ]);
+    expect(MAX_FOTOS_CONTESTACAO).toBe(10);
   });
 });
