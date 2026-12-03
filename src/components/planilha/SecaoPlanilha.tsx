@@ -1,4 +1,5 @@
 import { obterDb } from '@/db';
+import type { Escopo } from '@/modules/empresas/tipos';
 import { consultarPlanilha } from '@/modules/planilha/consulta';
 import type { ParametrosPlanilha } from '@/modules/planilha/parametros';
 import { BarraPlanilha } from './BarraPlanilha';
@@ -11,18 +12,21 @@ import { TabelaPlanilha } from './TabelaPlanilha';
  * (devoluções e Retiradas do Full juntas) feita no servidor com os parâmetros já validados da URL.
  */
 export async function SecaoPlanilha({
+  escopo,
   atual,
   afetamReputacao,
   podeCorrigir,
   paraDecidir,
 }: {
+  /** (E34) A empresa da tela: a planilha só mostra o que é dela. */
+  escopo: Escopo;
   atual: ParametrosPlanilha;
   afetamReputacao: number;
   podeCorrigir: boolean;
   /** (extra, E34 D) Contagem "para decidir" (Frente B); sem ela, o atalho não aparece. */
   paraDecidir?: number | null;
 }) {
-  const resultado = await consultarPlanilha(obterDb(), atual);
+  const resultado = await consultarPlanilha(obterDb(), escopo, atual);
   return (
     <section aria-label="Planilha de devoluções e retiradas" className="flex flex-col gap-4">
       <CartoesPlanilha atual={atual} contagem={resultado.contagem} />

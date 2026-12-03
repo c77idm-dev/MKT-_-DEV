@@ -73,6 +73,12 @@ describe('lerParametrosPlanilha (E33)', () => {
     expect(lerParametrosPlanilha({ q: '   ' }).q).toBeUndefined();
   });
 
+  it('(E34) remove caracteres de controle da busca (o NUL derrubava a consulta no Postgres)', () => {
+    const nul = String.fromCharCode(0);
+    expect(lerParametrosPlanilha({ q: `DEV${nul}-1${String.fromCharCode(31)}${String.fromCharCode(127)}` }).q).toBe('DEV-1');
+    expect(lerParametrosPlanilha({ q: nul }).q).toBeUndefined();
+  });
+
   it('troca início e fim quando vêm invertidos', () => {
     const p = lerParametrosPlanilha({ de: '2026-12-10', ate: '2026-12-01' });
     expect([p.de, p.ate]).toEqual(['2026-12-01', '2026-12-10']);

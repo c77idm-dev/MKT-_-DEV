@@ -9,7 +9,12 @@ import { useEffect } from 'react';
 export function AbrirPorAncora() {
   useEffect(() => {
     function abrir() {
-      const id = decodeURIComponent(window.location.hash.slice(1));
+      let id: string;
+      try {
+        id = decodeURIComponent(window.location.hash.slice(1));
+      } catch {
+        return; // Âncora mal codificada (ex.: "#%E0"): ignora.
+      }
       if (!id) return;
       const alvo = document.getElementById(id);
       if (alvo instanceof HTMLDetailsElement) {

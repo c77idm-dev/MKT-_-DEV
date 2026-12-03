@@ -110,6 +110,21 @@ describe('ConversaDevolucao', () => {
     expect(screen.getByText(/enviada$/)).toBeTruthy();
   });
 
+  it('(E34) o texto digitado DURANTE o envio não é apagado quando o envio termina', async () => {
+    let concluir: (v: { ok: true; situacao: 'AGUARDANDO_GESTOR' }) => void = () => {};
+    mocks.enviar.mockReturnValue(new Promise((resolve) => (concluir = resolve)));
+    respostas = [conversa(), conversa({ mensagens: [msg({ texto: 'primeira' })], situacao: 'AGUARDANDO_GESTOR' })];
+    render(<ConversaDevolucao devolucaoId="d1" codigo="DEV-000012" podeResolver={false} />);
+    const campo = await screen.findByLabelText('Mensagem');
+    fireEvent.change(campo, { target: { value: 'primeira' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    fireEvent.change(campo, { target: { value: 'segunda' } });
+    concluir({ ok: true, situacao: 'AGUARDANDO_GESTOR' });
+    await screen.findByText('primeira', { selector: 'span' });
+    expect(mocks.enviar).toHaveBeenCalledWith('d1', 'primeira', null);
+    expect((campo as HTMLTextAreaElement).value).toBe('segunda');
+  });
+
   it('mensagem vazia não vai ao servidor', async () => {
     render(<ConversaDevolucao devolucaoId="d1" codigo="DEV-000012" podeResolver={false} />);
     await screen.findByLabelText('Mensagem');

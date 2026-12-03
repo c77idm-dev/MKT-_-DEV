@@ -241,14 +241,16 @@ export function ConversaDevolucao({ devolucaoId, codigo, podeResolver }: PropsCo
     }
     setEnviando(true);
     setErro(null);
+    // O texto enviado é capturado antes do await: o que a pessoa digitar durante o envio não se perde no fim.
+    const textoEnviado = rascunho;
     try {
-      const r = await enviarMensagemAcao(devolucaoId, rascunho, anexo?.evidenciaId ?? null);
+      const r = await enviarMensagemAcao(devolucaoId, textoEnviado, anexo?.evidenciaId ?? null);
       if (!r.ok) {
         // O rascunho e o anexo ficam: a pessoa só toca em Enviar de novo.
         setErro(r.mensagem);
         return;
       }
-      setRascunho('');
+      setRascunho((atual) => (atual === textoEnviado ? '' : atual));
       tirarAnexo();
       await carregar();
     } catch {

@@ -22,10 +22,10 @@ export function PilulaEmpresa({
 }) {
   const miolo = (
     <>
-      <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-destaque text-xs font-bold text-white">
+      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-destaque text-xs font-bold text-white">
         {iniciais(ativa.nome)}
       </span>
-      <span className="max-w-40 truncate">{ativa.nome}</span>
+      <span className="min-w-0 max-w-24 truncate sm:max-w-40">{ativa.nome}</span>
     </>
   );
   const outras = empresas.filter((e) => e.id !== ativa.id);
@@ -34,7 +34,7 @@ export function PilulaEmpresa({
       <span
         aria-label={`Empresa: ${ativa.nome}`}
         role="group"
-        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-borda-campo bg-superficie pl-2 pr-4 text-sm font-semibold"
+        className="inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-full border border-borda-campo bg-superficie pl-2 pr-4 text-sm font-semibold"
       >
         {miolo}
       </span>

@@ -47,4 +47,19 @@ describe('AppShell', () => {
     );
     expect(screen.getByRole('button', { name: /Biociclo/ })).toBeTruthy();
   });
+
+  it('(E34) no celular o título não quebra e o nome longo da empresa é truncado (sem rolagem lateral)', () => {
+    const nome = 'Comercial de Utilidades Domésticas';
+    const empresa = { id: 'a', nome, contaBitbrain: null, aClassificar: false, ativa: true };
+    render(
+      <AppShell usuario={{ id: '1', nome: 'Maria', email: 'm@e.com', perfil: 'GESTOR' }} acaoSair={async () => {}} ativa={empresa} empresas={[empresa]}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.getByText('Devoluções').className).toMatch(/whitespace-nowrap/);
+    const rotulo = screen.getByText(nome);
+    expect(rotulo.className).toMatch(/truncate/);
+    expect(rotulo.className).toMatch(/max-w-24/);
+    expect(rotulo.className).toMatch(/min-w-0/);
+  });
 });
