@@ -135,13 +135,19 @@ export const ROTULO_MOTIVO: Record<MotivoItem, string> = {
 export const FLUXO_ANTIGO = 1;
 export const FLUXO_E34 = 2;
 export type FluxoVersao = typeof FLUXO_ANTIGO | typeof FLUXO_E34;
+/** (extra, E34) Lê a chave do ambiente: só o texto "2" liga o fluxo novo; ausente ou qualquer outro valor fica no antigo. */
+export function lerFluxoDasNovas(valor: string | undefined): FluxoVersao {
+  return valor?.trim() === String(FLUXO_E34) ? FLUXO_E34 : FLUXO_ANTIGO;
+}
+
 /**
- * (extra, E34) INTERRUPTOR: o fluxo em que as devoluções NOVAS nascem. Fica em 1 (antigo) até a Frente A entregar a conferência
- * do fluxo novo (12 fotos, envio, "Guardei"): com a tela antiga, uma devolução v2 não consegue enviar as Fotos 1 a 4 (o upload
- * só aceita os tipos da versão). O integrador troca para FLUXO_E34 quando as frentes A e B estiverem juntas. O default da coluna
- * no banco continua 2; o código sempre grava o valor explícito daqui.
+ * (extra, E34) CHAVE: o fluxo em que as devoluções NOVAS nascem, lida da variável de ambiente do servidor `FLUXO_DAS_NOVAS`
+ * (decisão do usuário, 03/12: publicar com o fluxo antigo e ligar o novo depois, sem nova publicação). Sem a variável, ou com
+ * qualquer valor diferente de "2", vale 1 (antigo). Para ligar: `FLUXO_DAS_NOVAS=2` no .env.producao e reiniciar web e worker.
+ * Só vale para as devoluções criadas DEPOIS: cada devolução guarda o seu `fluxo_versao` e segue nele até o fim. O default da
+ * coluna no banco é 2, mas o código sempre grava o valor explícito daqui. Só o servidor usa este valor (criar e recebimento).
  */
-export const FLUXO_DAS_NOVAS: FluxoVersao = FLUXO_ANTIGO as FluxoVersao;
+export const FLUXO_DAS_NOVAS: FluxoVersao = lerFluxoDasNovas(typeof process === 'undefined' ? undefined : process.env.FLUXO_DAS_NOVAS);
 
 /** (extra, E34) Status em que o Gestor decide ou o Operador guarda: a etapa 3 do quadro tem três status. */
 export const STATUS_ANALISE_E_GUARDA = ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const satisfies readonly StatusDevolucao[];

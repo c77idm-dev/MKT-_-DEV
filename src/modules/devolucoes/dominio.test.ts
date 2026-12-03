@@ -85,3 +85,16 @@ describe('guardaVencida (E34: guardar no mesmo dia da decisão, fuso de São Pau
     expect(guardaVencida(null, new Date())).toBe(false);
   });
 });
+
+describe('(E34) lerFluxoDasNovas: a chave do fluxo das devoluções novas', () => {
+  it('só "2" liga o fluxo novo; ausente ou qualquer outro valor fica no antigo', async () => {
+    const { lerFluxoDasNovas } = await import('./dominio');
+    expect(lerFluxoDasNovas('2')).toBe(2);
+    expect(lerFluxoDasNovas(' 2 ')).toBe(2);
+    expect(lerFluxoDasNovas(undefined)).toBe(1);
+    expect(lerFluxoDasNovas('')).toBe(1);
+    expect(lerFluxoDasNovas('1')).toBe(1);
+    expect(lerFluxoDasNovas('sim')).toBe(1);
+    expect(lerFluxoDasNovas('22')).toBe(1);
+  });
+});
