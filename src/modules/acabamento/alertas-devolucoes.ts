@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { contestacoesCanal, devolucoes, eventosHistorico, itensDevolucao, lotes, notasFiscais, retiradasFull } from '@/db/schema';
-import { devolucaoIdVisivel, devolucaoVisivel } from '@/modules/apagadas/filtro';
+import { devolucaoIdVisivel } from '@/modules/apagadas/filtro';
 import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
 import { STATUS_ML_CANCELAMENTO, STATUS_ML_EXTRAVIO } from '@/modules/mercado-livre/status';

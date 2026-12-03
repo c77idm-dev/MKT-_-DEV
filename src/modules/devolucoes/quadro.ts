@@ -1,7 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes } from '@/db/schema';
-import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
 import type { DestinoEstoque } from '@/modules/fiscal/dominio';

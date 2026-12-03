@@ -11,6 +11,7 @@ import { listarRetiradas } from './consultas';
 import { apagarRetirada, reabrirRetirada, restaurarRetirada } from './correcoes';
 import { biparProduto, concluirRetirada, darChegadaPelaEtiquetaAmarela } from './retiradas';
 
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 const { db, sql } = criarDbTeste();
 const AGORA = new Date('2026-11-27T15:00:00Z');
 const HOJE = { de: '2026-11-27', ate: '2026-11-27' };
@@ -63,11 +64,11 @@ describe('reabrirRetirada (E29, item 7)', () => {
 describe('apagarRetirada e restaurarRetirada (E29, item 8)', () => {
   it('apagar esconde (lista e planilha Volta ao armazém) e grava quem e quando; restaurar devolve como estava', async () => {
     const r = await criarRetiradaTeste(db, operador, { itens: [{ descricao: 'Mouse', eanLido: '790', quantidade: 5 }], concluidaEm: AGORA });
-    expect(await listarVoltaAoArmazem(db, HOJE)).toHaveLength(1);
+    expect(await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).toHaveLength(1);
     await apagarRetirada(db, r.id, gestor, AGORA);
     expect(await linha(r.id)).toMatchObject({ apagadaEm: AGORA, apagadaPor: gestor.id, situacao: 'CONFERIDA' });
-    expect((await listarRetiradas(db, { pagina: 1 })).retiradas).toEqual([]);
-    expect(await listarVoltaAoArmazem(db, HOJE)).toEqual([]);
+    expect((await listarRetiradas(db, await escopoPadraoTeste(db), { pagina: 1 })).retiradas).toEqual([]);
+    expect(await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).toEqual([]);
     expect(await ultimoEvento(r.id, 'retirada_apagada')).toMatchObject({
       usuarioNome: gestor.nome,
       dados: { antes: { apagadaEm: null }, depois: { apagadaEm: AGORA.toISOString(), apagadaPor: gestor.id } },
@@ -76,7 +77,7 @@ describe('apagarRetirada e restaurarRetirada (E29, item 8)', () => {
 
     await restaurarRetirada(db, r.id, gestor, AGORA);
     expect(await linha(r.id)).toMatchObject({ apagadaEm: null, apagadaPor: null, situacao: 'CONFERIDA', concluidaEm: AGORA });
-    expect(await listarVoltaAoArmazem(db, HOJE)).toHaveLength(1);
+    expect(await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).toHaveLength(1);
     expect(await ultimoEvento(r.id, 'retirada_restaurada')).toMatchObject({ usuarioNome: gestor.nome, dados: { antes: { apagadaPor: gestor.id } } });
     await expect(restaurarRetirada(db, r.id, gestor, AGORA)).rejects.toThrow('Esta retirada não está apagada.');
   });

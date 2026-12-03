@@ -16,6 +16,7 @@ import {
   type DadosProduto,
 } from './produtos';
 
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 const { db, sql } = criarDbTeste();
 beforeEach(async () => {
   await limparTabelas(sql);
@@ -125,11 +126,11 @@ describe('ligação dos itens já criados aos produtos cadastrados depois', () =
   it('upsertProdutos liga os itens sem produto: a busca por fornecedor e o detalhe passam a achar o produto', async () => {
     const d = await devolucaoComSkuDesconhecido();
     await criarFornecedorTeste(db, { razaoSocial: 'Beta Ltda', cnpj: '11222333000181' });
-    expect((await buscarDevolucoes(db, { fornecedor: 'Beta' })).devolucoes).toHaveLength(0);
+    expect((await buscarDevolucoes(db, await escopoPadraoTeste(db), { fornecedor: 'Beta' })).devolucoes).toHaveLength(0);
 
     await upsertProdutos(db, [{ ...FONE, sku: 'NOVO-01', cnpjFornecedor: '11222333000181' }]);
 
-    expect((await buscarDevolucoes(db, { fornecedor: 'Beta' })).devolucoes.map((x) => x.codigo)).toEqual([d.codigo]);
+    expect((await buscarDevolucoes(db, await escopoPadraoTeste(db), { fornecedor: 'Beta' })).devolucoes.map((x) => x.codigo)).toEqual([d.codigo]);
     const detalhe = await obterDetalhe(db, d.codigo);
     expect(detalhe?.itens.map((i) => [i.sku, i.descricao])).toEqual([
       ['NOVO-01', 'Fone Bluetooth'],

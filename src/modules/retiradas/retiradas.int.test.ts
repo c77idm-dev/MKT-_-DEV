@@ -31,6 +31,7 @@ import {
   removerItem,
 } from './retiradas';
 
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 const { db, sql } = criarDbTeste();
 let operador: UsuarioSessao;
 let pasta: string;
@@ -243,9 +244,9 @@ describe('separada das devoluções', () => {
     await biparProduto(db, r.id, '123', 'Capinha', operador);
     await decidirDestinoItem(db, r.id, (await itensDe(r.id))[0].id, { destino: 'BOM' }, operador);
     await concluirRetirada(db, r.id, operador);
-    for (const coluna of await montarQuadro(db)) expect(coluna.total, coluna.titulo).toBe(0);
-    expect((await buscarDevolucoes(db, {})).total).toBe(0);
-    expect((await buscarDevolucoes(db, { rastreio: 'FULLSEP' })).total).toBe(0);
+    for (const coluna of await montarQuadro(db, await escopoPadraoTeste(db))) expect(coluna.total, coluna.titulo).toBe(0);
+    expect((await buscarDevolucoes(db, await escopoPadraoTeste(db), {})).total).toBe(0);
+    expect((await buscarDevolucoes(db, await escopoPadraoTeste(db), { rastreio: 'FULLSEP' })).total).toBe(0);
   });
 
   it('a lista traz as retiradas da mais nova para a mais velha, com o total de itens e quem recebeu', async () => {
@@ -254,7 +255,7 @@ describe('separada das devoluções', () => {
     await biparProduto(db, a.id, '1', null, operador);
     await biparProduto(db, a.id, '2', 'Dois', operador);
     await criarRetirada(db, 'FULLL2', operador, await empresaPadraoTeste(db));
-    const { retiradas, total } = await listarRetiradas(db, { pagina: 1 });
+    const { retiradas, total } = await listarRetiradas(db, await escopoPadraoTeste(db), { pagina: 1 });
     expect(total).toBe(2);
     expect(retiradas.map((x) => [x.codigo, x.codigoEtiqueta, x.situacao, x.totalItens, x.recebidaPorNome])).toEqual([
       ['RF-000002', 'FULLL2', 'ABERTA', 0, operador.nome],

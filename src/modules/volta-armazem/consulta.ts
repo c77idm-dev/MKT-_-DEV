@@ -2,7 +2,6 @@ import { and, asc, count, desc, eq, notInArray, sql, type AnyColumn, type SQL } 
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, itensDevolucao, itensRetiradaFull, produtos, retiradasFull } from '@/db/schema';
-import { devolucaoVisivel, retiradaVisivel } from '@/modules/apagadas/filtro';
 import { devolucaoNoEscopo, retiradaNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
 import { SITUACAO_RETIRADA, situacaoDaUnidade, type LinhaVolta, type Periodo } from './dominio';

@@ -56,7 +56,7 @@ async function fotoDaEtiqueta(retiradaId: string) {
 async function itens(retiradaId: string) {
   return db.select().from(itensRetiradaFull).where(eq(itensRetiradaFull.retiradaId, retiradaId)).orderBy(itensRetiradaFull.criadoEm, itensRetiradaFull.id);
 }
-const descricoes = async (p: { de: string; ate: string }) => (await listarVoltaAoArmazem(db, p)).map((l) => l.descricao).sort();
+const descricoes = async (p: { de: string; ate: string }) => (await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), p)).map((l) => l.descricao).sort();
 
 /** Retirada Aberta com dois itens bipados (Fone, Cabo) e a foto da etiqueta, pelo serviço. */
 async function retiradaComDoisItens() {
@@ -339,7 +339,7 @@ describe('dividir e juntar o item (E30, extra)', () => {
     await decidirDestinoItem(db, r.id, r.item.id, { destino: 'BOM' }, operador);
     await concluirRetirada(db, r.id, operador, DIA_16);
     expect(await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), D16)).toEqual({ linhas: 1, unidades: 4 });
-    expect((await listarVoltaAoArmazem(db, D16)).map((l) => [l.descricao, l.quantidade])).toEqual([['Fone', 4]]);
+    expect((await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), D16)).map((l) => [l.descricao, l.quantidade])).toEqual([['Fone', 4]]);
     expect((await listarProblemasDeRetiradas(db, await escopoPadraoTeste(db), { pagina: 1 })).itens.map((i) => [i.quantidade, i.motivo])).toEqual([[1, 'USADO']]);
   });
 
@@ -457,7 +457,7 @@ describe('dividir e juntar o item (E30, extra)', () => {
     await concluirRetirada(db, r.id, operador, DIA_16);
     await trocarDestinoItemRetirada(db, r.id, novoItemId, { destino: 'BOM' }, gestor, DIA_18);
     // Problema → Bom depois da conclusão: a linha entra com a data da conclusão (como na devolução).
-    expect((await listarVoltaAoArmazem(db, D16)).map((l) => l.quantidade).sort()).toEqual([1, 4]);
+    expect((await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), D16)).map((l) => l.quantidade).sort()).toEqual([1, 4]);
     expect((await resumirVoltaAoArmazem(db, await escopoPadraoTeste(db), D18)).unidades).toBe(0);
   });
 });

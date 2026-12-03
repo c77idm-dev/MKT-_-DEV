@@ -18,6 +18,7 @@ import { encerrarPendente, identificarDevolucao } from './excecoes';
 import { criarNaoIdentificada, devolucaoPeloCodigo } from './recebimento';
 import { validarProdutosInformados } from './produtos-informados';
 
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 // (extra, E32) O Operador recebe sozinho o pacote desconhecido de outro marketplace: informa os produtos (EAN e quantidade),
 // o sistema cria as unidades e a conferência segue sem o Gestor.
 const { db, sql } = criarDbTeste();
@@ -175,7 +176,7 @@ describe('o Operador sozinho: receber, conferir, concluir Bom e Problema (E32)',
     expect(await processarResultadoConferencia(db, criada.id, AGORA)).toBe('outro_canal');
 
     // "Volta ao armazém": só as duas unidades Bom, na data da conclusão.
-    const linhasVolta = await listarVoltaAoArmazem(db, { de: '2026-12-01', ate: '2026-12-01' });
+    const linhasVolta = await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), { de: '2026-12-01', ate: '2026-12-01' });
     expect(linhasVolta.filter((l) => l.origem === criada.codigo).map((l) => [l.sku, l.quantidade])).toEqual([['FONE-01', 1], ['FONE-01', 1]]);
   });
 
@@ -188,7 +189,7 @@ describe('o Operador sozinho: receber, conferir, concluir Bom e Problema (E32)',
 
   it('o Gestor acompanha: a busca traz a devolução não identificada com as unidades informadas', async () => {
     const criada = await criarNaoIdentificada(db, 'BRSHOPEE6666', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 3 }]));
-    const { devolucoes: achadas } = await buscarDevolucoes(db, {}, { status: ['AGUARDANDO_CONFERENCIA'], agora: AGORA });
+    const { devolucoes: achadas } = await buscarDevolucoes(db, await escopoPadraoTeste(db), {}, { status: ['AGUARDANDO_CONFERENCIA'], agora: AGORA });
     expect(achadas).toMatchObject([{ codigo: criada.codigo, naoIdentificada: true, unidades: 3, canal: 'SHOPEE' }]);
   });
 });

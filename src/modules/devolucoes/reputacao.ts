@@ -1,7 +1,6 @@
 import { and, count, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes } from '@/db/schema';
-import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
 import { STATUS_DEVOLUCAO, type StatusDevolucao } from './dominio';

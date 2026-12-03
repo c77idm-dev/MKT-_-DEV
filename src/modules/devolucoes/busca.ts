@@ -2,7 +2,6 @@ import { and, asc, count, desc, eq, exists, ilike, inArray, like, or, sql, type 
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, fornecedores, itensDevolucao, produtos } from '@/db/schema';
 import { escaparLike } from '@/lib/texto';
-import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { somenteDigitos } from '@/modules/catalogo/documentos';
 import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
