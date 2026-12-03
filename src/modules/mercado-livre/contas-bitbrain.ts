@@ -1,3 +1,4 @@
+import { garantirEmpresaDaConta } from '@/modules/empresas/contas';
 import { and, asc, count, eq, notInArray } from 'drizzle-orm';
 import { ErroBitbrain, listarEmpresasBitbrain, TIMEOUT_EMPRESAS_MS, type EmpresaBitbrain } from '@/conectores/marketplace/bitbrain/cliente';
 import type { DbOuTx } from '@/db/client';
@@ -57,6 +58,8 @@ export async function atualizarContasBitbrain(
         .insert(contasBitbrain)
         .values({ empresa: e.empresa, nome: e.nome, sellerId: e.sellerId, disponivel: true, atualizadaEm: agora })
         .onConflictDoUpdate({ target: contasBitbrain.empresa, set: { nome: e.nome, sellerId: e.sellerId, disponivel: true } });
+      // (E34) Empresa = conta do ML: a conta nova ganha a sua empresa (idempotente; nunca altera empresa existente).
+      await garantirEmpresaDaConta(tx, { empresa: e.empresa, nome: e.nome });
     }
     const presentes = empresas.map((e) => e.empresa);
     const sumiram = await tx

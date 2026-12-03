@@ -20,7 +20,8 @@ import {
   exigirAcessoEvidenciaPorCaminho,
   exigirAcessoRetirada,
 } from './acesso';
-import { garantirEmpresaDaConta } from './contas';
+import { atualizarContasBitbrain } from '@/modules/mercado-livre/contas-bitbrain';
+import { empresaDaConta, garantirEmpresaDaConta } from './contas';
 import { escopoDe, sqlDevolucaoNoEscopo } from './escopo';
 import { FUNCOES_ESCOPADAS } from './escopo.manifesto';
 import { ErroEmpresa, type Empresa, type Escopo } from './tipos';
@@ -252,5 +253,27 @@ describe('empresa da conta do ML', () => {
     const [y] = await Promise.all([garantirEmpresaDaConta(db, { empresa: 'conta-y', nome: 'Outra' }), garantirEmpresaDaConta(db, { empresa: 'conta-y', nome: 'Outra' })]);
     expect(await db.select().from(empresas).where(eq(empresas.contaBitbrain, 'conta-y'))).toHaveLength(1);
     expect(y).toBeTruthy();
+  });
+});
+
+describe('empresa da conta: sincronização e modo api', () => {
+  it('atualizar as contas do Bitbrain cria a empresa da conta nova, uma vez', async () => {
+    const lista = [{ empresa: 'conta-nova', nome: 'Conta Nova', sellerId: '9' }];
+    await atualizarContasBitbrain(db, lista as never, new Date());
+    await atualizarContasBitbrain(db, lista as never, new Date());
+    const achadas = await db.select().from(empresas).where(eq(empresas.contaBitbrain, 'conta-nova'));
+    expect(achadas).toHaveLength(1);
+    expect(achadas[0].nome).toBe('Conta Nova');
+  });
+
+  it('empresaDaConta: conta conhecida, conta do cadastro sem empresa, e conta nula (balde)', async () => {
+    await sql`insert into contas_bitbrain (empresa, nome, seller_id) values ('c1', 'Cadastrada', '1')`;
+    const c1 = await empresaDaConta(db, 'c1');
+    expect(await empresaDaConta(db, 'c1')).toBe(c1);
+    const balde = await empresaDaConta(db, null);
+    expect(await empresaDaConta(db, 'fora-do-cadastro')).toBe(balde);
+    const [b] = await db.select().from(empresas).where(eq(empresas.id, balde));
+    expect(b.aClassificar).toBe(true);
+    expect(await empresaDaConta(db, null)).toBe(balde);
   });
 });
