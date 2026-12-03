@@ -2,9 +2,12 @@ import { and, count, eq } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { devolucoes, itensDevolucao, usuarios } from '@/db/schema';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
+import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
-import { rotuloStatus } from '@/modules/devolucoes/dominio';
+import { FLUXO_E34, rotuloStatus } from '@/modules/devolucoes/dominio';
+import { travandoComEsperaCurta } from '@/modules/devolucoes/espera-da-linha';
 import { exigirTransicao } from '@/modules/devolucoes/transicoes';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { ErroConferencia } from './erros';
 
@@ -21,11 +24,47 @@ export async function travarDevolucao(tx: DbOuTx, devolucaoId: string) {
       canal: devolucoes.canal,
       naoIdentificada: devolucoes.naoIdentificada,
       conferenteId: devolucoes.conferenteId,
+      // (extra, E34) O fluxo (1 antigo, 2 novo), a empresa e as versões otimistas.
+      fluxoVersao: devolucoes.fluxoVersao,
+      empresaId: devolucoes.empresaId,
+      dadosVersao: devolucoes.dadosVersao,
+      decisaoVersao: devolucoes.decisaoVersao,
     })
     .from(devolucoes)
     .where(and(eq(devolucoes.id, devolucaoId), devolucaoVisivel))
     .for('update');
   if (!d) throw new ErroConferencia('Devolução não encontrada.');
+  return d;
+}
+
+/**
+ * (extra, E34, contrato R4) A mesma trava, mas esperando a linha só uns segundos: a tarefa `ml.enviar-resultado` pode segurar
+ * a devolução enquanto fala com o ML. Quem sobe `dados_versao` ou decide o "Guardei" usa esta, e confere a empresa DENTRO da
+ * trava (o Gestor pode ter mudado a empresa no meio). Sem acesso: "Devolução não encontrada." (sem vazar a existência).
+ */
+export async function travarComAcesso(tx: DbOuTx, devolucaoId: string, usuario: UsuarioSessao) {
+  const d = await travandoComEsperaCurta(tx, () => travarDevolucao(tx, devolucaoId));
+  await exigirAcessoDevolucao(tx, usuario, devolucaoId);
+  return d;
+}
+
+/** Contrato R9-3: o Operador edita fotos e dados depois do envio só nos dois estados de espera do fluxo novo. */
+const MENSAGEM_JA_GUARDADA = 'Já guardada. Peça ao Gestor para corrigir.';
+
+/**
+ * (extra, E34) Guarda da edição depois do envio (contrato §2, "Edição do Operador"): devolução do fluxo novo em
+ * AGUARDANDO_ANALISE ou AGUARDANDO_GUARDAR, por quem opera devoluções e acessa a empresa (qualquer Operador da empresa,
+ * pergunta 12). Trava a linha com espera curta.
+ */
+export async function exigirEdicaoDepoisDoEnvio(tx: DbOuTx, devolucaoId: string, usuario: UsuarioSessao) {
+  if (!pode(usuario.perfil, 'operar_devolucoes')) throw new ErroConferencia('Seu perfil não edita devoluções.');
+  const d = await travarComAcesso(tx, devolucaoId, usuario);
+  if (d.fluxoVersao !== FLUXO_E34) throw new ErroConferencia('Esta devolução segue o fluxo antigo: só o Gestor corrige, pelo Corrigir.');
+  if (d.status === 'EM_CONFERENCIA') throw new ErroConferencia('A conferência ainda está aberta: edite pela conferência.');
+  if (d.status !== 'AGUARDANDO_ANALISE' && d.status !== 'AGUARDANDO_GUARDAR') {
+    const antes = d.status === 'PENDENTE_CHEGADA' || d.status === 'NO_CD_MARKETPLACE' || d.status === 'AGUARDANDO_CONFERENCIA';
+    throw new ErroConferencia(antes ? 'Esta devolução ainda não foi enviada ao Gestor.' : MENSAGEM_JA_GUARDADA);
+  }
   return d;
 }
 
@@ -48,8 +87,25 @@ export async function iniciarConferencia(db: Db, devolucaoId: string, usuario: U
   exigirTransicao({ de: 'AGUARDANDO_CONFERENCIA', para: 'EM_CONFERENCIA', ator: usuario.perfil }, 'Seu perfil não pode conferir devoluções.');
   await db.transaction(async (tx) => {
     const d = await travarDevolucao(tx, devolucaoId);
+    // (extra, E34) No fluxo novo a empresa é conferida aqui (no antigo, pela tela e pelo "Conferir pacote").
+    if (d.fluxoVersao === FLUXO_E34) await exigirAcessoDevolucao(tx, usuario, devolucaoId);
     if (d.status === 'EM_CONFERENCIA') {
       if (d.conferenteId === usuario.id) return; // já é dele: só continua
+      // (extra, E34, contrato R9-1) O Gestor pediu correção: a conferência voltou sem dono; quem abrir assume.
+      if (d.conferenteId === null && d.fluxoVersao === FLUXO_E34) {
+        await tx.update(devolucoes).set({ conferenteId: usuario.id, atualizadaEm: agora }).where(eq(devolucoes.id, devolucaoId));
+        await registrarEvento(tx, {
+          entidade: 'devolucao',
+          entidadeId: devolucaoId,
+          acao: 'conferencia_iniciada',
+          de: 'EM_CONFERENCIA',
+          para: 'EM_CONFERENCIA',
+          usuarioId: usuario.id,
+          em: agora,
+          dados: { aposCorrecao: true },
+        });
+        return;
+      }
       throw new ErroConferencia(`Em conferência por ${await nomeDoUsuario(tx, d.conferenteId)}.`);
     }
     if (d.status !== 'AGUARDANDO_CONFERENCIA') {
