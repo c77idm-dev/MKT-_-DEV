@@ -108,8 +108,10 @@ test('(extra, E25) pacote que voltou do armazém do ML (No CD do marketplace) va
   await semRolagemLateral(page);
 
   await page.getByTestId('cartao-resultado').getByRole('link', { name: codigo }).click();
-  const historico = page.getByRole('region', { name: 'Histórico' });
-  await expect(historico).toContainText('Chegada registrada (voltou do armazém do ML)');
+  // (E34) A linha do tempo: o rótulo e o complemento ficam em parágrafos separados.
+  const historico = page.getByRole('region', { name: 'Histórico desta devolução' });
+  await expect(historico).toContainText('Chegada registrada · você');
+  await expect(historico).toContainText('· (voltou do armazém do ML)');
   await expect(historico).toContainText('No CD do marketplace → Aguardando conferência');
   await semRolagemLateral(page);
 });

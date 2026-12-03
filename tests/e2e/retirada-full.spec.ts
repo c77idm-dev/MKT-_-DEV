@@ -174,11 +174,14 @@ test('o Fiscal vê a lista e a retirada, mas não abre nem confere', async ({ pa
   const { codigo } = await comBanco(async (db) => criarRetirada(db, etiqueta, await usuarioPorEmail(db, USUARIOS_E2E.operador.email), await empresaPadraoTeste(db)));
   await entrarComo(page, USUARIOS_E2E.fiscal);
   // (extra) O Fiscal não passa pelo Recebimento: chega às retiradas pelo menu "O que você quer fazer?" do Fluxo,
-  // que mostra só as 2 ações de todos os perfis.
+  // que mostra só as ações de quem acompanha (E34: com Análise, Histórico e Conversas), sem as do Gestor.
   const menu = await abrirMenuAcoes(page);
-  await expect(menu.getByRole('link')).toHaveCount(2);
+  const doFiscal = ['Retiradas do Full', 'Planilha Volta ao armazém', 'Análise', 'Histórico', 'Conversas'];
+  await expect(menu.getByRole('link')).toHaveCount(doFiscal.length);
+  for (const [i, nome] of doFiscal.entries()) await expect(menu.getByRole('link').nth(i)).toHaveAccessibleName(nome);
   await expect(menu.getByRole('link', { name: 'Receber pacote' })).toHaveCount(0);
   await expect(menu.getByRole('link', { name: 'Nova devolução' })).toHaveCount(0);
+  await expect(menu.getByRole('link', { name: 'Apagadas' })).toHaveCount(0);
   await expect(menu.getByRole('link', { name: 'Planilha Volta ao armazém', exact: true })).toBeVisible();
   const link = menu.getByRole('link', { name: 'Retiradas do Full', exact: true });
   expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
