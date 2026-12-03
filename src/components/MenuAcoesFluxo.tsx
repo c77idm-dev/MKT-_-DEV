@@ -71,7 +71,8 @@ export function MenuAcoesFluxo({ acoes, secundario = false }: { acoes: AcaoFluxo
         type="button"
         aria-haspopup="dialog"
         onClick={() => dialogo.current?.showModal()}
-        className={`${secundario ? BOTAO_SECUNDARIO : BOTAO_PRIMARIO} min-h-14 w-full sm:min-h-11 sm:w-auto`}
+        // (E34 D) Na Planilha do computador o menu vira secundário; no celular continua o botão primário de sempre.
+        className={`${BOTAO_PRIMARIO} min-h-14 w-full sm:min-h-11 sm:w-auto ${secundario ? 'md:border md:border-borda-campo md:!bg-superficie md:!text-texto md:hover:!bg-fundo' : ''}`}
       >
         <Icone tamanho={20}>
           <circle cx="12" cy="12" r="9" />

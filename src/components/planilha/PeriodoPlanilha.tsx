@@ -107,7 +107,7 @@ function Calendario({ atual, fechar }: { atual: ParametrosPlanilha; fechar: () =
         <button type="button" aria-label="Mês anterior" onClick={() => setMes((m) => mesVizinho(m, -1))} className={SETA}>
           <span aria-hidden="true">‹</span>
         </button>
-        <p aria-live="polite" className="text-sm font-bold capitalize">
+        <p aria-live="polite" className="text-sm font-bold first-letter:uppercase">
           {nomeDoMes(mes)}
         </p>
         <button type="button" aria-label="Próximo mês" onClick={() => setMes((m) => mesVizinho(m, 1))} className={SETA}>
@@ -186,6 +186,7 @@ export function PeriodoPlanilha({ atual }: { atual: ParametrosPlanilha }) {
   return (
     <Popover
       rotuloDoPainel="Escolher o período"
+      alinhar="direita"
       ativo={ativo}
       rotulo={
         <>

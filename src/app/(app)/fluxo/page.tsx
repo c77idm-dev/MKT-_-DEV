@@ -109,12 +109,12 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
           {visao === 'planilha' && (
             <>
               {pode(usuario.perfil, 'operar_devolucoes') && (
-                <Link href="/bancada" className={`${BOTAO_SECUNDARIO} hidden md:inline-flex`}>
+                <Link href="/bancada" className={`${BOTAO_SECUNDARIO} max-md:hidden`}>
                   Receber pacote
                 </Link>
               )}
               {pode(usuario.perfil, 'cadastrar_devolucoes') && (
-                <Link href="/fluxo/devolucoes/nova" className={`${BOTAO_PRIMARIO} hidden md:inline-flex`}>
+                <Link href="/fluxo/devolucoes/nova" className={`${BOTAO_PRIMARIO} max-md:hidden`}>
                   <IconePlanilha nome="mais" />
                   Nova devolução
                 </Link>

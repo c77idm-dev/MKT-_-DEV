@@ -7,7 +7,7 @@ import { urlPlanilha, type ParametrosPlanilha } from '@/modules/planilha/paramet
 import { VAZIO } from '../estilos';
 import { LinhaPlanilha, type CorPonto, type DadosLinha } from './LinhaPlanilha';
 
-const TH = 'whitespace-nowrap px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide';
+const TH = 'whitespace-nowrap px-2 py-3 text-left text-xs font-semibold uppercase tracking-wide';
 
 /**
  * (extra, E34 D) Cor da bolinha do status: segue o grupo do cartão (Pendente âmbar, Em andamento azul, Concluída verde); Cancelada e

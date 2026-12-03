@@ -30,7 +30,7 @@ const PONTO: Record<CorPonto, string> = {
   neutro: 'bg-texto-2',
 };
 
-const TD = 'whitespace-nowrap px-3 py-3';
+const TD = 'whitespace-nowrap px-2 py-3';
 
 /** Uma linha da planilha. O clique em qualquer lugar da linha abre o detalhe; o link da Ref e o menu ⋮ servem ao teclado. */
 export function LinhaPlanilha({ linha, podeCorrigir }: { linha: DadosLinha; podeCorrigir: boolean }) {

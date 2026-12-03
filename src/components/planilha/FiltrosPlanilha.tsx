@@ -44,6 +44,7 @@ export function FiltrosPlanilha({ atual }: { atual: ParametrosPlanilha }) {
   return (
     <Popover
       rotuloDoPainel="Filtros da planilha"
+      alinhar="direita"
       ativo={n > 0}
       rotulo={
         <>
