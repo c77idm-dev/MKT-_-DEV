@@ -4,6 +4,7 @@ import {
   comSeparadoresDeDia,
   mesclarConversa,
   precisaRecarregarTudo,
+  quandoNaLista,
   RECARREGAR_TUDO_MS,
   rodapeDaMensagem,
   rotuloDoDia,
@@ -107,5 +108,14 @@ describe('polling', () => {
   it('última mensagem da tela', () => {
     expect(ultimaMensagemEm(null)).toBeNull();
     expect(ultimaMensagemEm(conversa({ mensagens: [msg({ criadaEm: '2026-12-03T10:00:00.000Z' })] }))).toBe('2026-12-03T10:00:00.000Z');
+  });
+});
+
+describe('quandoNaLista', () => {
+  const agora = new Date('2026-12-03T15:00:00.000Z');
+  it('hora, ontem ou dia/mês', () => {
+    expect(quandoNaLista('2026-12-03T12:40:00.000Z', agora)).toBe('09:40');
+    expect(quandoNaLista('2026-12-02T12:40:00.000Z', agora)).toBe('ontem');
+    expect(quandoNaLista('2026-11-20T12:40:00.000Z', agora)).toBe('20/11');
   });
 });

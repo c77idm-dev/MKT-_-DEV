@@ -90,3 +90,11 @@ export function temNovaDoOutroLado(c: ConversaJson, vistoMarcadoAte: string | nu
 export function ultimaMensagemEm(c: ConversaJson | null): string | null {
   return c && c.mensagens.length > 0 ? c.mensagens[c.mensagens.length - 1].criadaEm : (c?.ultimaMensagemEm ?? null);
 }
+
+/** Na lista da caixa: a hora (hoje), "ontem" ou a data curta. */
+export function quandoNaLista(iso: string, agora: Date): string {
+  const dia = rotuloDoDia(iso, agora);
+  if (dia === 'Hoje') return horaCurta(iso);
+  if (dia === 'Ontem') return 'ontem';
+  return dia.slice(0, 5);
+}
