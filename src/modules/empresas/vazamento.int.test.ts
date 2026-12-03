@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { conversas, devolucoes, empresas, evidencias, mensagensDevolucao } from '@/db/schema';
+import { conversas, devolucoes, empresas, eventosHistorico, evidencias, mensagensDevolucao, usuariosEmpresas } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import {
@@ -254,6 +254,26 @@ describe('empresa da conta do ML', () => {
     const [y] = await Promise.all([garantirEmpresaDaConta(db, { empresa: 'conta-y', nome: 'Outra' }), garantirEmpresaDaConta(db, { empresa: 'conta-y', nome: 'Outra' })]);
     expect(await db.select().from(empresas).where(eq(empresas.contaBitbrain, 'conta-y'))).toHaveLength(1);
     expect(y).toBeTruthy();
+  });
+
+  it('garantirEmpresaDaConta: só a criação vincula os Operadores ativos (um evento por vínculo); "já existia" não vincula', async () => {
+    const inativo = await criarUsuarioTeste(db, 'OPERADOR');
+    await sql`update usuarios set ativo = false where id = ${inativo.id}`;
+    await sql`insert into contas_bitbrain (empresa, nome, seller_id) values ('conta-z', 'Zeta', '1'), ('conta-w', 'Wapa', '2')`;
+    const eventos = async () => (await db.select().from(eventosHistorico).where(eq(eventosHistorico.acao, 'usuario_empresas_alteradas'))).length;
+    const antes = await eventos();
+    const z = await garantirEmpresaDaConta(db, { empresa: 'conta-z', nome: 'Zeta' });
+    const vinculados = (await db.select().from(usuariosEmpresas).where(eq(usuariosEmpresas.empresaId, z))).map((v) => v.usuarioId).sort();
+    expect(vinculados).toEqual([opA.id, opB.id, opAB.id, opSemEmpresa.id].sort());
+    expect(await eventos()).toBe(antes + 4);
+    // Segunda chamada (empresa já existe): nada muda.
+    expect(await garantirEmpresaDaConta(db, { empresa: 'conta-z', nome: 'Zeta' })).toBe(z);
+    expect(await eventos()).toBe(antes + 4);
+    // Empresa criada por outro caminho antes: não vincula ninguém.
+    const w = await criarEmpresaTeste(db, { nome: 'Wapa', contaBitbrain: 'conta-w' });
+    expect(await garantirEmpresaDaConta(db, { empresa: 'conta-w', nome: 'Wapa' })).toBe(w);
+    expect(await db.select().from(usuariosEmpresas).where(eq(usuariosEmpresas.empresaId, w))).toHaveLength(0);
+    expect(await eventos()).toBe(antes + 4);
   });
 });
 
