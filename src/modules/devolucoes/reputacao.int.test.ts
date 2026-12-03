@@ -107,7 +107,9 @@ describe('(extra) filtro "Só as que afetam a reputação no ML"', () => {
 describe('(extra) conjunto de status da regra central', () => {
   it('são todos os que não encerram a devolução, inclusive No CD do marketplace', () => {
     expect([...STATUS_EM_ANDAMENTO].sort()).toEqual([
+      'AGUARDANDO_ANALISE',
       'AGUARDANDO_CONFERENCIA',
+      'AGUARDANDO_GUARDAR',
       'AGUARDANDO_NF',
       'EM_CONFERENCIA',
       'NO_CD_MARKETPLACE',

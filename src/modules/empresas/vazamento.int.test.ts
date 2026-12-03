@@ -175,13 +175,13 @@ describe('empresas do usuário', () => {
     expect(await empresasDoUsuario(db, opSemEmpresa)).toEqual([]);
   });
 
-  it('Gestor e Fiscal: todas (inclusive inativas, para o histórico); o balde só quando há registro nele', async () => {
+  it('Gestor e Fiscal: todas (inclusive inativas, para o histórico, por último); o balde só quando há registro nele', async () => {
     const balde = await criarEmpresaTeste(db, { nome: 'A classificar', aClassificar: true });
     await criarEmpresaTeste(db, { nome: 'Antiga', ativa: false });
     const nomes = async (u: UsuarioSessao) => (await empresasDoUsuario(db, u)).map((e) => e.nome);
     expect(await nomes(gestor)).toEqual(['Empresa A', 'Empresa B', 'Antiga']);
     await db.update(devolucoes).set({ empresaId: balde }).where(eq(devolucoes.id, devA.id));
-    expect(await nomes(fiscal)).toEqual(['Empresa A', 'Empresa B', 'Antiga', 'A classificar']);
+    expect(await nomes(fiscal)).toEqual(['Empresa A', 'Empresa B', 'A classificar', 'Antiga']);
   });
 
   it('exigirAcessoEmpresa: escrita recusa empresa inativa e o balde; leitura de empresa sem acesso é "não encontrada"', async () => {

@@ -14,7 +14,7 @@ import { assinarLink } from '@/modules/midia/links';
 import { assinarLinkPublico, DURACAO_LINK_PUBLICO_SEGUNDOS, parametrosLinkPublico } from '@/modules/midia/links-publicos';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
 import { criarDbTeste, limparTabelas } from '../../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste, vincularUsuarioEmpresa } from '../../../../tests/helpers/fabricas';
 
 const estado = vi.hoisted(() => ({ token: null as string | null, db: null as unknown }));
 // O servidor.ts (usado pelo /api/arquivos) começa com `import 'server-only'`, que quebra fora do Next.
@@ -45,6 +45,8 @@ beforeEach(async () => {
   vi.stubEnv('MIDIA_DIR', pasta);
   estado.token = null;
   operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E34) O link de sessão do /api/arquivos vale para quem acessa a empresa da evidência.
+  await vincularUsuarioEmpresa(db, operador.id, await empresaPadraoTeste(db));
   const d = await criarDevolucaoTeste(db, operador);
   devolucaoId = d.id;
   codigo = d.codigo;

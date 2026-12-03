@@ -144,7 +144,7 @@ describe('importação de devoluções', () => {
       ['Shopee', 'SHP-1', 'R-1', 'BR1', 'Correios', 'CABO-02', '2', 'Defeito', '05/11/2026'],
       ['Amazon', 'AMZ-2', '', 'BR2', '', 'FONE-01', '1', '', ''],
     ]);
-    const resumo = await confirmarImportacao(db, def, imp, await mapeamentoEfetivo(db, def, imp), operador);
+    const resumo = await confirmarImportacao(db, def, imp, await mapeamentoEfetivo(db, def, imp), operador, new Date(), await empresaPadraoTeste(db));
     expect(resumo).toEqual({ criados: 2, atualizados: 0, ignorados: 0, linhasComErro: [] });
     const shopee = await obterDetalhe(db, 'DEV-000001');
     expect(shopee).toMatchObject({
@@ -167,7 +167,7 @@ describe('importação de devoluções', () => {
       ['Shopee', 'SHP-1', '', 'BR1', '', 'CABO-02', 'abc', '', ''],
       ['Amazon', 'AMZ-2', '', 'BR2', '', 'FONE-01', '1', '', ''],
     ]);
-    const resumo = await confirmarImportacao(db, def, imp, await mapeamentoEfetivo(db, def, imp), operador);
+    const resumo = await confirmarImportacao(db, def, imp, await mapeamentoEfetivo(db, def, imp), operador, new Date(), await empresaPadraoTeste(db));
     expect(resumo).toEqual({ criados: 1, atualizados: 0, ignorados: 2, linhasComErro: [2, 3] });
     expect((await obterDetalhe(db, 'DEV-000001'))?.pedidos).toEqual(['AMZ-2']);
     expect(await obterDetalhe(db, 'DEV-000002')).toBeNull();
@@ -178,8 +178,8 @@ describe('importação de devoluções', () => {
     const imp = await enviar([['Shopee', 'SHP-1', '', 'BR1', '', 'FONE-01', '1', '', '']]);
     const mapa = await mapeamentoEfetivo(db, def, imp);
     const resultados = await Promise.allSettled([
-      confirmarImportacao(db, def, imp, mapa, operador),
-      confirmarImportacao(db, def, imp, mapa, operador),
+      confirmarImportacao(db, def, imp, mapa, operador, new Date(), await empresaPadraoTeste(db)),
+      confirmarImportacao(db, def, imp, mapa, operador, new Date(), await empresaPadraoTeste(db)),
     ]);
     expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const rejeitada = resultados.find((r) => r.status === 'rejected');
@@ -192,7 +192,7 @@ describe('importação de devoluções', () => {
     const def = definicao();
     const linhas = [['Shopee', 'SHP-1', '', 'BR1', '', 'FONE-01', '1', '', '']];
     const primeira = await enviar(linhas);
-    await confirmarImportacao(db, def, primeira, await mapeamentoEfetivo(db, def, primeira), operador);
+    await confirmarImportacao(db, def, primeira, await mapeamentoEfetivo(db, def, primeira), operador, new Date(), await empresaPadraoTeste(db));
     const p = await previa(linhas);
     expect(p.linhas[0].erros).toEqual(['Pedido SHP-1: já existe a devolução DEV-000001 para este pedido neste canal']);
   });
@@ -211,13 +211,13 @@ describe('importação de devoluções', () => {
     // no banco no instante em que a gravação começa (depois da prévia da confirmação).
     const comCorrida: DefinicaoImportacao = {
       ...def,
-      aplicar: async (tx, validas, usuario) => {
+      aplicar: async (tx, validas, usuario, empresaId) => {
         const outra = await enviar([linhas[0]]);
-        await confirmarImportacao(db, def, outra, await mapeamentoEfetivo(db, def, outra), operador);
-        return def.aplicar(tx, validas, usuario);
+        await confirmarImportacao(db, def, outra, await mapeamentoEfetivo(db, def, outra), operador, new Date(), await empresaPadraoTeste(db));
+        return def.aplicar(tx, validas, usuario, empresaId);
       },
     };
-    const resumo = await confirmarImportacao(db, comCorrida, imp, mapa, operador);
+    const resumo = await confirmarImportacao(db, comCorrida, imp, mapa, operador, new Date(), await empresaPadraoTeste(db));
     expect(resumo).toMatchObject({ criados: 1, ignorados: 2, linhasComErro: [2, 3] });
     expect(resumo.puladas?.map((x) => x.linha)).toEqual([2, 3]);
     expect(resumo.puladas?.[0].erro).toMatch(/Pedido SHP-1: .*á existe a devolução DEV-000001/);
@@ -255,7 +255,7 @@ describe('importação de devoluções', () => {
     const def = definicao();
     const fiscal = await criarUsuarioTeste(db, 'FISCAL');
     const imp = await enviar([['Shopee', 'SHP-1', '', 'BR1', '', 'FONE-01', '1', '', '']]);
-    await expect(confirmarImportacao(db, def, imp, await mapeamentoEfetivo(db, def, imp), fiscal)).rejects.toBeInstanceOf(ErroTransicao);
+    await expect(confirmarImportacao(db, def, imp, await mapeamentoEfetivo(db, def, imp), fiscal, new Date(), await empresaPadraoTeste(db))).rejects.toBeInstanceOf(ErroTransicao);
     expect((await obterImportacao(db, imp.id, 'devolucoes'))?.situacao).toBe('PENDENTE');
     expect(await obterDetalhe(db, 'DEV-000001')).toBeNull();
   });

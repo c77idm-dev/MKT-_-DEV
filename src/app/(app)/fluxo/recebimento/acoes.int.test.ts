@@ -10,6 +10,9 @@ import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../.
 const estado = vi.hoisted(() => ({ db: null as unknown, usuario: null as unknown }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/db', () => ({ obterDb: () => estado.db }));
+vi.mock('@/modules/empresas/escopo-servidor', () => ({
+  empresaParaCriar: async () => (await import('../../../../../tests/helpers/fabricas')).empresaPadraoTeste(estado.db as never),
+}));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => estado.usuario) }));
 
 const { registrarChegadaAcao } = await import('./acoes');
