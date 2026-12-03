@@ -2,18 +2,21 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { devolucoes, itensDevolucao, notasFiscais, retiradasFull } from '@/db/schema';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { escopoPadraoTeste, escopoTeste } from '../../../tests/apoio-e34e/escopo';
+import { criarDevolucaoTeste, criarEmpresaTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { criarFornecedorCompletoTeste, criarLoteTeste } from '../../../tests/helpers/fabricas-lotes';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import type { UsuarioSessao } from '../auth/usuarios';
-import { consultarPlanilha } from './consulta';
+import type { Escopo } from '../empresas/tipos';
+import { consultarPlanilha, idsDaPlanilha } from './consulta';
 import { lerParametrosPlanilha } from './parametros';
 
 const { db, sql } = criarDbTeste();
 let operador: UsuarioSessao;
+let escopo: Escopo;
 
 async function consultar(parametros: Record<string, string> = {}) {
-  return consultarPlanilha(db, lerParametrosPlanilha(parametros));
+  return consultarPlanilha(db, escopo, lerParametrosPlanilha(parametros));
 }
 async function codigos(parametros: Record<string, string> = {}) {
   return (await consultar(parametros)).linhas.map((l) => l.codigo);
@@ -34,6 +37,7 @@ async function datar(tabela: typeof devolucoes | typeof retiradasFull, id: strin
 beforeEach(async () => {
   await limparTabelas(sql);
   operador = await criarUsuarioTeste(db, 'OPERADOR');
+  escopo = await escopoPadraoTeste(db);
 });
 afterAll(async () => {
   await sql.end();
@@ -287,5 +291,37 @@ describe('consultarPlanilha (E33)', () => {
       CONCLUIDAS: 0,
       total: 0,
     });
+  });
+
+  it('(E34) só mostra e conta a empresa do escopo: duas empresas disjuntas; o balde também vê as sem empresa', async () => {
+    const empA = await criarEmpresaTeste(db, { nome: 'Planilha A' });
+    const empB = await criarEmpresaTeste(db, { nome: 'Planilha B' });
+    const balde = await criarEmpresaTeste(db, { nome: 'Planilha Balde', aClassificar: true });
+    const dA = await criarDevolucaoTeste(db, operador, {}, empA);
+    const rA = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '111', quantidade: 1 }], empresaId: empA });
+    const dB = await criarDevolucaoTeste(db, operador, {}, empB);
+    const rB = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '222', quantidade: 1 }], empresaId: empB });
+    const semEmpresa = await criarDevolucaoTeste(db, operador, {}, empB);
+    await db.update(devolucoes).set({ empresaId: null }).where(eq(devolucoes.id, semEmpresa.id));
+
+    const escA = await escopoTeste(db, empA);
+    const escB = await escopoTeste(db, empB);
+    const escBalde = await escopoTeste(db, balde);
+    const resA = await consultarPlanilha(db, escA, lerParametrosPlanilha({}));
+    const resB = await consultarPlanilha(db, escB, lerParametrosPlanilha({}));
+    expect(resA.linhas.map((l) => l.codigo).sort()).toEqual([dA.codigo, rA.codigo].sort());
+    expect(resB.linhas.map((l) => l.codigo).sort()).toEqual([dB.codigo, rB.codigo].sort());
+    expect(resA.total).toBe(2);
+    expect(resA.contagem.total).toBe(2);
+    expect(resB.contagem.total).toBe(2);
+    // A busca não fura o escopo.
+    expect((await consultarPlanilha(db, escA, lerParametrosPlanilha({ q: dB.codigo }))).total).toBe(0);
+    // O balde vê a devolução ainda sem empresa, e só ela.
+    expect((await consultarPlanilha(db, escBalde, lerParametrosPlanilha({}))).linhas.map((l) => l.codigo)).toEqual([semEmpresa.codigo]);
+
+    const idsA = await idsDaPlanilha(db, escA);
+    const idsB = await idsDaPlanilha(db, escB);
+    expect(idsA).toEqual([dA.id]);
+    expect(idsB).toEqual([dB.id]);
   });
 });

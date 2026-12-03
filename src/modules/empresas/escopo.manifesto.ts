@@ -4,6 +4,7 @@ import { caixaDeEntrada, idsConversasAbertas, idsNaoVistasDoOperador } from '@/m
 import { historicoDoGestor } from '@/modules/historico/historico-gestor';
 import { FUNCOES_ESCOPADAS_FRENTE_E } from '@/modules/devolucoes/escopo-gestor.manifesto';
 import { listarFilaBancada } from '@/modules/bancada/fila';
+import { idsDaPlanilha } from '@/modules/planilha/consulta';
 import { idsDevolucoesNoEscopo, idsRetiradasNoEscopo } from './escopo';
 import type { Escopo } from './tipos';
 
@@ -50,6 +51,8 @@ export const FUNCOES_ESCOPADAS: FuncaoEscopada[] = [
       return [...f.esperando, ...f.continuar, ...f.aguardandoGestor, ...f.paraGuardar].map((c) => c.id);
     },
   },
+  // Frente D: a Planilha do Gestor (idsDaPlanilha usa a mesma união filtrada de consultarPlanilha e contarGrupos).
+  { nome: 'consultarPlanilha', frente: 'D', ids: idsDaPlanilha },
 ];
 
 /**
@@ -96,6 +99,5 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/midia/recepcao.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/midia/registro-envio.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/midia/remocao.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/planilha/consulta.ts': { tipo: 'A_MIGRAR', frente: 'D', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/retiradas/retiradas.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
 };

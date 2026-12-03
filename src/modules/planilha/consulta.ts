@@ -1,8 +1,9 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { escaparLike } from '@/lib/texto';
-import { devolucaoVisivel, retiradaVisivel } from '@/modules/apagadas/filtro';
 import { ETAPA_DO_STATUS, type Canal } from '@/modules/devolucoes/dominio';
+import { devolucaoNoEscopo, retiradaNoEscopo } from '@/modules/empresas/escopo';
+import type { Escopo } from '@/modules/empresas/tipos';
 import { condicaoAfetaReputacao, STATUS_EM_ANDAMENTO } from '@/modules/devolucoes/reputacao';
 import { GRUPOS, POR_PAGINA_PADRAO, situacoesDoGrupo, type Grupo, type SituacaoPlanilha, type TipoPlanilha } from './dominio';
 import type { ParametrosPlanilha } from './parametros';
@@ -17,6 +18,7 @@ import type { ParametrosPlanilha } from './parametros';
  * - Canal da retirada = Mercado Livre (o Full é o armazém do ML);
  * - Etapa (1 a 5 do quadro): a do status da devolução; a 5 é a Concluída com alguma unidade em lote de remessa; a retirada
  *   não tem etapa (null) e some quando o filtro de etapa está ligado;
+ * - (E34) só a empresa do escopo (no balde, também as ainda sem empresa);
  * - a "Busca" olha o código (ref), a NF, os SKUs, o EAN e a descrição, o pedido, o rastreio e a reclamação. O banco não
  *   guarda o nome do cliente, então não há busca por ele;
  * - as apagadas (E29) ficam de fora.
@@ -65,9 +67,14 @@ const ETAPA_POR_STATUS = sql.join(
   sql` `,
 );
 
-/** As duas fontes com as mesmas colunas. Tabelas sem apelido: os filtros de `apagadas/filtro.ts` e de `reputacao.ts` as qualificam. */
-const UNIAO = sql`
+/**
+ * As duas fontes com as mesmas colunas, filtradas pelo escopo (E34: a empresa e as não apagadas). Tabelas sem apelido: os
+ * filtros de `empresas/escopo.ts` e de `reputacao.ts` as qualificam.
+ */
+function uniao(escopo: Escopo): SQL {
+  return sql`
   select
+    "devolucoes"."id"::text as id,
     'DEVOLUCAO'::text as tipo,
     "devolucoes"."codigo" as codigo,
     "devolucoes"."numero" as numero,
@@ -94,9 +101,10 @@ const UNIAO = sql`
     ) as busca,
     coalesce((${condicaoAfetaReputacao(true)}), false) as afeta_reputacao
   from "devolucoes"
-  where ${devolucaoVisivel}
+  where ${devolucaoNoEscopo(escopo)}
   union all
   select
+    "retiradas_full"."id"::text,
     'RETIRADA_FULL'::text,
     "retiradas_full"."codigo",
     "retiradas_full"."numero",
@@ -124,8 +132,9 @@ const UNIAO = sql`
     ),
     false
   from "retiradas_full"
-  where ${retiradaVisivel}
+  where ${retiradaNoEscopo(escopo)}
 `;
+}
 
 /** O WHERE da lista, sem o do cartão quando `semGrupo` (para contar os cartões). */
 function condicoes(p: ParametrosPlanilha, semGrupo: boolean): SQL {
@@ -171,12 +180,12 @@ export function hrefDaLinha(tipo: TipoPlanilha, codigo: string): string {
   return tipo === 'DEVOLUCAO' ? `/fluxo/devolucoes/${encodeURIComponent(codigo)}` : `/fluxo/retiradas-full/${encodeURIComponent(codigo)}`;
 }
 
-export async function contarGrupos(db: DbOuTx, p: ParametrosPlanilha): Promise<ContagemGrupos> {
+export async function contarGrupos(db: DbOuTx, escopo: Escopo, p: ParametrosPlanilha): Promise<ContagemGrupos> {
   const filtros = GRUPOS.map(
     (g) => sql`(count(*) filter (where u.situacao in (${listaSql(situacoesDoGrupo(g))})))::int as ${sql.raw(`"${g}"`)}`,
   );
   const linhas = await db.execute<Record<Grupo, number> & { total: number }>(
-    sql`select ${sql.join(filtros, sql`, `)}, count(*)::int as total from (${UNIAO}) u ${condicoes(p, true)}`,
+    sql`select ${sql.join(filtros, sql`, `)}, count(*)::int as total from (${uniao(escopo)}) u ${condicoes(p, true)}`,
   );
   const l = linhas[0];
   return {
@@ -187,8 +196,8 @@ export async function contarGrupos(db: DbOuTx, p: ParametrosPlanilha): Promise<C
   };
 }
 
-export async function consultarPlanilha(db: DbOuTx, p: ParametrosPlanilha): Promise<ResultadoPlanilha> {
-  const contagem = await contarGrupos(db, p);
+export async function consultarPlanilha(db: DbOuTx, escopo: Escopo, p: ParametrosPlanilha): Promise<ResultadoPlanilha> {
+  const contagem = await contarGrupos(db, escopo, p);
   const total = p.grupo ? contagem[p.grupo] : contagem.total;
   const porPagina = p.porPagina || POR_PAGINA_PADRAO;
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
@@ -197,7 +206,7 @@ export async function consultarPlanilha(db: DbOuTx, p: ParametrosPlanilha): Prom
   const linhas = await db.execute<LinhaBruta>(sql`
     select u.tipo, u.codigo, u.canal, u.nf, u.skus, u.quantidade, u.etapa, u.situacao, u.troca,
       to_char(u.data at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as data_iso
-    from (${UNIAO}) u ${condicoes(p, false)}
+    from (${uniao(escopo)}) u ${condicoes(p, false)}
     order by u.data ${sentido}, u.numero ${sentido}, u.tipo
     limit ${porPagina} offset ${(pagina - 1) * porPagina}
   `);
@@ -221,4 +230,10 @@ export async function consultarPlanilha(db: DbOuTx, p: ParametrosPlanilha): Prom
     porPagina,
     totalPaginas,
   };
+}
+
+/** (E34) Ids das devoluções que a Planilha enxerga no escopo, sem filtros (base do teste de vazamento do manifesto). */
+export async function idsDaPlanilha(db: DbOuTx, escopo: Escopo): Promise<string[]> {
+  const linhas = await db.execute<{ id: string }>(sql`select u.id from (${uniao(escopo)}) u where u.tipo = 'DEVOLUCAO'`);
+  return [...linhas].map((l) => l.id);
 }
