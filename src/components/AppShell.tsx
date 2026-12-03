@@ -4,11 +4,23 @@ import { ROTULO_PERFIL } from '@/modules/auth/perfis';
 import { abasVisiveis } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { NavAbas } from './NavAbas';
+import { EMPRESA_PROVISORIA, PilulaEmpresa, type EmpresaPilula } from './planilha/PilulaEmpresa';
 
-type Props = { usuario: UsuarioSessao; acaoSair: () => Promise<void>; children: ReactNode };
+type Props = {
+  usuario: UsuarioSessao;
+  acaoSair: () => Promise<void>;
+  children: ReactNode;
+  /**
+   * (extra, E34 D) Empresas permitidas, a ativa e a ação de troca (Server Action `trocarEmpresaAcao`). PENDÊNCIA da Frente E/F0:
+   * o layout ainda não passa estes dados; sem eles a pílula mostra o valor provisório, só no computador e sem menu.
+   */
+  empresas?: EmpresaPilula[];
+  empresaAtiva?: EmpresaPilula;
+  trocarEmpresa?: (empresaId: string) => void | Promise<void>;
+};
 
 /** Casca da área logada. No celular a navegação vai para a barra fixa embaixo e o conteúdo ganha respiro (espaco-barra). */
-export function AppShell({ usuario, acaoSair, children }: Props) {
+export function AppShell({ usuario, acaoSair, children, empresas, empresaAtiva, trocarEmpresa }: Props) {
   const abas = abasVisiveis(usuario.perfil).map(({ rotulo, href }) => ({ rotulo, href }));
   return (
     <div className="min-h-screen bg-fundo">
@@ -23,11 +35,19 @@ export function AppShell({ usuario, acaoSair, children }: Props) {
             </svg>
           </span>
           <span className="text-lg font-bold">Devoluções</span>
+          <span className="hidden text-sm font-medium text-texto-2 md:inline">/ Gestão</span>
         </div>
         <div className="md:flex-1 md:basis-[420px]">
           <NavAbas abas={abas} />
         </div>
         <div className="ml-auto flex items-center gap-3 md:ml-0">
+          {empresaAtiva ? (
+            <PilulaEmpresa empresas={empresas ?? [empresaAtiva]} ativa={empresaAtiva} onTrocar={trocarEmpresa} />
+          ) : (
+            <div className="hidden md:block">
+              <PilulaEmpresa empresas={[EMPRESA_PROVISORIA]} ativa={EMPRESA_PROVISORIA} />
+            </div>
+          )}
           <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-full bg-borda text-[13px] font-semibold">
             {iniciais(usuario.nome)}
           </span>

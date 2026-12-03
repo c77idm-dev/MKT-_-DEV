@@ -3,12 +3,14 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LinhaPlanilha } from '@/modules/planilha/consulta';
 import { lerParametrosPlanilha } from '@/modules/planilha/parametros';
+import { BarraPlanilha } from './BarraPlanilha';
 import { CartoesPlanilha } from './CartoesPlanilha';
 import { FiltrosPlanilha } from './FiltrosPlanilha';
 import { MenuLinha } from './MenuLinha';
+import { PilulaEmpresa } from './PilulaEmpresa';
 import { PeriodoPlanilha } from './PeriodoPlanilha';
 import { RodapePlanilha } from './RodapePlanilha';
-import { TabelaPlanilha, prepararLinha } from './TabelaPlanilha';
+import { TabelaPlanilha, corDoPonto, prepararLinha } from './TabelaPlanilha';
 
 const empurrar = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: empurrar }) }));
@@ -152,6 +154,13 @@ describe('RodapePlanilha (E33)', () => {
     expect(screen.getByRole('link', { name: 'Página 1' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('(E34 D) mostra "/ página" ao lado das opções e os botões de página redondos', () => {
+    render(<RodapePlanilha atual={lerParametrosPlanilha({})} pagina={2} totalPaginas={3} total={40} />);
+    expect(screen.getByText('/ página')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Anterior' }).className).toContain('rounded-full');
+    expect(screen.getByRole('link', { name: 'Página 2' }).className).toContain('rounded-full');
+  });
+
   it('com uma página só, não mostra os números', () => {
     render(<RodapePlanilha atual={lerParametrosPlanilha({})} pagina={1} totalPaginas={1} total={3} />);
     expect(screen.queryByRole('navigation', { name: 'Páginas' })).toBeNull();
@@ -188,7 +197,13 @@ describe('PeriodoPlanilha (E33)', () => {
     render(<PeriodoPlanilha atual={lerParametrosPlanilha({ de: '2026-11-10', ate: '2026-11-15' })} />);
     fireEvent.click(screen.getByRole('button', { name: /^Período: 10\/11\/2026 a 15\/11\/2026/ }));
     expect(screen.getByRole('table', { name: 'Calendário de novembro de 2026' })).toBeTruthy();
-    expect(screen.getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']);
+    // (E34 D) Na tela: D S T Q Q S S; o nome acessível segue "dom" ... "sáb".
+    const dias = screen.getAllByRole('columnheader');
+    expect(dias.map((c) => c.textContent)).toEqual(['D', 'S', 'T', 'Q', 'Q', 'S', 'S']);
+    expect(dias.map((c) => c.getAttribute('aria-label'))).toEqual(['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']);
+    // Os dias do mês vizinho preenchem a grade, apagados e fora da leitura (1 de novembro de 2026 é domingo; 30 é segunda).
+    expect(screen.queryByRole('button', { name: /dezembro de 2026/ })).toBeNull();
+    expect(document.querySelectorAll('td[aria-hidden="true"]').length).toBe(5);
     expect(screen.getByRole('button', { name: '10 de novembro de 2026' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: '12 de novembro de 2026' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Próximo mês' }));
@@ -226,5 +241,80 @@ describe('PeriodoPlanilha (E33)', () => {
     fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown' });
     expect(screen.getByRole('table', { name: 'Calendário de dezembro de 2026' })).toBeTruthy();
     expect(document.activeElement?.getAttribute('aria-label')).toBe('7 de dezembro de 2026');
+  });
+});
+
+describe('Visual da entrada do Gestor (E34 D)', () => {
+  it('os cartões trazem o número colorido e o ícone à direita, e continuam links com o mesmo nome', () => {
+    render(<CartoesPlanilha atual={lerParametrosPlanilha({ grupo: 'andamento' })} contagem={CONTAGEM} />);
+    const lista = screen.getByRole('list', { name: 'Resumo por situação' });
+    expect(within(lista).getAllByRole('link').map((l) => l.textContent)).toEqual(['Total10', 'Pendentes3', 'Em andamento2', 'Concluídas5']);
+    expect(lista.querySelectorAll('svg[aria-hidden="true"]').length).toBe(4);
+    expect(screen.getByText('3').className).toContain('text-atencao');
+    expect(screen.getByText('2').className).toContain('text-info');
+    expect(screen.getByText('5').className).toContain('text-bom');
+    expect(screen.getByRole('link', { name: /^Em andamento/ }).className).toContain('ring-destaque');
+  });
+
+  it('a cor da bolinha do status segue o grupo; cancelada e extraviada ficam vermelhas', () => {
+    expect(corDoPonto('PENDENTE_CHEGADA')).toBe('atencao');
+    expect(corDoPonto('AGUARDANDO_CONFERENCIA')).toBe('atencao');
+    expect(corDoPonto('EM_CONFERENCIA')).toBe('info');
+    expect(corDoPonto('RF_ABERTA')).toBe('info');
+    expect(corDoPonto('CONCLUIDA')).toBe('bom');
+    expect(corDoPonto('CANCELADA')).toBe('erro');
+    expect(corDoPonto('EXTRAVIADA')).toBe('erro');
+  });
+
+  it('a linha mostra o SKU em pílula com "+N", a NF monoespaçada e o status com bolinha', () => {
+    render(<TabelaPlanilha atual={lerParametrosPlanilha({})} linhas={[LINHA]} podeCorrigir={false} />);
+    const linha = screen.getAllByRole('row')[1];
+    expect(within(linha).getByText('FONE-01').className).toContain('bg-info-suave');
+    expect(within(linha).getByText('+2').className).toContain('text-texto-2');
+    expect(within(linha).getByText('4567').className).toContain('font-mono');
+    expect(linha.textContent).toContain('FONE-01 +2');
+    expect(linha.querySelector('span[aria-hidden="true"].bg-atencao')).not.toBeNull();
+    expect(within(linha).getByRole('rowheader').textContent).toBe('DEV-000012');
+  });
+
+  it('o atalho "para decidir" só aparece com a contagem e leva à análise', () => {
+    const atual = lerParametrosPlanilha({});
+    const { rerender } = render(<BarraPlanilha atual={atual} afetamReputacao={0} />);
+    expect(screen.queryByText(/para decidir/)).toBeNull();
+    rerender(<BarraPlanilha atual={atual} afetamReputacao={0} paraDecidir={0} />);
+    expect(screen.queryByText(/para decidir/)).toBeNull();
+    rerender(<BarraPlanilha atual={atual} afetamReputacao={0} paraDecidir={4} />);
+    const atalho = screen.getByRole('link', { name: '4 para decidir (bom ou ruim)' });
+    expect(atalho.getAttribute('href')).toBe('/fluxo/analise');
+  });
+
+  it('o botão Filtros mostra a bolinha com o contador (e o nome acessível segue "Filtros (N)")', () => {
+    render(<FiltrosPlanilha atual={lerParametrosPlanilha({ tipo: 'retirada', canal: 'SHEIN' })} />);
+    const botao = screen.getByRole('button', { name: 'Filtros (2)' });
+    expect(within(botao).getByText('2', { selector: 'span[aria-hidden="true"]' })).toBeTruthy();
+  });
+});
+
+describe('PilulaEmpresa (E34 D)', () => {
+  const EMPRESAS = [
+    { id: 'a', nome: 'Biociclo Ltda' },
+    { id: 'b', nome: 'Megadino' },
+  ];
+
+  it('mostra as iniciais e o nome; escolher outra empresa chama onTrocar', () => {
+    const trocar = vi.fn();
+    render(<PilulaEmpresa empresas={EMPRESAS} ativa={EMPRESAS[0]} onTrocar={trocar} />);
+    const botao = screen.getByRole('button', { name: /Biociclo Ltda/ });
+    expect(botao.textContent).toContain('BL');
+    fireEvent.click(botao);
+    fireEvent.click(screen.getByRole('button', { name: 'Megadino' }));
+    expect(trocar).toHaveBeenCalledWith('b');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('com uma empresa só (ou sem onTrocar), mostra só o nome, sem menu', () => {
+    render(<PilulaEmpresa empresas={[EMPRESAS[0]]} ativa={EMPRESAS[0]} onTrocar={vi.fn()} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Empresa: Biociclo Ltda' })).toBeTruthy();
   });
 });

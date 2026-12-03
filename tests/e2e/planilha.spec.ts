@@ -48,7 +48,7 @@ async function criarDados(): Promise<Dados> {
 
 async function abrirPlanilha(page: Page, caminho: string) {
   await page.goto(caminho);
-  await expect(page.getByRole('heading', { level: 1, name: 'Fluxo de devoluções' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
 }
 
 const linhas = (page: Page) => page.locator('tbody tr');
@@ -166,7 +166,11 @@ test.describe('Planilha do Gestor (computador)', () => {
     await aguardarHidratacao(periodo);
     await periodo.click();
     const painel = page.getByRole('dialog', { name: 'Escolher o período' });
-    await expect(painel.getByRole('columnheader')).toHaveText(['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']);
+    // (E34 D) Letras D S T Q Q S S na tela; o nome acessível de cada coluna segue "dom" ... "sáb".
+    await expect(painel.getByRole('columnheader')).toHaveText(['D', 'S', 'T', 'Q', 'Q', 'S', 'S']);
+    for (const nome of ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']) {
+      await expect(painel.getByRole('columnheader', { name: nome, exact: true })).toHaveCount(1);
+    }
     await expect(painel.getByRole('group', { name: 'Atalhos de período' }).getByRole('button')).toHaveText([
       '7 dias',
       '30 dias',
@@ -350,7 +354,7 @@ test.describe('Planilha: celular e Operador', () => {
     test.skip(!ehCelular(testInfo), 'só no celular');
     await entrarComo(page, USUARIOS_E2E.gestor);
     await page.goto('/fluxo');
-    await expect(page.getByRole('heading', { level: 1, name: 'Fluxo de devoluções' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Etapas' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'Devoluções e retiradas do Full' })).toBeHidden();
     await expect(page.getByRole('navigation', { name: 'Visão do fluxo' })).toBeHidden();

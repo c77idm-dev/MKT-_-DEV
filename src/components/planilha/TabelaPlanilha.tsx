@@ -1,13 +1,23 @@
 import Link from 'next/link';
 import { formatarDataHora } from '@/lib/formatar';
 import { ROTULO_CANAL, ROTULO_TIPO } from '@/modules/devolucoes/dominio';
-import { TOM_DA_SITUACAO, ROTULO_SITUACAO_PLANILHA, ROTULO_TIPO_PLANILHA } from '@/modules/planilha/dominio';
+import { GRUPO_DA_SITUACAO, ROTULO_SITUACAO_PLANILHA, ROTULO_TIPO_PLANILHA, TOM_DA_SITUACAO, type SituacaoPlanilha } from '@/modules/planilha/dominio';
 import type { LinhaPlanilha as Linha } from '@/modules/planilha/consulta';
 import { urlPlanilha, type ParametrosPlanilha } from '@/modules/planilha/parametros';
 import { VAZIO } from '../estilos';
-import { LinhaPlanilha, type DadosLinha } from './LinhaPlanilha';
+import { LinhaPlanilha, type CorPonto, type DadosLinha } from './LinhaPlanilha';
 
-const TH = 'whitespace-nowrap px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide';
+const TH = 'whitespace-nowrap px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide';
+
+/**
+ * (extra, E34 D) Cor da bolinha do status: segue o grupo do cartão (Pendente âmbar, Em andamento azul, Concluída verde); Cancelada e
+ * Extraviada, que caem em "Concluídas", ficam vermelhas, como o selo de antes.
+ */
+export function corDoPonto(situacao: SituacaoPlanilha): CorPonto {
+  if (TOM_DA_SITUACAO[situacao] === 'erro') return 'erro';
+  const grupo = GRUPO_DA_SITUACAO[situacao];
+  return grupo === 'PENDENTES' ? 'atencao' : grupo === 'EM_ANDAMENTO' ? 'info' : 'bom';
+}
 
 export function prepararLinha(l: Linha): DadosLinha {
   const [primeiro, ...resto] = l.skus;
@@ -19,10 +29,12 @@ export function prepararLinha(l: Linha): DadosLinha {
     canal: l.canal ? ROTULO_CANAL[l.canal] : '—',
     nf: l.nf ?? '—',
     sku: primeiro ? (resto.length > 0 ? `${primeiro} +${resto.length}` : primeiro) : '—',
+    skuPrimeiro: primeiro ?? null,
+    skuExtras: resto.length,
     quantidade: l.quantidade,
     etapa: l.etapa ? String(l.etapa) : '—',
     situacao: ROTULO_SITUACAO_PLANILHA[l.situacao],
-    tom: TOM_DA_SITUACAO[l.situacao],
+    cor: corDoPonto(l.situacao),
   };
 }
 
@@ -37,7 +49,7 @@ export function TabelaPlanilha({ atual, linhas, podeCorrigir }: { atual: Paramet
     <div className="overflow-x-auto rounded-xl border border-borda bg-superficie">
       <table className="w-full min-w-[56rem] border-collapse text-sm">
         <caption className="sr-only">Devoluções e retiradas do Full</caption>
-        <thead className="bg-texto text-white">
+        <thead className="border-b border-borda-forte bg-fundo text-texto-2">
           <tr>
             <th scope="col" className={TH}>
               Ref

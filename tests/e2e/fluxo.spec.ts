@@ -46,7 +46,7 @@ test('o quadro mostra a devolução nova na etapa 1 e a Busca Avançada do quadr
     await expect(etapas.locator('[aria-current="page"]')).toHaveCount(1);
     // Cai na primeira etapa com devoluções: a 1, onde a devolução criada acima está.
     await expect(etapas.getByRole('link', { name: /^Pedidos Pendentes de Chegada/ })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('heading', { level: 1, name: 'Fluxo de devoluções' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
     await page.goto('/fluxo');
   } else {
     // (E33) No computador a Planilha é a visão padrão; o quadro por etapas é a aba Quadro (?visao=quadro).

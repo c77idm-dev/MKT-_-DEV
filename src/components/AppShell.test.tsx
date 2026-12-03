@@ -28,4 +28,21 @@ describe('AppShell', () => {
     expect(screen.getByRole('button', { name: 'Sair' })).toBeTruthy();
     expect(screen.getByText('conteúdo da página')).toBeTruthy();
   });
+
+  it('(E34 D) mostra a pílula de empresa: provisória sem dados, e a empresa ativa quando vier', () => {
+    const props = { usuario: { id: '1', nome: 'Maria da Silva', email: 'maria@empresa.com', perfil: 'GESTOR' as const }, acaoSair: async () => {} };
+    const { unmount } = render(
+      <AppShell {...props}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.getByRole('group', { name: 'Empresa: Empresa ativa' })).toBeTruthy();
+    unmount();
+    render(
+      <AppShell {...props} empresaAtiva={{ id: 'a', nome: 'Biociclo' }} empresas={[{ id: 'a', nome: 'Biociclo' }, { id: 'b', nome: 'Megadino' }]} trocarEmpresa={async () => {}}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.getByRole('button', { name: /Biociclo/ })).toBeTruthy();
+  });
 });

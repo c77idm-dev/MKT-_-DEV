@@ -14,16 +14,19 @@ export async function SecaoPlanilha({
   atual,
   afetamReputacao,
   podeCorrigir,
+  paraDecidir,
 }: {
   atual: ParametrosPlanilha;
   afetamReputacao: number;
   podeCorrigir: boolean;
+  /** (extra, E34 D) Contagem "para decidir" (Frente B); sem ela, o atalho não aparece. */
+  paraDecidir?: number | null;
 }) {
   const resultado = await consultarPlanilha(obterDb(), atual);
   return (
     <section aria-label="Planilha de devoluções e retiradas" className="flex flex-col gap-4">
       <CartoesPlanilha atual={atual} contagem={resultado.contagem} />
-      <BarraPlanilha atual={atual} afetamReputacao={afetamReputacao} />
+      <BarraPlanilha atual={atual} afetamReputacao={afetamReputacao} paraDecidir={paraDecidir} />
       <TabelaPlanilha atual={atual} linhas={resultado.linhas} podeCorrigir={podeCorrigir} />
       <RodapePlanilha atual={atual} pagina={resultado.pagina} totalPaginas={resultado.totalPaginas} total={resultado.total} />
     </section>
