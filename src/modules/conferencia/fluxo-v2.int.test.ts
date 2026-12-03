@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { and, asc, eq } from 'drizzle-orm';
+import sharp from 'sharp';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configuracoes, devolucoes, eventosHistorico, evidencias, itensDevolucao } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { ErroEnvio, registrarRecebida, type MetadadosEnvio } from '@/modules/midia/recepcao';
+import { registrarEnvio } from '@/modules/midia/registro-envio';
 import { FOTOS_DO_PACOTE_V2, type SituacaoProcessamento, type TipoEvidencia } from '@/modules/midia/dominio';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoV2, criarEmpresaTeste, criarUsuarioDaEmpresa, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
@@ -379,5 +385,31 @@ describe('guardarNoEstoque (o "Guardei", contrato §8.2, R4, R11-a, decisão 7)'
     const depois = await linha(d.id);
     if (g.status === 'fulfilled') expect(depois.status).toBe('AGUARDANDO_NF');
     else expect(depois).toMatchObject({ status: 'AGUARDANDO_GUARDAR', decisaoVersao: 2 });
+  });
+});
+
+describe('registrarEnvio: o conteúdo das fotos do fluxo novo é conferido no servidor (R5)', () => {
+  it('recusa o que não é foto (e apaga o temporário); aceita a foto de verdade', async () => {
+    const d = await emConferencia();
+    const pasta = await mkdtemp(join(tmpdir(), 'r5-'));
+    try {
+      const subir = async (conteudo: Buffer) => {
+        const caminho = join(pasta, randomUUID());
+        await writeFile(caminho, conteudo);
+        const metadata = { usuarioId: operador.id, idCliente: randomUUID(), devolucaoId: d.id, tipo: 'PROD_FRENTE', tipoConteudo: 'image/jpeg', nome: 'frente.jpg' };
+        const armazem = { getUpload: async () => ({ size: conteudo.length, offset: conteudo.length, metadata, storage: { path: caminho } }) };
+        return { caminho, registro: registrarEnvio(db, armazem, 'a'.repeat(32), operador) };
+      };
+      const falsa = await subir(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'));
+      await expect(falsa.registro).rejects.toMatchObject({ status: 415 });
+      expect(existsSync(falsa.caminho)).toBe(false);
+      const foto = await sharp({ create: { width: 1200, height: 900, channels: 3, background: { r: 1, g: 2, b: 3 } } }).jpeg().toBuffer();
+      const boa = await subir(foto);
+      const { evidenciaId } = await boa.registro;
+      const [e] = await db.select({ tipo: evidencias.tipo }).from(evidencias).where(eq(evidencias.id, evidenciaId));
+      expect(e.tipo).toBe('PROD_FRENTE');
+    } finally {
+      await rm(pasta, { recursive: true, force: true });
+    }
   });
 });

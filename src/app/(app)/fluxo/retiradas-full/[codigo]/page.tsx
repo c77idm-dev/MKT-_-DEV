@@ -14,6 +14,8 @@ import { primeiroValor, valorDaChave } from '@/lib/parametros';
 import { diasParaSumir, textoSomeEm } from '@/modules/apagadas/dominio';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { listarEventos, rotuloDaAcao } from '@/modules/historico/eventos';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
 import { ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
@@ -93,6 +95,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   // (extra, E29) Só o Gestor abre a apagada (pela lista Apagadas), só para ver.
   const r = (await obterRetirada(db, codigo)) ?? (ehGestor ? await obterRetirada(db, codigo, { incluirApagada: true }) : null);
   if (!r) notFound();
+  // (extra, E34) Só da empresa que a pessoa acessa; a de outra empresa é "não encontrada".
+  if (!(await exigirAcessoRetirada(db, usuario, r.id).then(() => true, (erro: unknown) => (erro instanceof ErroEmpresa ? false : Promise.reject(erro))))) notFound();
   const apagada = r.apagadaEm !== null;
   const ok = valorDaChave(MENSAGEM_OK, primeiroValor((await searchParams).ok));
   const links = await linksDasEvidencias(r.evidencias);

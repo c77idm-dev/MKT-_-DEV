@@ -4,6 +4,7 @@ import { devolucoes, evidencias } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { aoMudarPacote } from '@/modules/conferencia/dados-versao';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { armazenamentoDoProvedor } from './armazenamento';
 import { apagarTemporario } from './temporarios';
@@ -61,6 +62,8 @@ export async function removerFotoAvaria(db: Db, evidenciaId: string, usuario: Us
         sha256_final: apagada.sha256Final,
       },
     });
+    // (extra, E34) No fluxo novo, a remoção também é edição do pacote (sobe `dados_versao`); no antigo, não faz nada.
+    await aoMudarPacote(tx, devolucaoId, usuario, { campo: `foto:${apagada.tipo}`, agora });
     return { caminho: apagada.caminho, provedor: apagada.provedor, temporario: apagada.caminhoTemporario };
   });
 

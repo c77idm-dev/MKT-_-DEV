@@ -61,7 +61,6 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/devolucoes/detalhe.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/excecoes.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/quadro.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/devolucoes/recebimento.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/reputacao.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/dossie/carregar.ts': { tipo: 'A_MIGRAR', frente: 'B', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/dossie/video.ts': { tipo: 'A_MIGRAR', frente: 'B', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
