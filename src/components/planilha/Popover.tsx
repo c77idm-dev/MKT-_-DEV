@@ -46,7 +46,7 @@ export function Popover({
   }, [aberto]);
 
   return (
-    <div ref={raiz} className="relative">
+    <div ref={raiz} className="relative min-w-0">
       <button
         ref={botao}
         type="button"
@@ -54,7 +54,7 @@ export function Popover({
         aria-controls={aberto ? idPainel : undefined}
         aria-haspopup="dialog"
         onClick={() => setAberto((a) => !a)}
-        className={`inline-flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm font-semibold hover:bg-fundo ${
+        className={`inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border px-3 text-sm font-semibold hover:bg-fundo ${
           ativo ? 'border-destaque bg-destaque-suave text-destaque' : 'border-borda-campo bg-superficie text-texto'
         }`}
       >
