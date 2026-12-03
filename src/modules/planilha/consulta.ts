@@ -4,14 +4,7 @@ import { escaparLike } from '@/lib/texto';
 import { devolucaoVisivel, retiradaVisivel } from '@/modules/apagadas/filtro';
 import { ETAPA_DO_STATUS, type Canal } from '@/modules/devolucoes/dominio';
 import { condicaoAfetaReputacao, STATUS_EM_ANDAMENTO } from '@/modules/devolucoes/reputacao';
-import {
-  GRUPOS,
-  POR_PAGINA_PADRAO,
-  situacoesDoGrupo,
-  type Grupo,
-  type SituacaoPlanilha,
-  type TipoPlanilha,
-} from './dominio';
+import { GRUPOS, POR_PAGINA_PADRAO, situacoesDoGrupo, type Grupo, type SituacaoPlanilha, type TipoPlanilha } from './dominio';
 import type { ParametrosPlanilha } from './parametros';
 
 /**
@@ -186,7 +179,12 @@ export async function contarGrupos(db: DbOuTx, p: ParametrosPlanilha): Promise<C
     sql`select ${sql.join(filtros, sql`, `)}, count(*)::int as total from (${UNIAO}) u ${condicoes(p, true)}`,
   );
   const l = linhas[0];
-  return { PENDENTES: l?.PENDENTES ?? 0, EM_ANDAMENTO: l?.EM_ANDAMENTO ?? 0, CONCLUIDAS: l?.CONCLUIDAS ?? 0, total: l?.total ?? 0 };
+  return {
+    PENDENTES: l?.PENDENTES ?? 0,
+    EM_ANDAMENTO: l?.EM_ANDAMENTO ?? 0,
+    CONCLUIDAS: l?.CONCLUIDAS ?? 0,
+    total: l?.total ?? 0,
+  };
 }
 
 export async function consultarPlanilha(db: DbOuTx, p: ParametrosPlanilha): Promise<ResultadoPlanilha> {

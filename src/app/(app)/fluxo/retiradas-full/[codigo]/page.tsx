@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { AbrirPorAncora } from '@/components/AbrirPorAncora';
 import type { EvidenciaServidor } from '@/components/conferencia/estadoSlot';
 import { ALERTA_ATENCAO, CARTAO, LINK_VOLTAR, ROTULO } from '@/components/estilos';
 import { MensagemSucesso } from '@/components/MensagemSucesso';
@@ -130,7 +131,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
 
   // (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido. Não aparece na apagada (ela volta por Apagadas).
   const corrigir = !apagada && (
-    <CorrigirRetirada
+    <>
+      <AbrirPorAncora />
+      <CorrigirRetirada
       codigo={r.codigo}
       situacao={r.situacao}
       perfil={usuario.perfil}
@@ -140,7 +143,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
         apagar: apagarRetiradaAcao.bind(null, r.id, r.codigo),
         trocarDestino: trocarDestinoRetiradaAcao.bind(null, r.id, r.codigo),
       }}
-    />
+      />
+    </>
   );
 
   if (aberta && podeOperar) {

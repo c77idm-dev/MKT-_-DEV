@@ -7,9 +7,15 @@ import { SITUACOES_RETIRADA, type SituacaoRetirada } from '../retiradas/dominio'
 
 export const TIPOS_PLANILHA = ['DEVOLUCAO', 'RETIRADA_FULL'] as const;
 export type TipoPlanilha = (typeof TIPOS_PLANILHA)[number];
-export const ROTULO_TIPO_PLANILHA: Record<TipoPlanilha, string> = { DEVOLUCAO: 'Devolução', RETIRADA_FULL: 'Retirada do Full' };
+export const ROTULO_TIPO_PLANILHA: Record<TipoPlanilha, string> = {
+  DEVOLUCAO: 'Devolução',
+  RETIRADA_FULL: 'Retirada do Full',
+};
 /** Valores curtos na URL (`?tipo=devolucao`). */
-export const TIPO_NA_URL: Record<TipoPlanilha, string> = { DEVOLUCAO: 'devolucao', RETIRADA_FULL: 'retirada' };
+export const TIPO_NA_URL: Record<TipoPlanilha, string> = {
+  DEVOLUCAO: 'devolucao',
+  RETIRADA_FULL: 'retirada',
+};
 
 /**
  * Situação de cada linha: o status da devolução (spec §5.2) ou a situação da retirada com o prefixo `RF_` (para não
@@ -46,8 +52,16 @@ export function ehSituacaoPlanilha(texto: string): texto is SituacaoPlanilha {
  */
 export const GRUPOS = ['PENDENTES', 'EM_ANDAMENTO', 'CONCLUIDAS'] as const;
 export type Grupo = (typeof GRUPOS)[number];
-export const ROTULO_GRUPO: Record<Grupo, string> = { PENDENTES: 'Pendentes', EM_ANDAMENTO: 'Em andamento', CONCLUIDAS: 'Concluídas' };
-export const GRUPO_NA_URL: Record<Grupo, string> = { PENDENTES: 'pendentes', EM_ANDAMENTO: 'andamento', CONCLUIDAS: 'concluidas' };
+export const ROTULO_GRUPO: Record<Grupo, string> = {
+  PENDENTES: 'Pendentes',
+  EM_ANDAMENTO: 'Em andamento',
+  CONCLUIDAS: 'Concluídas',
+};
+export const GRUPO_NA_URL: Record<Grupo, string> = {
+  PENDENTES: 'pendentes',
+  EM_ANDAMENTO: 'andamento',
+  CONCLUIDAS: 'concluidas',
+};
 export const DICA_GRUPO: Record<Grupo, string> = {
   PENDENTES: 'Pendente de chegada, aguardando conferência e no CD do marketplace',
   EM_ANDAMENTO: 'Em conferência, aguardando NF e retiradas abertas',

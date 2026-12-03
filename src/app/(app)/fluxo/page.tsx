@@ -6,6 +6,8 @@ import { EtapasCelular } from '@/components/EtapasCelular';
 import { MensagemSucesso } from '@/components/MensagemSucesso';
 import { MenuAcoesFluxo, type AcaoFluxo } from '@/components/MenuAcoesFluxo';
 import { QuadroFluxo } from '@/components/QuadroFluxo';
+import { AbasVisao } from '@/components/planilha/AbasVisao';
+import { SecaoPlanilha } from '@/components/planilha/SecaoPlanilha';
 import { VAZIO } from '@/components/estilos';
 import { DivisaoEstoque } from '@/components/fiscal/DivisaoEstoque';
 import { CartaoLote } from '@/components/lotes/CartaoLote';
@@ -18,6 +20,7 @@ import { exigirOuBancada } from '@/modules/auth/servidor';
 import { ETAPAS } from '@/modules/devolucoes/etapas';
 import { montarQuadro } from '@/modules/devolucoes/quadro';
 import { contarAfetamReputacao } from '@/modules/devolucoes/reputacao';
+import { lerParametrosPlanilha, lerVisao } from '@/modules/planilha/parametros';
 
 export const metadata: Metadata = { title: 'Fluxo · Gestão de Devoluções' };
 
@@ -59,6 +62,8 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
   const apagada = primeiroValor(parametros.apagada).toUpperCase();
   const confirmacao = /^DEV-\d+$/.test(apagada) ? mensagemApagada(apagada) : null;
   const pedida = /^\d+$/.test(textoEtapa) ? Number(textoEtapa) : 0;
+  // (extra, E33) No computador a Planilha é a visão padrão; o Quadro por etapas é `?visao=quadro`. O celular não muda.
+  const visao = lerVisao(parametros);
   const [quadro, alertas, afetamReputacao] = await Promise.all([
     montarQuadro(obterDb()),
     carregarAlertas(obterDb(), usuario.perfil),
@@ -101,8 +106,11 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
       </div>
       {confirmacao && <MensagemSucesso texto={confirmacao} />}
       <AlertasPainel alertas={alertas} limite={ALERTAS_NO_PAINEL} />
-      {/* (extra) "Afetam a reputação · N" ao lado de "Filtros" (aprovado pelo usuário); some quando N = 0. */}
-      <BuscaAvancada acao="/fluxo/busca" filtros={{}} atalho={<AtalhoReputacao total={afetamReputacao} />} />
+      {/* (extra) "Afetam a reputação · N" ao lado de "Filtros" (aprovado pelo usuário); some quando N = 0. Na Planilha (computador),
+          a barra de ferramentas da própria planilha faz esse papel; no celular e no Quadro, fica a Busca Avançada. */}
+      <div className={visao === 'planilha' ? 'md:hidden' : undefined}>
+        <BuscaAvancada acao="/fluxo/busca" filtros={{}} atalho={<AtalhoReputacao total={afetamReputacao} />} />
+      </div>
       <div className="md:hidden">
         {/* Mobile-first: Estoque Bom / Estoque Problema no TOPO da etapa 4, acima dos cartões, pelo ponto de extensão
             `conteudoEtapa` da Parte A (o EtapasCelular é congelado; contrato §10, E5). */}
@@ -113,7 +121,18 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
         />
       </div>
       <div className="hidden md:block">
-        <QuadroFluxo colunas={colunas} />
+        <AbasVisao visao={visao} />
+      </div>
+      <div className="hidden md:block">
+        {visao === 'quadro' ? (
+          <QuadroFluxo colunas={colunas} />
+        ) : (
+          <SecaoPlanilha
+            atual={lerParametrosPlanilha(parametros)}
+            afetamReputacao={afetamReputacao}
+            podeCorrigir={pode(usuario.perfil, 'administrar')}
+          />
+        )}
       </div>
     </div>
   );

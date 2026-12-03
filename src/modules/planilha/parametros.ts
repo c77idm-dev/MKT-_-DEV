@@ -44,7 +44,11 @@ function dataValida(texto: string): string | undefined {
 }
 
 export function lerParametrosPlanilha(parametros: ParametrosBusca): ParametrosPlanilha {
-  const p: ParametrosPlanilha = { ordem: 'data_desc', pagina: lerPagina(parametros), porPagina: POR_PAGINA_PADRAO };
+  const p: ParametrosPlanilha = {
+    ordem: 'data_desc',
+    pagina: lerPagina(parametros),
+    porPagina: POR_PAGINA_PADRAO,
+  };
 
   const grupo = GRUPOS.find((g) => GRUPO_NA_URL[g] === primeiroValor(parametros.grupo));
   if (grupo) p.grupo = grupo;
@@ -77,7 +81,9 @@ export function contarFiltros(p: ParametrosPlanilha): number {
   return [p.tipo, p.canal, p.etapa, p.status, p.reputacao].filter((v) => v !== undefined).length;
 }
 
-export type Mudanca = { [K in keyof ParametrosPlanilha]?: ParametrosPlanilha[K] | null };
+export type Mudanca = {
+  [K in keyof ParametrosPlanilha]?: ParametrosPlanilha[K] | null;
+};
 
 /**
  * O endereço da planilha com o estado atual mais a mudança. Padrões ficam de fora. Qualquer mudança, menos a de página,
@@ -85,7 +91,10 @@ export type Mudanca = { [K in keyof ParametrosPlanilha]?: ParametrosPlanilha[K] 
  */
 export function urlPlanilha(atual: ParametrosPlanilha, mudanca: Mudanca): string {
   const mudouSoPagina = Object.keys(mudanca).every((k) => k === 'pagina');
-  const novo: Record<string, unknown> = { ...atual, ...(mudouSoPagina ? {} : { pagina: 1 }) };
+  const novo: Record<string, unknown> = {
+    ...atual,
+    ...(mudouSoPagina ? {} : { pagina: 1 }),
+  };
   for (const [k, v] of Object.entries(mudanca)) {
     if (v === null) delete novo[k];
     else novo[k] = v;

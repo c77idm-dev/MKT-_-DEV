@@ -32,6 +32,7 @@ import { rotuloDaAcao } from '@/modules/historico/eventos';
 import { identificarAcao } from './acoes';
 import { FormularioIdentificar } from './AcoesGestor';
 import { SecaoConferencia } from './secoes/SecaoConferencia';
+import { AbrirPorAncora } from '@/components/AbrirPorAncora';
 import { SecaoCorrigir } from './secoes/SecaoCorrigir';
 import { SecaoFiscal } from './secoes/SecaoFiscal';
 import { SecaoLote } from './secoes/SecaoLote';
@@ -249,7 +250,12 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
 
       {ehGestor && !apagada && d.naoIdentificada && <FormularioIdentificar acao={identificarAcao.bind(null, d.id, d.codigo)} canal={d.canal} unidades={d.itens.length} pedido={d.pedidos[0] ?? ''} />}
       {/* (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido (o cancelar da E24 está dentro, por último). */}
-      {ehGestor && !apagada && <SecaoCorrigir devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />}
+      {ehGestor && !apagada && (
+        <>
+          <AbrirPorAncora />
+          <SecaoCorrigir devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />
+        </>
+      )}
     </div>
   );
 }

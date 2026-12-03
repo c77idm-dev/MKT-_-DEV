@@ -3,7 +3,11 @@ import { contarFiltros, lerParametrosPlanilha, lerVisao, urlPlanilha } from './p
 
 describe('lerParametrosPlanilha (E33)', () => {
   it('sem nada na URL: padrões', () => {
-    expect(lerParametrosPlanilha({})).toEqual({ ordem: 'data_desc', pagina: 1, porPagina: 15 });
+    expect(lerParametrosPlanilha({})).toEqual({
+      ordem: 'data_desc',
+      pagina: 1,
+      porPagina: 15,
+    });
   });
 
   it('aceita os valores válidos', () => {
@@ -55,7 +59,11 @@ describe('lerParametrosPlanilha (E33)', () => {
   });
 
   it('limita o tamanho da busca, a página e usa o primeiro valor de listas', () => {
-    const p = lerParametrosPlanilha({ q: 'a'.repeat(500), pagina: '999999999', canal: ['AMAZON', 'SHEIN'] });
+    const p = lerParametrosPlanilha({
+      q: 'a'.repeat(500),
+      pagina: '999999999',
+      canal: ['AMAZON', 'SHEIN'],
+    });
     expect(p.q).toHaveLength(100);
     expect(p.pagina).toBe(10_000);
     expect(p.canal).toBe('AMAZON');
@@ -78,7 +86,11 @@ describe('lerParametrosPlanilha (E33)', () => {
 });
 
 describe('urlPlanilha e contarFiltros (E33)', () => {
-  const base = lerParametrosPlanilha({ q: 'abc', tipo: 'devolucao', pagina: '3' });
+  const base = lerParametrosPlanilha({
+    q: 'abc',
+    tipo: 'devolucao',
+    pagina: '3',
+  });
 
   it('omite os padrões e volta à página 1 ao mudar um filtro', () => {
     expect(urlPlanilha(base, { canal: 'AMAZON' })).toBe('/fluxo?q=abc&tipo=devolucao&canal=AMAZON');
@@ -96,6 +108,16 @@ describe('urlPlanilha e contarFiltros (E33)', () => {
 
   it('o contador de filtros soma tipo, canal, etapa, status e reputação (não busca, período, grupo)', () => {
     expect(contarFiltros(lerParametrosPlanilha({ q: 'x', grupo: 'pendentes', de: '2026-11-01' }))).toBe(0);
-    expect(contarFiltros(lerParametrosPlanilha({ tipo: 'retirada', canal: 'MAGALU', etapa: '2', status: 'CONCLUIDA', reputacao: '1' }))).toBe(5);
+    expect(
+      contarFiltros(
+        lerParametrosPlanilha({
+          tipo: 'retirada',
+          canal: 'MAGALU',
+          etapa: '2',
+          status: 'CONCLUIDA',
+          reputacao: '1',
+        }),
+      ),
+    ).toBe(5);
   });
 });

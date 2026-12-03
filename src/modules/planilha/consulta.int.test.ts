@@ -19,8 +19,16 @@ async function codigos(parametros: Record<string, string> = {}) {
   return (await consultar(parametros)).linhas.map((l) => l.codigo);
 }
 async function datar(tabela: typeof devolucoes | typeof retiradasFull, id: string, data: string) {
-  if (tabela === devolucoes) await db.update(devolucoes).set({ criadaEm: new Date(data) }).where(eq(devolucoes.id, id));
-  else await db.update(retiradasFull).set({ recebidaEm: new Date(data) }).where(eq(retiradasFull.id, id));
+  if (tabela === devolucoes)
+    await db
+      .update(devolucoes)
+      .set({ criadaEm: new Date(data) })
+      .where(eq(devolucoes.id, id));
+  else
+    await db
+      .update(retiradasFull)
+      .set({ recebidaEm: new Date(data) })
+      .where(eq(retiradasFull.id, id));
 }
 
 beforeEach(async () => {
@@ -33,24 +41,49 @@ afterAll(async () => {
 
 describe('consultarPlanilha (E33)', () => {
   it('junta devoluções e retiradas numa lista só, da mais nova para a mais antiga, com o total', async () => {
-    const d = await criarDevolucaoTeste(db, operador, { canal: 'AMAZON', itens: [{ sku: 'A-1', quantidade: 2 }, { sku: 'B-2', quantidade: 1 }] });
-    const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '789000', quantidade: 5 }] });
+    const d = await criarDevolucaoTeste(db, operador, {
+      canal: 'AMAZON',
+      itens: [
+        { sku: 'A-1', quantidade: 2 },
+        { sku: 'B-2', quantidade: 1 },
+      ],
+    });
+    const r = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '789000', quantidade: 5 }],
+    });
     await datar(devolucoes, d.id, '2026-11-01T12:00:00Z');
     await datar(retiradasFull, r.id, '2026-11-02T12:00:00Z');
     const res = await consultar();
     expect(res.total).toBe(2);
     expect(res.linhas.map((l) => l.codigo)).toEqual([r.codigo, d.codigo]);
     const [linhaR, linhaD] = res.linhas;
-    expect(linhaR).toMatchObject({ tipo: 'RETIRADA_FULL', canal: 'MERCADO_LIVRE', quantidade: 5, etapa: null, situacao: 'RF_ABERTA', skus: ['789000'], nf: null });
+    expect(linhaR).toMatchObject({
+      tipo: 'RETIRADA_FULL',
+      canal: 'MERCADO_LIVRE',
+      quantidade: 5,
+      etapa: null,
+      situacao: 'RF_ABERTA',
+      skus: ['789000'],
+      nf: null,
+    });
     expect(linhaR.href).toBe(`/fluxo/retiradas-full/${r.codigo}`);
-    expect(linhaD).toMatchObject({ tipo: 'DEVOLUCAO_VENDA', canal: 'AMAZON', quantidade: 3, etapa: 1, situacao: 'PENDENTE_CHEGADA', skus: ['A-1', 'B-2'] });
+    expect(linhaD).toMatchObject({
+      tipo: 'DEVOLUCAO_VENDA',
+      canal: 'AMAZON',
+      quantidade: 3,
+      etapa: 1,
+      situacao: 'PENDENTE_CHEGADA',
+      skus: ['A-1', 'B-2'],
+    });
     expect(linhaD.data).toBe('2026-11-01T12:00:00.000Z');
     expect(linhaD.href).toBe(`/fluxo/devolucoes/${d.codigo}`);
   });
 
   it('ordena por data nos dois sentidos', async () => {
     const d = await criarDevolucaoTeste(db, operador);
-    const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '1', quantidade: 1 }] });
+    const r = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '1', quantidade: 1 }],
+    });
     await datar(devolucoes, d.id, '2026-10-01T12:00:00Z');
     await datar(retiradasFull, r.id, '2026-10-05T12:00:00Z');
     expect(await codigos({ ordem: 'data_asc' })).toEqual([d.codigo, r.codigo]);
@@ -60,7 +93,9 @@ describe('consultarPlanilha (E33)', () => {
   it('não lista devolução nem retirada apagadas, nem as conta', async () => {
     const d = await criarDevolucaoTeste(db, operador);
     const d2 = await criarDevolucaoTeste(db, operador);
-    const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '1', quantidade: 1 }] });
+    const r = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '1', quantidade: 1 }],
+    });
     await db.update(devolucoes).set({ apagadaEm: new Date() }).where(eq(devolucoes.id, d.id));
     await db.update(retiradasFull).set({ apagadaEm: new Date() }).where(eq(retiradasFull.id, r.id));
     const res = await consultar();
@@ -70,11 +105,23 @@ describe('consultarPlanilha (E33)', () => {
   });
 
   it('busca por ref, NF, SKU, EAN, pedido e rastreio, sem diferenciar maiúsculas', async () => {
-    const produto = await criarProdutoTeste(db, { sku: 'FONE-77', descricao: 'Fone Azul', ean: '7891234500017' });
+    const produto = await criarProdutoTeste(db, {
+      sku: 'FONE-77',
+      descricao: 'Fone Azul',
+      ean: '7891234500017',
+    });
     void produto;
-    const d1 = await criarDevolucaoTeste(db, operador, { pedido: 'PED-XYZ-1', rastreio: 'BR123RASTRO', itens: [{ sku: 'FONE-77', quantidade: 1 }] });
-    const d2 = await criarDevolucaoTeste(db, operador, { itens: [{ sku: 'CABO-9', quantidade: 1 }] });
-    const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '555123', descricao: 'Mouse sem fio', quantidade: 1 }] });
+    const d1 = await criarDevolucaoTeste(db, operador, {
+      pedido: 'PED-XYZ-1',
+      rastreio: 'BR123RASTRO',
+      itens: [{ sku: 'FONE-77', quantidade: 1 }],
+    });
+    const d2 = await criarDevolucaoTeste(db, operador, {
+      itens: [{ sku: 'CABO-9', quantidade: 1 }],
+    });
+    const r = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '555123', descricao: 'Mouse sem fio', quantidade: 1 }],
+    });
     await db.insert(notasFiscais).values({
       tipo: 'DEVOLUCAO_VENDA',
       devolucaoId: d2.id,
@@ -95,7 +142,9 @@ describe('consultarPlanilha (E33)', () => {
   });
 
   it('o texto da busca é literal: % e _ não viram curinga e aspas não quebram a consulta', async () => {
-    await criarDevolucaoTeste(db, operador, { itens: [{ sku: 'ABC-1', quantidade: 1 }] });
+    await criarDevolucaoTeste(db, operador, {
+      itens: [{ sku: 'ABC-1', quantidade: 1 }],
+    });
     expect(await codigos({ q: '%' })).toEqual([]);
     expect(await codigos({ q: 'A_C' })).toEqual([]);
     expect(await codigos({ q: "'; drop table devolucoes; --" })).toEqual([]);
@@ -105,7 +154,9 @@ describe('consultarPlanilha (E33)', () => {
   it('filtra por período inclusivo (fuso de São Paulo)', async () => {
     const velha = await criarDevolucaoTeste(db, operador);
     const nova = await criarDevolucaoTeste(db, operador);
-    const borda = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '1', quantidade: 1 }] });
+    const borda = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '1', quantidade: 1 }],
+    });
     await datar(devolucoes, velha.id, '2026-09-10T15:00:00Z');
     await datar(devolucoes, nova.id, '2026-11-20T15:00:00Z');
     // 30/11 às 23:30 em São Paulo = 01/12 02:30 UTC: ainda é dia 30.
@@ -120,8 +171,13 @@ describe('consultarPlanilha (E33)', () => {
     const pend = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE' });
     const conf = await criarDevolucaoTeste(db, operador, { canal: 'MAGALU' });
     await db.update(devolucoes).set({ status: 'AGUARDANDO_CONFERENCIA' }).where(eq(devolucoes.id, conf.id));
-    const rf = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '1', quantidade: 1 }] });
-    const rfc = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '2', quantidade: 1 }], concluidaEm: new Date() });
+    const rf = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '1', quantidade: 1 }],
+    });
+    const rfc = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '2', quantidade: 1 }],
+      concluidaEm: new Date(),
+    });
     expect((await codigos({ tipo: 'retirada' })).sort()).toEqual([rf.codigo, rfc.codigo].sort());
     expect((await codigos({ tipo: 'devolucao' })).sort()).toEqual([pend.codigo, conf.codigo].sort());
     expect(await codigos({ canal: 'MAGALU' })).toEqual([conf.codigo]);
@@ -135,24 +191,41 @@ describe('consultarPlanilha (E33)', () => {
 
   it('os cartões: contam por grupo respeitando os outros filtros, e o grupo filtra a lista', async () => {
     const pend = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE' });
-    const andamento = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE' });
+    const andamento = await criarDevolucaoTeste(db, operador, {
+      canal: 'SHOPEE',
+    });
     const concl = await criarDevolucaoTeste(db, operador, { canal: 'AMAZON' });
     const cancel = await criarDevolucaoTeste(db, operador, { canal: 'AMAZON' });
     await db.update(devolucoes).set({ status: 'EM_CONFERENCIA' }).where(eq(devolucoes.id, andamento.id));
     await db.update(devolucoes).set({ status: 'CONCLUIDA' }).where(eq(devolucoes.id, concl.id));
     await db.update(devolucoes).set({ status: 'CANCELADA' }).where(eq(devolucoes.id, cancel.id));
-    const rfAberta = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '1', quantidade: 1 }] });
-    const rfConf = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '2', quantidade: 1 }], concluidaEm: new Date() });
+    const rfAberta = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '1', quantidade: 1 }],
+    });
+    const rfConf = await criarRetiradaTeste(db, operador, {
+      itens: [{ eanLido: '2', quantidade: 1 }],
+      concluidaEm: new Date(),
+    });
 
     const todos = await consultar();
-    expect(todos.contagem).toEqual({ PENDENTES: 1, EM_ANDAMENTO: 2, CONCLUIDAS: 3, total: 6 });
+    expect(todos.contagem).toEqual({
+      PENDENTES: 1,
+      EM_ANDAMENTO: 2,
+      CONCLUIDAS: 3,
+      total: 6,
+    });
     expect(todos.contagem.PENDENTES + todos.contagem.EM_ANDAMENTO + todos.contagem.CONCLUIDAS).toBe(todos.contagem.total);
 
     const emAndamento = await consultar({ grupo: 'andamento' });
     expect(emAndamento.total).toBe(2);
     expect(emAndamento.linhas.map((l) => l.codigo).sort()).toEqual([andamento.codigo, rfAberta.codigo].sort());
     // O próprio cartão não zera os outros.
-    expect(emAndamento.contagem).toEqual({ PENDENTES: 1, EM_ANDAMENTO: 2, CONCLUIDAS: 3, total: 6 });
+    expect(emAndamento.contagem).toEqual({
+      PENDENTES: 1,
+      EM_ANDAMENTO: 2,
+      CONCLUIDAS: 3,
+      total: 6,
+    });
 
     const concluidas = await consultar({ grupo: 'concluidas' });
     expect(concluidas.linhas.map((l) => l.codigo).sort()).toEqual([concl.codigo, cancel.codigo, rfConf.codigo].sort());
@@ -160,7 +233,12 @@ describe('consultarPlanilha (E33)', () => {
 
     // Os outros filtros mudam os cartões.
     const soAmazon = await consultar({ canal: 'AMAZON' });
-    expect(soAmazon.contagem).toEqual({ PENDENTES: 0, EM_ANDAMENTO: 0, CONCLUIDAS: 2, total: 2 });
+    expect(soAmazon.contagem).toEqual({
+      PENDENTES: 0,
+      EM_ANDAMENTO: 0,
+      CONCLUIDAS: 2,
+      total: 2,
+    });
   });
 
   it('etapa 5: devolução concluída com unidade em lote', async () => {
@@ -176,7 +254,12 @@ describe('consultarPlanilha (E33)', () => {
   it('pagina no servidor e ajusta a página que passa do fim', async () => {
     for (let i = 0; i < 17; i++) await criarDevolucaoTeste(db, operador);
     const p1 = await consultar();
-    expect(p1).toMatchObject({ total: 17, pagina: 1, porPagina: 15, totalPaginas: 2 });
+    expect(p1).toMatchObject({
+      total: 17,
+      pagina: 1,
+      porPagina: 15,
+      totalPaginas: 2,
+    });
     expect(p1.linhas).toHaveLength(15);
     const p2 = await consultar({ pagina: '2' });
     expect(p2.linhas).toHaveLength(2);
@@ -192,7 +275,17 @@ describe('consultarPlanilha (E33)', () => {
 
   it('banco vazio: zero, uma página', async () => {
     const res = await consultar();
-    expect(res).toMatchObject({ total: 0, totalPaginas: 1, pagina: 1, linhas: [] });
-    expect(res.contagem).toEqual({ PENDENTES: 0, EM_ANDAMENTO: 0, CONCLUIDAS: 0, total: 0 });
+    expect(res).toMatchObject({
+      total: 0,
+      totalPaginas: 1,
+      pagina: 1,
+      linhas: [],
+    });
+    expect(res.contagem).toEqual({
+      PENDENTES: 0,
+      EM_ANDAMENTO: 0,
+      CONCLUIDAS: 0,
+      total: 0,
+    });
   });
 });
