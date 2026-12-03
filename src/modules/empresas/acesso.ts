@@ -125,12 +125,13 @@ export async function exigirAcessoDevolucaoPorCodigo(db: DbOuTx, usuario: Usuari
 }
 
 /**
- * O acesso a uma evidência pela empresa do dono (devolução ou retirada). Fora do acesso, ou evidência inexistente: "não encontrada".
- * Usado pelo link assinado de mídia: o link vale para quem pode ver a devolução.
+ * O acesso a uma evidência pela empresa do dono (devolução ou retirada). Fora do acesso: "não encontrada".
+ * Usado pelo link assinado de mídia: o link vale para quem pode ver a devolução. Arquivo que NÃO é evidência (DANFE e XML da NF,
+ * que o /api/arquivos também serve e são do Fiscal, fora do escopo por empresa da E34) segue só com sessão e assinatura.
  */
 export async function exigirAcessoEvidenciaPorCaminho(db: DbOuTx, usuario: UsuarioSessao, caminho: string): Promise<void> {
   const [e] = await db.select({ devolucaoId: evidencias.devolucaoId, retiradaId: evidencias.retiradaId }).from(evidencias).where(eq(evidencias.caminho, caminho)).limit(1);
-  if (!e) throw new ErroEmpresa('Arquivo não encontrado.');
+  if (!e) return;
   if (e.devolucaoId) await exigirAcessoDevolucao(db, usuario, e.devolucaoId);
   else if (e.retiradaId) await exigirAcessoRetirada(db, usuario, e.retiradaId);
   else throw new ErroEmpresa('Arquivo não encontrado.');

@@ -13,7 +13,7 @@ import {
   LIMITE_QUANTIDADE,
   LIMITE_UNIDADES_DEVOLUCAO,
   ROTULO_CANAL,
-  FLUXO_E34,
+  FLUXO_DAS_NOVAS,
   type Canal,
   type StatusDevolucao,
   type TipoDevolucao,
@@ -268,7 +268,7 @@ export async function criarDevolucao(db: DbOuTx, dados: DadosNovaDevolucao, opco
         postadaEm: dados.postadaEm,
         status: 'PENDENTE_CHEGADA',
         empresaId: opcoes.empresaId,
-        fluxoVersao: FLUXO_E34,
+        fluxoVersao: FLUXO_DAS_NOVAS,
         ...doCanal,
       })
       .returning({ id: devolucoes.id, codigo: devolucoes.codigo });

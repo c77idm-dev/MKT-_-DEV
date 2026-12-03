@@ -135,6 +135,13 @@ export const ROTULO_MOTIVO: Record<MotivoItem, string> = {
 export const FLUXO_ANTIGO = 1;
 export const FLUXO_E34 = 2;
 export type FluxoVersao = typeof FLUXO_ANTIGO | typeof FLUXO_E34;
+/**
+ * (extra, E34) INTERRUPTOR: o fluxo em que as devoluções NOVAS nascem. Fica em 1 (antigo) até a Frente A entregar a conferência
+ * do fluxo novo (12 fotos, envio, "Guardei"): com a tela antiga, uma devolução v2 não consegue enviar as Fotos 1 a 4 (o upload
+ * só aceita os tipos da versão). O integrador troca para FLUXO_E34 quando as frentes A e B estiverem juntas. O default da coluna
+ * no banco continua 2; o código sempre grava o valor explícito daqui.
+ */
+export const FLUXO_DAS_NOVAS: FluxoVersao = FLUXO_ANTIGO as FluxoVersao;
 
 /** (extra, E34) Status em que o Gestor decide ou o Operador guarda: a etapa 3 do quadro tem três status. */
 export const STATUS_ANALISE_E_GUARDA = ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const satisfies readonly StatusDevolucao[];

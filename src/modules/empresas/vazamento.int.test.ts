@@ -162,7 +162,8 @@ describe('acesso por id: fora do acesso é "não encontrada" (igual a inexistent
     await expect(exigirAcessoEvidenciaPorCaminho(db, opA, 'dev/b/foto.jpg')).rejects.toBeInstanceOf(ErroEmpresa);
     await expect(exigirAcessoEvidenciaPorCaminho(db, opB, 'dev/b/foto.jpg')).resolves.toBeUndefined();
     await expect(exigirAcessoEvidenciaPorCaminho(db, gestor, 'dev/b/foto.jpg')).resolves.toBeUndefined();
-    await expect(exigirAcessoEvidenciaPorCaminho(db, gestor, 'nao/existe.jpg')).rejects.toBeInstanceOf(ErroEmpresa);
+    // Arquivo que não é evidência (DANFE, XML): só sessão e assinatura, como antes.
+    await expect(exigirAcessoEvidenciaPorCaminho(db, opA, 'nf/danfe.pdf')).resolves.toBeUndefined();
   });
 });
 

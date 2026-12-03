@@ -165,6 +165,14 @@ describe('0025: fluxo, checks e índices', () => {
     expect((await db.select({ f: devolucoes.fluxoVersao }).from(devolucoes).where(eq(devolucoes.id, d.id)))[0].f).toBe(2);
   });
 
+  it('o código grava o fluxo do interruptor FLUXO_DAS_NOVAS nas devoluções novas (1 até a Frente A entregar a tela nova)', async () => {
+    const [{ f }] = await db
+      .select({ f: devolucoes.fluxoVersao })
+      .from(devolucoes)
+      .where(eq(devolucoes.id, (await (await import('@/modules/devolucoes/criar')).criarDevolucao(db, { canal: 'SHOPEE', pedido: 'PED-INT', reclamacaoId: null, rastreio: null, transportadora: null, motivoCliente: null, postadaEm: null, itens: [{ sku: 'S', quantidade: 1 }] }, { origem: 'MANUAL', usuario: operador, empresaId: await criarEmpresaTeste(db) })).id));
+    expect(f).toBe((await import('@/modules/devolucoes/dominio')).FLUXO_DAS_NOVAS);
+  });
+
   it('os status novos só existem no fluxo 2, e "guardar" exige decisão', async () => {
     const d = await criarDevolucaoTeste(db, operador); // fábrica antiga: fluxo 1
     const agora = new Date();
