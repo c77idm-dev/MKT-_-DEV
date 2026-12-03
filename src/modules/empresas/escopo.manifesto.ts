@@ -1,5 +1,7 @@
 import type { DbOuTx } from '@/db/client';
-import { contagemParaDecidir } from '@/modules/analise/consultas';
+import { filaDeAnalise } from '@/modules/analise/consultas';
+import { caixaDeEntrada, idsConversasAbertas, idsNaoVistasDoOperador } from '@/modules/chat/caixa';
+import { historicoDoGestor } from '@/modules/historico/historico-gestor';
 import { idsDevolucoesNoEscopo, idsRetiradasNoEscopo } from './escopo';
 import type { Escopo } from './tipos';
 
@@ -21,8 +23,20 @@ export type FuncaoEscopada = {
 export const FUNCOES_ESCOPADAS: FuncaoEscopada[] = [
   { nome: 'idsDevolucoesNoEscopo', frente: '0', ids: idsDevolucoesNoEscopo },
   { nome: 'idsRetiradasNoEscopo', frente: '0', ids: idsRetiradasNoEscopo },
-  // Esqueleto da Frente B (devolve 0 até lá): registrado para a Frente B só trocar o corpo.
-  { nome: 'contagemParaDecidir', frente: 'B', ids: async (db, escopo) => Array.from({ length: await contagemParaDecidir(db, escopo) }, () => '') },
+  // Frente B (a contagemParaDecidir usa o mesmo filtro da fila).
+  {
+    nome: 'filaDeAnalise',
+    frente: 'B',
+    ids: async (db, e) => {
+      const f = await filaDeAnalise(db, e);
+      return [...f.paraDecidir, ...f.revisar, ...f.aguardandoGuardar].map((c) => c.id);
+    },
+  },
+  { nome: 'historicoDoGestor', frente: 'B', ids: async (db, e) => (await historicoDoGestor(db, e, { pagina: 1, porPagina: 50 })).linhas.map((l) => l.id) },
+  // Frente C: a caixa do Gestor e as duas contagens (as funções ids* usam o mesmo filtro das contagem*).
+  { nome: 'caixaDeEntrada', frente: 'C', ids: async (db, e) => (await caixaDeEntrada(db, e, { aba: 'TODAS', pagina: 1 })).linhas.map((l) => l.devolucaoId) },
+  { nome: 'contagemAbertas', frente: 'C', ids: idsConversasAbertas },
+  { nome: 'contagemNaoVistasDoOperador', frente: 'C', ids: idsNaoVistasDoOperador },
 ];
 
 /**
@@ -57,7 +71,6 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/devolucoes/quadro.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/recebimento.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/reputacao.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/dossie/carregar.ts': { tipo: 'A_MIGRAR', frente: 'B', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/dossie/video.ts': { tipo: 'A_MIGRAR', frente: 'B', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/fiscal/cancelamento.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Fiscal e lotes continuam únicos, pergunta 10)' },
   'src/modules/fiscal/ciclo.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Fiscal)' },

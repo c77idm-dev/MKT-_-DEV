@@ -1,5 +1,6 @@
 'use server';
 
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { obterDb } from '@/db';
@@ -20,7 +21,8 @@ export async function criarRetiradaAcao(_anterior: EstadoNovaRetirada, dados: Fo
   try {
     codigo = (await criarRetirada(obterDb(), String(dados.get('codigoEtiqueta') ?? ''), usuario, await empresaParaCriar(usuario, dados))).codigo;
   } catch (erro) {
-    if (erro instanceof ErroRetirada) return { erro: erro.message };
+    // (E34) Empresa que não recebe registro novo (balde, inativa) ou fora do acesso: mensagem na tela, não erro 500.
+    if (erro instanceof ErroRetirada || erro instanceof ErroEmpresa) return { erro: erro.message };
     throw erro;
   }
   revalidatePath('/fluxo/retiradas-full');

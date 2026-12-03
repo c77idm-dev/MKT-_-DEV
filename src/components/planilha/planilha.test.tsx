@@ -284,7 +284,7 @@ describe('Visual da entrada do Gestor (E34 D)', () => {
     rerender(<BarraPlanilha atual={atual} afetamReputacao={0} paraDecidir={0} />);
     expect(screen.queryByText(/para decidir/)).toBeNull();
     rerender(<BarraPlanilha atual={atual} afetamReputacao={0} paraDecidir={4} />);
-    const atalho = screen.getByRole('link', { name: '4 para decidir (bom ou ruim)' });
+    const atalho = screen.getByRole('link', { name: '4 para decidir (bom ou problema)' });
     expect(atalho.getAttribute('href')).toBe('/fluxo/analise');
   });
 

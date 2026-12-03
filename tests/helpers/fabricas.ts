@@ -165,6 +165,8 @@ export async function criarDevolucaoV2(
     .update(devolucoes)
     .set({
       status: p.status,
+      // A devolução v2 é sempre do fluxo 2, qualquer que seja o interruptor FLUXO_DAS_NOVAS (o CHECK recusa os status novos no fluxo 1).
+      fluxoVersao: 2,
       ...(alcancou('AGUARDANDO_CONFERENCIA') ? { recebidaEm: agora, recebidaPor: op } : {}),
       ...(alcancou('EM_CONFERENCIA') ? { conferenteId: op, conferenciaIniciadaEm: agora } : {}),
       ...(alcancou('AGUARDANDO_ANALISE') ? { enviadaAnaliseEm: agora, enviadaAnalisePor: op, dadosVersao: 1 } : {}),

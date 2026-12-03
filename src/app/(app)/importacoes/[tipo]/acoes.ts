@@ -1,5 +1,6 @@
 'use server';
 
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { obterDb } from '@/db';
@@ -79,7 +80,7 @@ export async function confirmarImportacaoAcao(
     const empresaId = def.tipo === 'devolucoes' ? await empresaParaCriar(usuario, dados) : undefined;
     await confirmarImportacao(db, def, imp, mapeamentoDoFormulario(def.campos.map((c) => c.chave), dados), usuario, new Date(), empresaId);
   } catch (erro) {
-    if (erro instanceof ErroImportacao) return { erros: [erro.message] };
+    if (erro instanceof ErroImportacao || erro instanceof ErroEmpresa) return { erros: [erro.message] };
     throw erro;
   }
   revalidatePath(`/importacoes/${def.tipo}/${id}`);

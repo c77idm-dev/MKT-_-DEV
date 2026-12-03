@@ -67,7 +67,7 @@ export function BarraPlanilha({
           className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-atencao-suave px-3 text-sm font-semibold text-atencao hover:ring-1 hover:ring-atencao/40"
         >
           <IconePlanilha nome="alerta" />
-          {`${paraDecidir} para decidir (bom ou ruim)`}
+          {`${paraDecidir} para decidir (bom ou problema)`}
         </Link>
       )}
       <AtalhoReputacao total={afetamReputacao} />
