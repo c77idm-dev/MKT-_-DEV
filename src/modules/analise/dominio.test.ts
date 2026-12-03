@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fotosExigidasNaAnalise, resumoDaDecisao, validarDecisao, type EntradaDecisao } from './dominio';
+import { fotosExigidasNaAnalise, resumoDaDecisao, textoDoTempo, validarDecisao, type EntradaDecisao } from './dominio';
 
 const U1 = '00000000-0000-4000-8000-000000000001';
 const U2 = '00000000-0000-4000-8000-000000000002';
@@ -81,5 +81,16 @@ describe('fotosExigidasNaAnalise', () => {
   });
   it('pacote todo ausente: só o código de barras é opcional também; produto e etiqueta dispensados', () => {
     expect(fotosExigidasNaAnalise({ todasAusentes: true })).toEqual([]);
+  });
+});
+
+describe('textoDoTempo', () => {
+  it('minutos, horas e dias', () => {
+    expect(textoDoTempo(null)).toBe('—');
+    expect(textoDoTempo(45 * 60_000)).toBe('45 min');
+    expect(textoDoTempo(125 * 60_000)).toBe('2 h 5 min');
+    expect(textoDoTempo(120 * 60_000)).toBe('2 h');
+    expect(textoDoTempo(26 * 3_600_000)).toBe('1 dia');
+    expect(textoDoTempo(80 * 3_600_000)).toBe('3 dias');
   });
 });

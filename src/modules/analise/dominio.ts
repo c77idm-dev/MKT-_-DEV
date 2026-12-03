@@ -86,3 +86,14 @@ export function fotosExigidasNaAnalise(p: { todasAusentes: boolean }): FotoDoPac
   if (p.todasAusentes) return [];
   return FOTOS_DO_PACOTE_V2.filter((t) => t !== 'PROD_DEFEITO');
 }
+
+/** "45 min", "2 h 5 min", "3 dias": o tempo até decidir no Histórico. */
+export function textoDoTempo(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms) || ms < 0) return '—';
+  const minutos = Math.round(ms / 60_000);
+  if (minutos < 60) return `${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return minutos % 60 > 0 ? `${horas} h ${minutos % 60} min` : `${horas} h`;
+  const dias = Math.floor(horas / 24);
+  return `${dias} ${dias === 1 ? 'dia' : 'dias'}`;
+}
