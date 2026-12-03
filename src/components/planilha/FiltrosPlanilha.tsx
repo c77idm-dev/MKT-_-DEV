@@ -44,6 +44,7 @@ export function FiltrosPlanilha({ atual }: { atual: ParametrosPlanilha }) {
   return (
     <Popover
       rotuloDoPainel="Filtros da planilha"
+      alinhar="direita"
       ativo={n > 0}
       rotulo={
         <>
@@ -60,7 +61,13 @@ export function FiltrosPlanilha({ atual }: { atual: ParametrosPlanilha }) {
           >
             <path d="M3 5h18l-7 8v6l-4 2v-8z" />
           </svg>
-          {`Filtros (${n})`}
+          Filtros{' '}
+          <span className="sr-only">({n})</span>
+          {n > 0 && (
+            <span aria-hidden="true" className="inline-flex size-5 items-center justify-center rounded-full bg-destaque text-xs font-bold text-white">
+              {n}
+            </span>
+          )}
         </>
       }
     >

@@ -163,7 +163,8 @@ test('a retirada aparece na lista "Retiradas do Full" e não nas devoluções', 
   await entrarComo(page, USUARIOS_E2E.gestor);
   await page.goto(`/fluxo/busca?rastreio=${etiqueta}`);
   await expect(page.getByText('Nenhuma devolução encontrada.')).toBeVisible();
-  await page.goto('/fluxo');
+  // (E33) A Planilha lista as retiradas por desenho; o Quadro por etapas (devoluções) é que não as mostra.
+  await page.goto('/fluxo?visao=quadro');
   await expect(page.getByText(codigo)).toHaveCount(0);
   await expect(page.getByText(etiqueta)).toHaveCount(0);
 });

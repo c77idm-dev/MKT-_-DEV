@@ -91,7 +91,7 @@ test('(extra) "Afetam a reputação · N" ao lado de Filtros: conta as não ence
         .where(inArray(reclamacoesMl.devolucaoId, [pendente.id, aguardandoNf.id, noCd.id])),
     );
     await page.goto('/fluxo');
-    await expect(page.getByRole('heading', { level: 1, name: 'Fluxo de devoluções' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'O que você quer fazer?' })).toBeVisible();
     await expect(page.getByRole('link', { name: /^Afetam a reputação/ })).toHaveCount(0);
     await semRolagemLateral(page);

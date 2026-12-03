@@ -3,12 +3,14 @@ import { AlertasPainel, ALERTAS_NO_PAINEL } from '@/components/acabamento/Alerta
 import { AtalhoReputacao } from '@/components/AtalhoReputacao';
 import { BuscaAvancada } from '@/components/BuscaAvancada';
 import { EtapasCelular } from '@/components/EtapasCelular';
+import Link from 'next/link';
 import { MensagemSucesso } from '@/components/MensagemSucesso';
 import { MenuAcoesFluxo, type AcaoFluxo } from '@/components/MenuAcoesFluxo';
 import { QuadroFluxo } from '@/components/QuadroFluxo';
 import { AbasVisao } from '@/components/planilha/AbasVisao';
 import { SecaoPlanilha } from '@/components/planilha/SecaoPlanilha';
-import { VAZIO } from '@/components/estilos';
+import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, VAZIO } from '@/components/estilos';
+import { IconePlanilha } from '@/components/planilha/IconesPlanilha';
 import { DivisaoEstoque } from '@/components/fiscal/DivisaoEstoque';
 import { CartaoLote } from '@/components/lotes/CartaoLote';
 import { obterDb } from '@/db';
@@ -101,8 +103,26 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold">Fluxo de devoluções</h1>
-        <MenuAcoesFluxo acoes={acoes} />
+        <h1 className="text-2xl font-bold">Devoluções</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          {/* (extra, E34 D) Na Planilha (computador): os dois atalhos mais usados, conforme as permissões; o menu segue para o resto. */}
+          {visao === 'planilha' && (
+            <>
+              {pode(usuario.perfil, 'operar_devolucoes') && (
+                <Link href="/bancada" className={`${BOTAO_SECUNDARIO} max-md:hidden`}>
+                  Receber pacote
+                </Link>
+              )}
+              {pode(usuario.perfil, 'cadastrar_devolucoes') && (
+                <Link href="/fluxo/devolucoes/nova" className={`${BOTAO_PRIMARIO} max-md:hidden`}>
+                  <IconePlanilha nome="mais" />
+                  Nova devolução
+                </Link>
+              )}
+            </>
+          )}
+          <MenuAcoesFluxo acoes={acoes} secundario={visao === 'planilha'} />
+        </div>
       </div>
       {confirmacao && <MensagemSucesso texto={confirmacao} />}
       <AlertasPainel alertas={alertas} limite={ALERTAS_NO_PAINEL} />
@@ -131,6 +151,8 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
             atual={lerParametrosPlanilha(parametros)}
             afetamReputacao={afetamReputacao}
             podeCorrigir={pode(usuario.perfil, 'administrar')}
+            // PENDÊNCIA (Frente B/integração): ligar `contagemParaDecidir`; sem o valor o atalho "para decidir" não aparece.
+            paraDecidir={undefined}
           />
         )}
       </div>

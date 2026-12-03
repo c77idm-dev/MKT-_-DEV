@@ -3,7 +3,8 @@ import { POR_PAGINA_OPCOES } from '@/modules/planilha/dominio';
 import { paginasVisiveis, textoDaFaixa } from '@/modules/planilha/paginacao';
 import { urlPlanilha, type ParametrosPlanilha } from '@/modules/planilha/parametros';
 
-const BOTAO = 'inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border px-2 text-sm font-semibold';
+const BOTAO = 'inline-flex size-11 items-center justify-center rounded-full border text-sm font-semibold';
+const BOTAO_PILULA = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border px-3 text-sm font-semibold';
 
 /** "1-15 de N registros", itens por página (15, 30 ou 50) e a paginação, tudo por link (a página vem da URL e do servidor). */
 export function RodapePlanilha({
@@ -25,17 +26,20 @@ export function RodapePlanilha({
       </p>
       <div className="flex flex-wrap items-center gap-4">
         <div role="group" aria-label="Itens por página" className="flex items-center gap-1">
-          <span className="mr-1 text-texto-2">Itens por página</span>
+          <span className="sr-only">Itens por página</span>
           {POR_PAGINA_OPCOES.map((n) => (
             <Link
               key={n}
               href={urlPlanilha(atual, { porPagina: n })}
               aria-current={n === por ? 'true' : undefined}
-              className={`${BOTAO} ${n === por ? 'border-destaque bg-destaque text-white' : 'border-borda-campo bg-superficie hover:bg-fundo'}`}
+              className={`${BOTAO_PILULA} ${n === por ? 'border-destaque bg-destaque text-white' : 'border-borda-campo bg-superficie hover:bg-fundo'}`}
             >
               {n}
             </Link>
           ))}
+          <span aria-hidden="true" className="ml-1 text-texto-2">
+            / página
+          </span>
         </div>
         {totalPaginas > 1 && (
           <nav aria-label="Páginas" className="flex items-center gap-1">
@@ -45,11 +49,13 @@ export function RodapePlanilha({
                 rel="prev"
                 className={`${BOTAO} border-borda-campo bg-superficie hover:bg-fundo`}
               >
-                Anterior
+                <span aria-hidden="true">‹</span>
+                <span className="sr-only">Anterior</span>
               </Link>
             ) : (
               <span aria-disabled="true" className={`${BOTAO} border-borda text-texto-2 opacity-60`}>
-                Anterior
+                <span aria-hidden="true">‹</span>
+                <span className="sr-only">Anterior</span>
               </span>
             )}
             {paginasVisiveis(pagina, totalPaginas).map((p, i) =>
@@ -75,11 +81,13 @@ export function RodapePlanilha({
                 rel="next"
                 className={`${BOTAO} border-borda-campo bg-superficie hover:bg-fundo`}
               >
-                Próxima
+                <span aria-hidden="true">›</span>
+                <span className="sr-only">Próxima</span>
               </Link>
             ) : (
               <span aria-disabled="true" className={`${BOTAO} border-borda text-texto-2 opacity-60`}>
-                Próxima
+                <span aria-hidden="true">›</span>
+                <span className="sr-only">Próxima</span>
               </span>
             )}
           </nav>

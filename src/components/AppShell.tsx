@@ -5,12 +5,21 @@ import { abasVisiveis } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import type { Empresa } from '@/modules/empresas/tipos';
 import { NavAbas } from './NavAbas';
+import { PilulaEmpresa } from './planilha/PilulaEmpresa';
 
-/** `empresas` e `ativa` (E34): fornecidas pelo layout; a Frente D desenha o seletor (até lá são ignoradas). */
-type Props = { usuario: UsuarioSessao; acaoSair: () => Promise<void>; children: ReactNode; empresas?: Empresa[]; ativa?: Empresa | null };
+type Props = {
+  usuario: UsuarioSessao;
+  acaoSair: () => Promise<void>;
+  children: ReactNode;
+  /** (extra, E34) Empresas permitidas e a ativa, vindas do layout (`empresasEAtiva`). Sem ativa (Operador sem empresa), não há pílula. */
+  empresas?: Empresa[];
+  ativa?: Empresa | null;
+  /** Server Action que troca a empresa ativa (`trocarEmpresaPorIdAcao`); sem ela a pílula só mostra o nome. */
+  trocarEmpresa?: (empresaId: string) => void | Promise<void>;
+};
 
 /** Casca da área logada. No celular a navegação vai para a barra fixa embaixo e o conteúdo ganha respiro (espaco-barra). */
-export function AppShell({ usuario, acaoSair, children }: Props) {
+export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarEmpresa }: Props) {
   const abas = abasVisiveis(usuario.perfil).map(({ rotulo, href }) => ({ rotulo, href }));
   return (
     <div className="min-h-screen bg-fundo">
@@ -25,11 +34,19 @@ export function AppShell({ usuario, acaoSair, children }: Props) {
             </svg>
           </span>
           <span className="text-lg font-bold">Devoluções</span>
+          <span className="hidden text-sm font-medium text-texto-2 md:inline">/ Gestão</span>
         </div>
         <div className="md:flex-1 md:basis-[420px]">
           <NavAbas abas={abas} />
         </div>
         <div className="ml-auto flex items-center gap-3 md:ml-0">
+          {ativa ? (
+            <PilulaEmpresa
+              empresas={(empresas ?? [ativa]).map(({ id, nome }) => ({ id, nome }))}
+              ativa={{ id: ativa.id, nome: ativa.nome }}
+              onTrocar={trocarEmpresa}
+            />
+          ) : null}
           <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-full bg-borda text-[13px] font-semibold">
             {iniciais(usuario.nome)}
           </span>

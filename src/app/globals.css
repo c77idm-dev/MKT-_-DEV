@@ -18,6 +18,9 @@
   --color-erro-suave: #fee4e2;
   --color-atencao: #93370d;
   --color-atencao-suave: #fef0c7;
+  /* (extra, E34 D) Azul informativo da planilha (status "Em andamento", pílula de SKU): 6,7:1 sobre branco. */
+  --color-info: #1d4ed8;
+  --color-info-suave: #dbeafe;
   --color-bom: #166534;
   --color-bom-suave: #dcfce7;
   --color-problema: #9a3412;

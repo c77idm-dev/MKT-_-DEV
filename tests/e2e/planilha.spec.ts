@@ -48,7 +48,7 @@ async function criarDados(): Promise<Dados> {
 
 async function abrirPlanilha(page: Page, caminho: string) {
   await page.goto(caminho);
-  await expect(page.getByRole('heading', { level: 1, name: 'Fluxo de devoluções' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
 }
 
 const linhas = (page: Page) => page.locator('tbody tr');
@@ -90,11 +90,11 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(page.getByText('1-15 de 18 registros')).toBeVisible();
     await expect(linhas(page)).toHaveCount(15);
     const cartoes = page.getByRole('list', { name: 'Resumo por situação' });
-    await expect(cartoes.getByRole('link', { name: /^Total18$/ })).toHaveAttribute('aria-current', 'true');
+    await expect(cartoes.getByRole('link', { name: /^Total\s*18$/ })).toHaveAttribute('aria-current', 'true');
     // 16 devoluções: 15 pendentes + 1 aguardando conferência (também Pendentes) = 16; 1 retirada aberta (andamento); 1 conferida (concluídas).
-    await expect(cartoes.getByRole('link', { name: /^Pendentes16$/ })).toBeVisible();
-    await expect(cartoes.getByRole('link', { name: /^Em andamento1$/ })).toBeVisible();
-    await expect(cartoes.getByRole('link', { name: /^Concluídas1$/ })).toBeVisible();
+    await expect(cartoes.getByRole('link', { name: /^Pendentes\s*16$/ })).toBeVisible();
+    await expect(cartoes.getByRole('link', { name: /^Em andamento\s*1$/ })).toBeVisible();
+    await expect(cartoes.getByRole('link', { name: /^Concluídas\s*1$/ })).toBeVisible();
 
     // Paginação no servidor.
     await page.getByRole('navigation', { name: 'Páginas' }).getByRole('link', { name: 'Próxima' }).click();
@@ -116,7 +116,7 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(linhas(page).first()).toContainText('Retirada do Full');
     await expect(linhas(page).first()).toContainText('Retirada aberta');
     // Os outros cartões continuam com os números (não zeram).
-    await expect(cartoes.getByRole('link', { name: /^Pendentes16$/ })).toBeVisible();
+    await expect(cartoes.getByRole('link', { name: /^Pendentes\s*16$/ })).toBeVisible();
     await cartoes.getByRole('link', { name: /^Em andamento/ }).click();
     await expect(page).not.toHaveURL(/grupo=/);
     await expect(linhas(page)).toHaveCount(18);
@@ -166,7 +166,11 @@ test.describe('Planilha do Gestor (computador)', () => {
     await aguardarHidratacao(periodo);
     await periodo.click();
     const painel = page.getByRole('dialog', { name: 'Escolher o período' });
-    await expect(painel.getByRole('columnheader')).toHaveText(['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']);
+    // (E34 D) Letras D S T Q Q S S na tela; o nome acessível de cada coluna segue "dom" ... "sáb".
+    await expect(painel.getByRole('columnheader')).toHaveText(['D', 'S', 'T', 'Q', 'Q', 'S', 'S']);
+    for (const nome of ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']) {
+      await expect(painel.getByRole('columnheader', { name: nome, exact: true })).toHaveCount(1);
+    }
     await expect(painel.getByRole('group', { name: 'Atalhos de período' }).getByRole('button')).toHaveText([
       '7 dias',
       '30 dias',
@@ -189,8 +193,8 @@ test.describe('Planilha do Gestor (computador)', () => {
     const meses = (hoje.getFullYear() - 2020) * 12 + hoje.getMonth();
     for (let i = 0; i < meses; i++) await calendario.getByRole('button', { name: 'Mês anterior' }).click();
     await expect(calendario.getByRole('table', { name: 'Calendário de janeiro de 2020' })).toBeVisible();
-    await calendario.getByRole('button', { name: '5 de janeiro de 2020' }).click();
-    await calendario.getByRole('button', { name: '5 de janeiro de 2020' }).click();
+    await calendario.getByRole('button', { name: '5 de janeiro de 2020', exact: true }).click();
+    await calendario.getByRole('button', { name: '5 de janeiro de 2020', exact: true }).click();
     await calendario.getByRole('button', { name: 'Aplicar' }).click();
     await expect(page).toHaveURL(/de=2020-01-05&ate=2020-01-05/);
     await expect(linhas(page)).toHaveCount(1);
@@ -350,7 +354,7 @@ test.describe('Planilha: celular e Operador', () => {
     test.skip(!ehCelular(testInfo), 'só no celular');
     await entrarComo(page, USUARIOS_E2E.gestor);
     await page.goto('/fluxo');
-    await expect(page.getByRole('heading', { level: 1, name: 'Fluxo de devoluções' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Etapas' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'Devoluções e retiradas do Full' })).toBeHidden();
     await expect(page.getByRole('navigation', { name: 'Visão do fluxo' })).toBeHidden();

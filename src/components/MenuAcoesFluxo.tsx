@@ -58,7 +58,7 @@ function Icone({ children, tamanho }: { children: ReactNode; tamanho: number }) 
  * com as ações que o perfil pode usar (a lista vem do servidor). Modal nativo (`showModal`): prende o foco, fecha
  * com Esc e devolve o foco ao botão. No celular é uma folha presa embaixo; a partir de md, um cartão no centro.
  */
-export function MenuAcoesFluxo({ acoes }: { acoes: AcaoFluxo[] }) {
+export function MenuAcoesFluxo({ acoes, secundario = false }: { acoes: AcaoFluxo[]; secundario?: boolean }) {
   const gatilho = useRef<HTMLButtonElement>(null);
   const dialogo = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -71,7 +71,8 @@ export function MenuAcoesFluxo({ acoes }: { acoes: AcaoFluxo[] }) {
         type="button"
         aria-haspopup="dialog"
         onClick={() => dialogo.current?.showModal()}
-        className={`${BOTAO_PRIMARIO} min-h-14 w-full sm:min-h-11 sm:w-auto`}
+        // (E34 D) Na Planilha do computador o menu vira secundário; no celular continua o botão primário de sempre.
+        className={`${BOTAO_PRIMARIO} min-h-14 w-full sm:min-h-11 sm:w-auto ${secundario ? 'md:border md:border-borda-campo md:!bg-superficie md:!text-texto md:hover:!bg-fundo' : ''}`}
       >
         <Icone tamanho={20}>
           <circle cx="12" cy="12" r="9" />

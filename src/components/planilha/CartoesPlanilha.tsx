@@ -2,18 +2,20 @@ import Link from 'next/link';
 import { DICA_GRUPO, GRUPOS, ROTULO_GRUPO, type Grupo } from '@/modules/planilha/dominio';
 import type { ContagemGrupos } from '@/modules/planilha/consulta';
 import { urlPlanilha, type ParametrosPlanilha } from '@/modules/planilha/parametros';
+import { IconePlanilha, type NomeIcone } from './IconesPlanilha';
 
-const TONS: Record<Grupo | 'TOTAL', string> = {
-  TOTAL: 'border-t-texto-2',
-  PENDENTES: 'border-t-atencao',
-  EM_ANDAMENTO: 'border-t-destaque',
-  CONCLUIDAS: 'border-t-bom',
+/** Cor do número e do ícone de cada cartão (só tokens do tema; "Em andamento" usa o azul informativo). */
+const TONS: Record<Grupo | 'TOTAL', { numero: string; icone: string; nome: NomeIcone }> = {
+  TOTAL: { numero: 'text-texto', icone: 'bg-fundo text-texto-2', nome: 'caixa' },
+  PENDENTES: { numero: 'text-atencao', icone: 'bg-atencao-suave text-atencao', nome: 'relogio' },
+  EM_ANDAMENTO: { numero: 'text-info', icone: 'bg-info-suave text-info', nome: 'caminhao' },
+  CONCLUIDAS: { numero: 'text-bom', icone: 'bg-bom-suave text-bom', nome: 'check' },
 };
 
 /**
  * (extra, E33) Os 4 cartões do topo da planilha: Total, Pendentes, Em andamento e Concluídas. Cada um é um link que liga o
  * grupo como filtro (`?grupo=`); o ativo fica destacado e um novo toque nele limpa o filtro. Os números respeitam a busca, o
- * período e os filtros, menos o do próprio cartão (por isso somam o Total).
+ * período e os filtros, menos o do próprio cartão (por isso somam o Total). (extra, E34 D) Número grande colorido e ícone à direita.
  */
 export function CartoesPlanilha({ atual, contagem }: { atual: ParametrosPlanilha; contagem: ContagemGrupos }) {
   const itens: {
@@ -35,18 +37,24 @@ export function CartoesPlanilha({ atual, contagem }: { atual: ParametrosPlanilha
       {itens.map((c) => {
         const ativo = c.id === 'TOTAL' ? !atual.grupo : atual.grupo === c.id;
         const href = c.id === 'TOTAL' || ativo ? urlPlanilha(atual, { grupo: null }) : urlPlanilha(atual, { grupo: c.id });
+        const tom = TONS[c.id];
         return (
           <li key={c.id}>
             <Link
               href={href}
               title={c.dica}
               aria-current={ativo ? 'true' : undefined}
-              className={`flex min-h-20 flex-col justify-between gap-1 rounded-xl border border-t-4 bg-superficie p-3 hover:border-destaque ${TONS[c.id]} ${
+              className={`flex min-h-24 items-center justify-between gap-3 rounded-xl border bg-superficie p-4 hover:border-destaque ${
                 ativo ? 'border-destaque ring-2 ring-destaque' : 'border-borda'
               }`}
             >
-              <span className="text-sm font-semibold text-texto-2">{c.rotulo}</span>
-              <span className="text-2xl font-bold tabular-nums">{c.valor}</span>
+              <span className="flex flex-col gap-1">
+                <span className="text-sm font-semibold text-texto-2">{c.rotulo}</span>
+                <span className={`text-3xl font-bold tabular-nums ${tom.numero}`}>{c.valor}</span>
+              </span>
+              <span aria-hidden="true" className={`flex size-11 shrink-0 items-center justify-center rounded-full ${tom.icone}`}>
+                <IconePlanilha nome={tom.nome} tamanho={22} />
+              </span>
             </Link>
           </li>
         );

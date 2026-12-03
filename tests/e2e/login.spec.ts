@@ -16,6 +16,8 @@ test('mostra erro com senha errada', async ({ page }) => {
 
 test('gestor entra, vê as 5 etapas do PDF e todas as abas, e sai', async ({ page }, testInfo) => {
   await entrarComo(page, USUARIOS_E2E.gestor);
+  // (E33) No computador a Planilha é a visão padrão; as 5 etapas estão no Quadro.
+  if (!ehCelular(testInfo)) await page.goto('/fluxo?visao=quadro');
   await semRolagemLateral(page);
 
   for (const etapa of ETAPAS) {

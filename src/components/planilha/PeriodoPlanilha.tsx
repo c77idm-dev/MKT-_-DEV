@@ -28,7 +28,18 @@ const ATALHOS: { id: AtalhoPeriodo; rotulo: string }[] = [
   { id: 'mes', rotulo: 'Este mês' },
 ];
 
-const SETA = 'inline-flex size-11 items-center justify-center rounded-lg border border-borda-campo bg-superficie hover:bg-fundo';
+const SETA = 'inline-flex size-11 items-center justify-center rounded-full border border-borda-campo bg-superficie hover:bg-fundo';
+const INICIAL_DO_DIA: Record<string, string> = { dom: 'D', seg: 'S', ter: 'T', qua: 'Q', qui: 'Q', sex: 'S', sáb: 'S' };
+
+/** O número do dia do mês vizinho que preenche a célula vazia (i, j) da grade; conta a partir do dia real mais próximo. */
+function diaVizinho(semanas: (string | null)[][], i: number, j: number): number {
+  if (i === 0) {
+    const primeiro = semanas[0].findIndex((d) => d !== null);
+    return Number(somarDias(semanas[0][primeiro] as string, -(primeiro - j)).slice(8));
+  }
+  const ultima = semanas[i].findLastIndex((d) => d !== null);
+  return Number(somarDias(semanas[i][ultima] as string, j - ultima).slice(8));
+}
 
 function Calendario({ atual, fechar }: { atual: ParametrosPlanilha; fechar: () => void }) {
   const router = useRouter();
@@ -86,7 +97,7 @@ function Calendario({ atual, fechar }: { atual: ParametrosPlanilha; fechar: () =
             key={a.id}
             type="button"
             onClick={() => aplicar(atalhoPeriodo(a.id, hoje))}
-            className={`${BOTAO_SECUNDARIO} !min-h-9 !px-3 !text-sm`}
+            className={`${BOTAO_SECUNDARIO} !min-h-11 !px-3 !text-sm`}
           >
             {a.rotulo}
           </button>
@@ -96,7 +107,7 @@ function Calendario({ atual, fechar }: { atual: ParametrosPlanilha; fechar: () =
         <button type="button" aria-label="Mês anterior" onClick={() => setMes((m) => mesVizinho(m, -1))} className={SETA}>
           <span aria-hidden="true">‹</span>
         </button>
-        <p aria-live="polite" className="text-sm font-bold capitalize">
+        <p aria-live="polite" className="text-sm font-bold first-letter:uppercase">
           {nomeDoMes(mes)}
         </p>
         <button type="button" aria-label="Próximo mês" onClick={() => setMes((m) => mesVizinho(m, 1))} className={SETA}>
@@ -107,8 +118,8 @@ function Calendario({ atual, fechar }: { atual: ParametrosPlanilha; fechar: () =
         <thead>
           <tr>
             {DIAS_DA_SEMANA.map((d) => (
-              <th key={d} scope="col" className="pb-1 text-xs font-semibold uppercase text-texto-2">
-                {d}
+              <th key={d} scope="col" aria-label={d} className="pb-1 text-xs font-semibold uppercase text-texto-2">
+                {INICIAL_DO_DIA[d]}
               </th>
             ))}
           </tr>
@@ -117,7 +128,15 @@ function Calendario({ atual, fechar }: { atual: ParametrosPlanilha; fechar: () =
           {semanas.map((semana, i) => (
             <tr key={i}>
               {semana.map((dia, j) => {
-                if (!dia) return <td key={j} />;
+                if (!dia) {
+                  // Dia do mês vizinho: só preenche a grade, apagado (não escolhe nada; use as setas do mês).
+                  const vizinho = diaVizinho(semanas, i, j);
+                  return (
+                    <td key={j} aria-hidden="true" className="text-texto-2/50">
+                      <span className="flex size-10 items-center justify-center text-sm">{vizinho}</span>
+                    </td>
+                  );
+                }
                 const ponta = dia === de || dia === ate;
                 const dentro = de && ate && dia > de && dia < ate;
                 return (
@@ -130,7 +149,7 @@ function Calendario({ atual, fechar }: { atual: ParametrosPlanilha; fechar: () =
                       aria-current={dia === hoje ? 'date' : undefined}
                       onClick={() => setSelecao((s) => escolherDia(s, dia))}
                       onKeyDown={(e) => moverFoco(e, dia)}
-                      className={`size-10 rounded-lg text-sm font-medium hover:bg-destaque-suave ${
+                      className={`size-10 rounded-full text-sm font-medium hover:bg-destaque-suave ${
                         ponta ? 'bg-destaque text-white hover:bg-destaque-escuro' : dia === hoje ? 'border border-destaque' : ''
                       }`}
                     >
@@ -167,6 +186,7 @@ export function PeriodoPlanilha({ atual }: { atual: ParametrosPlanilha }) {
   return (
     <Popover
       rotuloDoPainel="Escolher o período"
+      alinhar="direita"
       ativo={ativo}
       rotulo={
         <>

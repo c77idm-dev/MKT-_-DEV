@@ -28,4 +28,23 @@ describe('AppShell', () => {
     expect(screen.getByRole('button', { name: 'Sair' })).toBeTruthy();
     expect(screen.getByText('conteúdo da página')).toBeTruthy();
   });
+
+  it('(E34) mostra a pílula da empresa ativa quando vier do layout, e nenhuma sem empresa ativa', () => {
+    const props = { usuario: { id: '1', nome: 'Maria da Silva', email: 'maria@empresa.com', perfil: 'GESTOR' as const }, acaoSair: async () => {} };
+    const empresa = (id: string, nome: string) => ({ id, nome, contaBitbrain: null, aClassificar: false, ativa: true });
+    const { unmount } = render(
+      <AppShell {...props} ativa={null}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.queryByRole('group', { name: /Empresa:/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Trocar de empresa/ })).toBeNull();
+    unmount();
+    render(
+      <AppShell {...props} ativa={empresa('a', 'Biociclo')} empresas={[empresa('a', 'Biociclo'), empresa('b', 'Megadino')]} trocarEmpresa={async () => {}}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.getByRole('button', { name: /Biociclo/ })).toBeTruthy();
+  });
 });

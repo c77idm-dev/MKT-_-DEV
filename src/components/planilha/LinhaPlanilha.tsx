@@ -2,8 +2,6 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Selo } from '../Selo';
-import type { TomSelo } from '@/modules/devolucoes/selos';
 import { MenuLinha } from './MenuLinha';
 
 export type DadosLinha = {
@@ -17,10 +15,22 @@ export type DadosLinha = {
   quantidade: number;
   etapa: string;
   situacao: string;
-  tom: TomSelo;
+  /** O primeiro SKU e quantos mais a linha tem (o texto junto fica em `sku`). */
+  skuPrimeiro: string | null;
+  skuExtras: number;
+  cor: CorPonto;
 };
 
-const TD = 'whitespace-nowrap px-3 py-2';
+export type CorPonto = 'atencao' | 'info' | 'bom' | 'erro' | 'neutro';
+const PONTO: Record<CorPonto, string> = {
+  atencao: 'bg-atencao',
+  info: 'bg-info',
+  bom: 'bg-bom',
+  erro: 'bg-erro',
+  neutro: 'bg-texto-2',
+};
+
+const TD = 'whitespace-nowrap px-2 py-3';
 
 /** Uma linha da planilha. O clique em qualquer lugar da linha abre o detalhe; o link da Ref e o menu ⋮ servem ao teclado. */
 export function LinhaPlanilha({ linha, podeCorrigir }: { linha: DadosLinha; podeCorrigir: boolean }) {
@@ -31,22 +41,39 @@ export function LinhaPlanilha({ linha, podeCorrigir }: { linha: DadosLinha; pode
         if ((e.target as HTMLElement).closest('a, button, [role="menu"]')) return;
         router.push(linha.href);
       }}
-      className="cursor-pointer border-b border-borda hover:bg-destaque-suave/60"
+      className="cursor-pointer border-b border-borda last:border-b-0 hover:bg-fundo"
     >
-      <th scope="row" className={`${TD} text-left font-mono text-[13px] font-semibold`}>
-        <Link href={linha.href} className="text-destaque underline-offset-2 hover:underline">
+      <th scope="row" className={`${TD} text-left text-[13px] font-bold`}>
+        <Link href={linha.href} className="font-bold text-texto underline-offset-2 hover:text-destaque hover:underline">
           {linha.codigo}
         </Link>
       </th>
       <td className={`${TD} tabular-nums`}>{linha.data}</td>
       <td className={TD}>{linha.tipo}</td>
       <td className={TD}>{linha.canal}</td>
-      <td className={`${TD} tabular-nums`}>{linha.nf}</td>
-      <td className={`${TD} font-mono text-[13px]`}>{linha.sku}</td>
+      <td className={`${TD} font-mono text-[13px]`}>{linha.nf}</td>
+      <td className={TD}>
+        {linha.skuPrimeiro ? (
+          <span className="inline-flex items-center gap-1">
+            <span className="rounded-full bg-info-suave px-2.5 py-0.5 font-mono text-xs font-semibold text-info">{linha.skuPrimeiro}</span>
+            {linha.skuExtras > 0 && (
+              <>
+                {' '}
+                <span className="rounded-full bg-fundo px-2 py-0.5 text-xs font-semibold text-texto-2">+{linha.skuExtras}</span>
+              </>
+            )}
+          </span>
+        ) : (
+          linha.sku
+        )}
+      </td>
       <td className={`${TD} text-right tabular-nums`}>{linha.quantidade}</td>
       <td className={`${TD} text-center`}>{linha.etapa}</td>
       <td className={TD}>
-        <Selo texto={linha.situacao} tom={linha.tom} />
+        <span className="inline-flex items-center gap-2 font-medium">
+          <span aria-hidden="true" className={`size-2.5 rounded-full ${PONTO[linha.cor]}`} />
+          {linha.situacao}
+        </span>
       </td>
       <td className="px-1 py-1 text-right">
         <MenuLinha codigo={linha.codigo} href={linha.href} podeCorrigir={podeCorrigir} />
