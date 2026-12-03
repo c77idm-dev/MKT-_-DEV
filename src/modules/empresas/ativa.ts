@@ -19,7 +19,6 @@ export function resolverEmpresaAtiva(p: { permitidas: Empresa[]; pedida?: string
  */
 export function caminhoDeVoltaSeguro(voltar: string | null | undefined): string {
   if (!voltar || !voltar.startsWith('/') || voltar.startsWith('//')) return '/';
-  // eslint-disable-next-line no-control-regex
   if (/[\\\u0000-\u001f\u007f]/.test(voltar)) return '/';
   try {
     const base = 'http://origem.invalida';

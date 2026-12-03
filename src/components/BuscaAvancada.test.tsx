@@ -17,7 +17,7 @@ describe('BuscaAvancada (spec §6.7)', () => {
       'Período',
     ]);
     expect(screen.getByRole('combobox', { name: 'Marketplace de Origem' }).querySelectorAll('option')).toHaveLength(7);
-    expect(screen.getByRole('combobox', { name: 'Status Operacional Atual' }).querySelectorAll('option')).toHaveLength(9);
+    expect(screen.getByRole('combobox', { name: 'Status Operacional Atual' }).querySelectorAll('option')).toHaveLength(11);
   });
 
   it('no celular fica atrás do botão "Filtros", que abre e fecha o painel', () => {

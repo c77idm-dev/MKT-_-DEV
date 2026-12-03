@@ -9,6 +9,7 @@ vi.mock('next/navigation', () => ({
     throw new Error('NEXT_REDIRECT');
   }),
 }));
+vi.mock('@/modules/empresas/escopo-servidor', () => ({ empresaParaCriar: vi.fn(async () => 'empresa-teste') }));
 vi.mock('@/db', () => ({ obterDb: () => ({}) }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => ({ id: 'u1', perfil: 'OPERADOR' })) }));
 const criarRetirada = vi.hoisted(() => vi.fn());
@@ -31,7 +32,7 @@ describe('criarRetiradaAcao', () => {
   it('abre a retirada e vai para a tela dela', async () => {
     criarRetirada.mockResolvedValue({ id: 'r1', codigo: 'RF-000001', nova: true });
     await expect(criarRetiradaAcao({ erro: null }, formulario('FULL123'))).rejects.toThrow('NEXT_REDIRECT');
-    expect(criarRetirada).toHaveBeenCalledWith({}, 'FULL123', { id: 'u1', perfil: 'OPERADOR' });
+    expect(criarRetirada).toHaveBeenCalledWith({}, 'FULL123', { id: 'u1', perfil: 'OPERADOR' }, 'empresa-teste');
     expect(ordem).toEqual(['revalidate:/fluxo/retiradas-full', 'redirect:/fluxo/retiradas-full/RF-000001']);
   });
 

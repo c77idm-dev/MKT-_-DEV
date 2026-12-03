@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   revalidar: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
+vi.mock('@/modules/empresas/escopo-servidor', () => ({ empresaParaCriar: vi.fn(async () => 'empresa-teste') }));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => ({ id: 'u1', perfil: 'OPERADOR' })) }));
 vi.mock('@/modules/devolucoes/recebimento', () => ({
@@ -349,12 +350,12 @@ describe('(extra, E31) a não identificada com o marketplace escolhido', () => {
     vi.mocked(criarNaoIdentificada).mockClear();
     vi.mocked(criarNaoIdentificada).mockResolvedValue({ id: 'n', codigo: 'DEV-000009', unidades: 0 });
     const r = await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'SHOPEE' }));
-    expect(vi.mocked(criarNaoIdentificada).mock.calls[0][4]).toBe('SHOPEE');
+    expect(vi.mocked(criarNaoIdentificada).mock.calls[0][5]).toBe('SHOPEE');
     expect(r).toMatchObject({ tipo: 'sucesso', naoIdentificada: { id: 'n', codigo: 'DEV-000009' } });
     expect(r.tipo === 'sucesso' && r.mensagem).toContain('(marketplace: Shopee)');
 
     const semCanal = await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_nao_identificada', rastreio: 'XYZ' }));
-    expect(vi.mocked(criarNaoIdentificada).mock.calls[1][4]).toBeNull();
+    expect(vi.mocked(criarNaoIdentificada).mock.calls[1][5]).toBeNull();
     expect(semCanal.tipo === 'sucesso' && semCanal.mensagem).not.toContain('marketplace');
   });
 
@@ -389,8 +390,8 @@ describe('(extra, E32) a não identificada com os produtos informados pelo Opera
       INICIAL,
       comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'SHOPEE', pedido: 'SP-1' }, ['789 1', '7892', '7891'], ['1', '1', '1']),
     );
-    expect(criarNaoIdentificada.mock.calls[0][4]).toBe('SHOPEE');
-    expect(criarNaoIdentificada.mock.calls[0][5]).toEqual({
+    expect(criarNaoIdentificada.mock.calls[0][5]).toBe('SHOPEE');
+    expect(criarNaoIdentificada.mock.calls[0][6]).toEqual({
       itens: [
         { ean: '7891', quantidade: 2 },
         { ean: '7892', quantidade: 1 },
@@ -418,7 +419,7 @@ describe('(extra, E32) a não identificada com os produtos informados pelo Opera
     criarNaoIdentificada.mockResolvedValue({ id: 'n', codigo: 'DEV-000009', unidades: 0 });
     const dados = comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ', canal: 'SHOPEE', semProdutos: '1' }, ['7891'], ['1']);
     await registrarChegadaAcao(INICIAL, dados);
-    expect(criarNaoIdentificada.mock.calls[0][5]).toBeUndefined();
+    expect(criarNaoIdentificada.mock.calls[0][6]).toBeUndefined();
     criarNaoIdentificada.mockResolvedValue({ id: 'n', codigo: 'DEV-000010', unidades: 1, pedidoJaTem: 'DEV-000003' });
     const r = await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ2', canal: 'SHOPEE', pedido: 'P1' }, ['7891'], ['1']));
     expect(r.tipo === 'sucesso' && r.mensagem).toContain('já tem a devolução DEV-000003');

@@ -3,6 +3,8 @@ import { obterDb } from '@/db';
 import { lerEnv } from '@/lib/env';
 import { avaliarOrigemPublica } from '@/lib/origem-publica';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { exigirAcessoDevolucaoPorCodigo } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { cookieDossiePronto, ehMarcaDossie, MENSAGEM_CONFERENCIA_PENDENTE, normalizarCodigoDossie } from '@/modules/dossie/dominio';
 import { gerarDossie, type ResultadoDossie } from '@/modules/dossie/gerar';
 import { ErroFilaCheia, ErroPrazoEsgotado } from '@/modules/dossie/serie';
@@ -52,6 +54,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ codi
   }
   const codigo = normalizarCodigoDossie((await params).codigo);
   if (!codigo) notFound();
+  // (E34) Acesso pela empresa da devolução: fora do acesso, igual a inexistente.
+  try {
+    await exigirAcessoDevolucaoPorCodigo(obterDb(), usuario, codigo);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) notFound();
+    throw erro;
+  }
   let r: ResultadoDossie;
   try {
     r = await gerarDossie(obterDb(), codigo, usuario, { sinal: request.signal, origem: avaliarOrigemPublica(request.headers, lerEnv()) });

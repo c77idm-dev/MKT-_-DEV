@@ -2,10 +2,12 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { eventosHistorico, usuarios } from '@/db/schema';
 import { ROTULOS_ACABAMENTO } from './rotulos/acabamento';
+import { ROTULOS_ANALISE } from './rotulos/analise';
 import { ROTULOS_BASE } from './rotulos/base';
 import { ROTULOS_CONFERENCIA } from './rotulos/conferencia';
 import { ROTULOS_CORRECOES } from './rotulos/correcoes';
 import { ROTULOS_DOSSIE } from './rotulos/dossie';
+import { ROTULOS_EMPRESAS } from './rotulos/empresas';
 import { ROTULOS_FISCAL } from './rotulos/fiscal';
 import { ROTULOS_LOTES } from './rotulos/lotes';
 import { ROTULOS_MERCADO_LIVRE } from './rotulos/mercado-livre';
@@ -26,7 +28,9 @@ export type EntidadeHistorico =
   /** Integração Bitbrain: a conta (id = empresa do Bitbrain). */
   | 'conta_bitbrain'
   /** Produtos do ML (extra, emenda E22): o produto cadastrado ou completado pelo anúncio (id = id do produto). */
-  | 'produto';
+  | 'produto'
+  /** (extra, E34) A empresa (cadastro). */
+  | 'empresa';
 
 export type NovoEvento = {
   entidade: EntidadeHistorico;
@@ -92,6 +96,8 @@ export const ROTULO_ACAO: Record<string, string> = {
   ...ROTULOS_RETIRADAS,
   ...ROTULOS_DOSSIE,
   ...ROTULOS_CORRECOES,
+  ...ROTULOS_ANALISE,
+  ...ROTULOS_EMPRESAS,
 };
 
 export function rotuloDaAcao(acao: string): string {

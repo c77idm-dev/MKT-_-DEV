@@ -6,6 +6,9 @@ import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { autorizarEnvioChat } from '@/modules/chat/fotos';
+import { aoMudarPacote } from '@/modules/conferencia/dados-versao';
+import { autorizarEnvioFluxo } from '@/modules/conferencia/fluxo-fotos';
 import { obterFila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { situacaoParaEnvio } from '@/modules/retiradas/retiradas';
@@ -17,35 +20,15 @@ import {
   LIMITE_VIDEO_BYTES,
   TIPOS_FOTO_ACEITOS,
   ehFoto,
+  ehFotoDoChat,
+  ehFotoDoPacoteV2,
+  tiposAceitosPorFluxo,
   ehTipoEvidencia,
-  type TipoEvidencia,
 } from './dominio';
+import { ErroEnvio, type MetadadosEnvio } from './erros-envio';
 import { apagarTemporario } from './temporarios';
 
-/** Recusa do envio: `status` vira a resposta HTTP do tus; `definitivo` diz ao celular se adianta tentar de novo. */
-export class ErroEnvio extends Error {
-  readonly status: number;
-  readonly definitivo: boolean;
-
-  constructor(status: number, mensagem: string, definitivo = true) {
-    super(mensagem);
-    this.name = 'ErroEnvio';
-    this.status = status;
-    this.definitivo = definitivo;
-  }
-}
-
-export type MetadadosEnvio = {
-  idCliente: string;
-  /** O dono da evidência: a devolução ou, na melhoria 3, a retirada do Full (`retiradaId`). Exatamente um dos dois. */
-  devolucaoId: string | null;
-  retiradaId?: string | null;
-  /** Na retirada do Full, o item da retirada (foto opcional do item). */
-  itemId: string | null;
-  tipo: TipoEvidencia;
-  tipoConteudo: string;
-  nome: string;
-};
+export { ErroEnvio, type MetadadosEnvio };
 
 export function lerMetadados(m: Record<string, string | null> | undefined): MetadadosEnvio | string {
   if (!m) return 'Envio sem identificação.';
@@ -85,7 +68,14 @@ async function autorizarEnvioRetirada(db: DbOuTx, meta: MetadadosEnvio & { retir
  * - no Recebimento, Fotos 1 e 2 do pacote não identificado (spec §6.2), por quem opera devoluções.
  */
 export async function autorizarEnvio(db: DbOuTx, meta: MetadadosEnvio, tamanho: number | undefined, usuario: UsuarioSessao): Promise<void> {
+  if (meta.tipo === 'CHAT') {
+    // O chat tem o próprio autorizador e a própria regra de perfil (`conversar_devolucoes`).
+    if (!pode(usuario.perfil, 'conversar_devolucoes')) throw new ErroEnvio(403, 'Seu perfil não envia fotos na conversa.');
+    return autorizarEnvioChat(db, meta, tamanho, usuario);
+  }
   if (!pode(usuario.perfil, 'operar_devolucoes')) throw new ErroEnvio(403, 'Seu perfil não envia evidências.');
+  // As 12 fotos do fluxo novo e o comprovante do "Guardei": autorizador da Frente A (deny por padrão enquanto é esqueleto).
+  if (ehFotoDoPacoteV2(meta.tipo) || meta.tipo === 'GUARDADO') return autorizarEnvioFluxo(db, meta, tamanho, usuario);
   const foto = ehFoto(meta.tipo);
   if (foto && !TIPOS_FOTO_ACEITOS.includes(meta.tipoConteudo)) {
     throw new ErroEnvio(415, 'A foto precisa ser JPEG, PNG ou WebP. Tire a foto de novo pela câmera.');
@@ -103,13 +93,23 @@ export async function autorizarEnvio(db: DbOuTx, meta: MetadadosEnvio, tamanho: 
   if (!meta.devolucaoId) throw new ErroEnvio(400, 'Devolução inválida.');
   const devolucaoId = meta.devolucaoId;
   const [d] = await db
-    .select({ status: devolucoes.status, conferenteId: devolucoes.conferenteId, naoIdentificada: devolucoes.naoIdentificada })
+    .select({
+      status: devolucoes.status,
+      conferenteId: devolucoes.conferenteId,
+      naoIdentificada: devolucoes.naoIdentificada,
+      fluxoVersao: devolucoes.fluxoVersao,
+    })
     .from(devolucoes)
     .where(and(eq(devolucoes.id, devolucaoId), devolucaoVisivel));
   if (!d) throw new ErroEnvio(404, 'Devolução não encontrada.');
   const naConferencia = d.status === 'EM_CONFERENCIA' && d.conferenteId === usuario.id;
   const noRecebimento =
     d.status === 'AGUARDANDO_CONFERENCIA' && d.naoIdentificada && (meta.tipo === 'FOTO_1_ETIQUETA' || meta.tipo === 'FOTO_2_EMBALAGEM');
+  // Lista fechada por versão do fluxo (revisão de segurança): fora da lista, recusa. No fluxo 2 as Fotos 1 e 2 só valem no
+  // recebimento do pacote não identificado.
+  if (!tiposAceitosPorFluxo(d.fluxoVersao).includes(meta.tipo) && !noRecebimento) {
+    throw new ErroEnvio(409, 'Este tipo de foto não vale para esta devolução.');
+  }
   if (!naConferencia && !noRecebimento) throw new ErroEnvio(409, 'A conferência desta devolução não está aberta por você.');
   if (meta.itemId) {
     const [item] = await db
@@ -176,7 +176,7 @@ export async function registrarRecebida(db: Db, e: EvidenciaRecebida): Promise<{
       if (registrado) return { evidenciaId: registrado.id, repetida: true };
       await autorizarEnvio(tx, e.meta, e.tamanho, e.usuario);
       const [anterior] =
-        e.meta.tipo === 'EXTRA'
+        e.meta.tipo === 'EXTRA' || ehFotoDoChat(e.meta.tipo)
           ? []
           : await tx
               .select()
@@ -213,6 +213,7 @@ export async function registrarRecebida(db: Db, e: EvidenciaRecebida): Promise<{
           idCliente: e.meta.idCliente,
           enviadoPor: e.usuario.id,
           enviadoEm: agora,
+          origemChat: ehFotoDoChat(e.meta.tipo),
         })
         .returning({ id: evidencias.id });
       const dados = { evidenciaId: nova.id, tipo: e.meta.tipo, itemId: e.meta.itemId, sha256_original: e.sha256 };
@@ -226,6 +227,7 @@ export async function registrarRecebida(db: Db, e: EvidenciaRecebida): Promise<{
           ? { ...dados, evidenciaAnteriorId: anterior.id, sha256_original_anterior: anterior.sha256Original, sha256_final_anterior: anterior.sha256Final }
           : dados,
       });
+      if (!dono.retiradaId && !ehFotoDoChat(e.meta.tipo)) await aoMudarPacote(tx, dono.id, e.usuario, { campo: `foto:${e.meta.tipo}` });
       await obterFila().enviar(ehFoto(e.meta.tipo) ? 'midia.processar-foto' : 'midia.transcodificar', { evidenciaId: nova.id }, { tx, chaveUnica: nova.id });
       return { evidenciaId: nova.id, repetida: false };
     });

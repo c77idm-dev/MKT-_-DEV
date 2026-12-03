@@ -7,7 +7,7 @@ describe('vocabulário das devoluções', () => {
   it('cada etapa do PDF tem os seus status; a etapa 5 (lotes) não tem devolução', () => {
     expect(statusDaEtapa(1)).toEqual(['PENDENTE_CHEGADA']);
     expect(statusDaEtapa(2)).toEqual(['AGUARDANDO_CONFERENCIA']);
-    expect(statusDaEtapa(3)).toEqual(['EM_CONFERENCIA']);
+    expect(statusDaEtapa(3)).toEqual(['EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR']);
     expect(statusDaEtapa(4)).toEqual(['AGUARDANDO_NF']);
     expect(statusDaEtapa(5)).toEqual([]);
   });

@@ -24,7 +24,7 @@ describe('grupos dos cartões (E33)', () => {
 
   it('mapeia como documentado', () => {
     expect(situacoesDoGrupo('PENDENTES')).toEqual(['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'NO_CD_MARKETPLACE']);
-    expect(situacoesDoGrupo('EM_ANDAMENTO')).toEqual(['EM_CONFERENCIA', 'AGUARDANDO_NF', 'RF_ABERTA']);
+    expect(situacoesDoGrupo('EM_ANDAMENTO')).toEqual(['EM_CONFERENCIA', 'AGUARDANDO_NF', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'RF_ABERTA']);
     expect(situacoesDoGrupo('CONCLUIDAS')).toEqual(['CONCLUIDA', 'CANCELADA', 'EXTRAVIADA', 'RF_CONFERIDA']);
   });
 

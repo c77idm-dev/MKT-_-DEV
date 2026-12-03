@@ -9,6 +9,7 @@ vi.mock('next/navigation', () => ({
     throw new Error(`NEXT_REDIRECT ${destino}`);
   }),
 }));
+vi.mock('@/modules/empresas/escopo-servidor', () => ({ empresaParaCriar: vi.fn(async () => 'empresa-teste') }));
 vi.mock('@/db', () => ({ obterDb: () => ({}) }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirOuBancada: mocks.exigirOuBancada, exigirPermissao: vi.fn() }));
 vi.mock('@/modules/devolucoes/criar', async (original) => ({ ...(await original<object>()), criarDevolucao: mocks.criar }));

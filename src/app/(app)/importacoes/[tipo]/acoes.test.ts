@@ -14,6 +14,7 @@ vi.mock('next/navigation', () => ({
     throw new Error('NEXT_NOT_FOUND');
   }),
 }));
+vi.mock('@/modules/empresas/escopo-servidor', () => ({ empresaParaCriar: vi.fn(async () => 'empresa-teste') }));
 vi.mock('@/db', () => ({ obterDb: () => ({}) }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirOuBancada: mocks.exigirOuBancada, exigirPermissao: mocks.exigirPermissao }));
 vi.mock('@/modules/importacao/servico', () => ({

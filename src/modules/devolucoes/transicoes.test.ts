@@ -23,11 +23,19 @@ const PERMITIDAS: [StatusDevolucao | null, StatusDevolucao, Ator[], boolean][] =
   ['NO_CD_MARKETPLACE', 'AGUARDANDO_CONFERENCIA', ['OPERADOR', 'GESTOR'], false],
   // (extra, emenda E29) Corrigir (Gestor): reabrir a conferência, desfazer a chegada e cancelar ou extraviar antes da NF.
   ['AGUARDANDO_NF', 'AGUARDANDO_CONFERENCIA', ['GESTOR'], false],
-  ...(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_NF'] as const).flatMap((de) =>
+  // (extra, E34) Fluxo novo: análise do Gestor e "Guardei" do Operador; pedirCorrecao; reabrir também antes de guardar.
+  ['EM_CONFERENCIA', 'AGUARDANDO_ANALISE', ['OPERADOR', 'GESTOR'], false],
+  ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', ['GESTOR'], false],
+  ['AGUARDANDO_GUARDAR', 'AGUARDANDO_ANALISE', ['OPERADOR', 'GESTOR'], false],
+  ['AGUARDANDO_GUARDAR', 'AGUARDANDO_NF', ['OPERADOR', 'GESTOR'], false],
+  ['AGUARDANDO_ANALISE', 'EM_CONFERENCIA', ['GESTOR'], false],
+  ['AGUARDANDO_ANALISE', 'AGUARDANDO_CONFERENCIA', ['GESTOR'], false],
+  ['AGUARDANDO_GUARDAR', 'AGUARDANDO_CONFERENCIA', ['GESTOR'], false],
+  ...(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'AGUARDANDO_NF'] as const).flatMap((de) =>
     (['PENDENTE_CHEGADA', 'NO_CD_MARKETPLACE'] as const).map((para): [StatusDevolucao, StatusDevolucao, Ator[], boolean] => [de, para, ['GESTOR'], false]),
   ),
   // Cancelar ou extraviar: só com a conferência por terminar (em Aguardando NF, reabre-se a conferência antes).
-  ...(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'] as const).flatMap((de) =>
+  ...(['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const).flatMap((de) =>
     (['CANCELADA', 'EXTRAVIADA'] as const).map((para): [StatusDevolucao, StatusDevolucao, Ator[], boolean] => [de, para, ['GESTOR'], false]),
   ),
 ];

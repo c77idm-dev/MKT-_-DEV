@@ -1,4 +1,5 @@
 import { and, eq, isNull, or, type SQL } from 'drizzle-orm';
+import type { DbOuTx } from '@/db/client';
 import { devolucoes, retiradasFull } from '@/db/schema';
 import { devolucaoVisivel, retiradaVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
@@ -45,4 +46,13 @@ export function sqlRetiradaNoEscopo(alias: string, parametro: string, aClassific
     ? `("${alias}"."empresa_id" = ${parametro}::uuid or "${alias}"."empresa_id" is null)`
     : `"${alias}"."empresa_id" = ${parametro}::uuid`;
   return `("${alias}"."apagada_em" is null and ${empresa})`;
+}
+
+/** Ids das devoluções visíveis no escopo (base do teste de vazamento e das contagens simples). */
+export async function idsDevolucoesNoEscopo(db: DbOuTx, escopo: Escopo): Promise<string[]> {
+  return (await db.select({ id: devolucoes.id }).from(devolucoes).where(devolucaoNoEscopo(escopo))).map((r) => r.id);
+}
+
+export async function idsRetiradasNoEscopo(db: DbOuTx, escopo: Escopo): Promise<string[]> {
+  return (await db.select({ id: retiradasFull.id }).from(retiradasFull).where(retiradaNoEscopo(escopo))).map((r) => r.id);
 }

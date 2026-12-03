@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
-import { devolucoes, empresas, retiradasFull, usuariosEmpresas } from '@/db/schema';
+import { devolucoes, empresas, evidencias, retiradasFull, usuariosEmpresas } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import {
@@ -115,6 +115,25 @@ export async function exigirAcessoRetirada(db: DbOuTx, usuario: UsuarioSessao, r
   const [r] = await db.select({ empresaId: retiradasFull.empresaId }).from(retiradasFull).where(eq(retiradasFull.id, retiradaId));
   if (!r) throw new ErroEmpresa(MENSAGEM_RETIRADA_NAO_ENCONTRADA);
   return acessoAoRegistro(db, usuario, r.empresaId, MENSAGEM_RETIRADA_NAO_ENCONTRADA);
+}
+
+/** O mesmo acesso pelo código DEV-… (rotas de arquivo e dossiê). Código que não existe também responde "não encontrada". */
+export async function exigirAcessoDevolucaoPorCodigo(db: DbOuTx, usuario: UsuarioSessao, codigo: string): Promise<{ empresaId: string; devolucaoId: string }> {
+  const [d] = await db.select({ id: devolucoes.id }).from(devolucoes).where(eq(devolucoes.codigo, codigo));
+  if (!d) throw new ErroEmpresa(MENSAGEM_DEVOLUCAO_NAO_ENCONTRADA);
+  return { ...(await exigirAcessoDevolucao(db, usuario, d.id)), devolucaoId: d.id };
+}
+
+/**
+ * O acesso a uma evidência pela empresa do dono (devolução ou retirada). Fora do acesso, ou evidência inexistente: "não encontrada".
+ * Usado pelo link assinado de mídia: o link vale para quem pode ver a devolução.
+ */
+export async function exigirAcessoEvidenciaPorCaminho(db: DbOuTx, usuario: UsuarioSessao, caminho: string): Promise<void> {
+  const [e] = await db.select({ devolucaoId: evidencias.devolucaoId, retiradaId: evidencias.retiradaId }).from(evidencias).where(eq(evidencias.caminho, caminho)).limit(1);
+  if (!e) throw new ErroEmpresa('Arquivo não encontrado.');
+  if (e.devolucaoId) await exigirAcessoDevolucao(db, usuario, e.devolucaoId);
+  else if (e.retiradaId) await exigirAcessoRetirada(db, usuario, e.retiradaId);
+  else throw new ErroEmpresa('Arquivo não encontrado.');
 }
 
 /** Empresas pelo id, na ordem pedida (uso interno: nomes em telas e relatórios). */

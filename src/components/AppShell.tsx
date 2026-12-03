@@ -3,9 +3,11 @@ import { iniciais } from '@/lib/iniciais';
 import { ROTULO_PERFIL } from '@/modules/auth/perfis';
 import { abasVisiveis } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import type { Empresa } from '@/modules/empresas/tipos';
 import { NavAbas } from './NavAbas';
 
-type Props = { usuario: UsuarioSessao; acaoSair: () => Promise<void>; children: ReactNode };
+/** `empresas` e `ativa` (E34): fornecidas pelo layout; a Frente D desenha o seletor (até lá são ignoradas). */
+type Props = { usuario: UsuarioSessao; acaoSair: () => Promise<void>; children: ReactNode; empresas?: Empresa[]; ativa?: Empresa | null };
 
 /** Casca da área logada. No celular a navegação vai para a barra fixa embaixo e o conteúdo ganha respiro (espaco-barra). */
 export function AppShell({ usuario, acaoSair, children }: Props) {

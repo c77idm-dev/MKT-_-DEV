@@ -143,5 +143,6 @@ export function ehFotoDoChat(tipo: string): boolean {
  */
 export function tiposAceitosPorFluxo(fluxoVersao: number): readonly TipoEvidencia[] {
   if (fluxoVersao === 2) return [...FOTOS_DO_PACOTE_V2, 'GUARDADO', 'VIDEO_PROVA', 'EXTRA'];
-  return ['FOTO_1_ETIQUETA', 'FOTO_2_EMBALAGEM', 'FOTO_3_PRODUTO', 'FOTO_4_CODIGO_SERIAL', 'VIDEO_PROVA', 'EXTRA'];
+  if (fluxoVersao === 1) return ['FOTO_1_ETIQUETA', 'FOTO_2_EMBALAGEM', 'FOTO_3_PRODUTO', 'FOTO_4_CODIGO_SERIAL', 'VIDEO_PROVA', 'EXTRA'];
+  return [];
 }

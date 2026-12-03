@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ROTULO_ACAO, rotuloDaAcao } from './eventos';
 import { ROTULOS_ACABAMENTO } from './rotulos/acabamento';
+import { ROTULOS_ANALISE } from './rotulos/analise';
 import { ROTULOS_BASE } from './rotulos/base';
 import { ROTULOS_CONFERENCIA } from './rotulos/conferencia';
 import { ROTULOS_CORRECOES } from './rotulos/correcoes';
 import { ROTULOS_DOSSIE } from './rotulos/dossie';
+import { ROTULOS_EMPRESAS } from './rotulos/empresas';
 import { ROTULOS_FISCAL } from './rotulos/fiscal';
 import { ROTULOS_LOTES } from './rotulos/lotes';
 import { ROTULOS_MERCADO_LIVRE } from './rotulos/mercado-livre';
@@ -20,6 +22,8 @@ const ARQUIVOS: Record<string, Record<string, string>> = {
   retiradas: ROTULOS_RETIRADAS,
   dossie: ROTULOS_DOSSIE,
   correcoes: ROTULOS_CORRECOES,
+  analise: ROTULOS_ANALISE,
+  empresas: ROTULOS_EMPRESAS,
 };
 
 // Chaves do contrato §4.7: todas as que os planos das Fases 2 a 6 usam. Os arquivos congelam depois da Parte A (§10, E3).
@@ -72,6 +76,16 @@ describe('rótulos do histórico (contrato §4.7)', () => {
     for (const [area, chaves] of Object.entries(RESERVADAS)) {
       expect(Object.keys(ARQUIVOS[area]), area).toEqual(expect.arrayContaining(chaves));
       for (const chave of chaves) expect(ARQUIVOS[area][chave].length, chave).toBeGreaterThan(0);
+    }
+  });
+
+  it('E34: todas as ações novas do histórico têm rótulo', () => {
+    for (const acao of [
+      'enviada_para_analise', 'analise_decidida', 'analise_decisao_alterada', 'analise_decisao_confirmada', 'pacote_editado_pelo_operador',
+      'analise_reaberta_por_edicao', 'correcao_pedida', 'guardada_no_estoque', 'empresa_alterada', 'conversa_resolvida', 'conversa_reaberta',
+      'usuario_empresas_alteradas',
+    ]) {
+      expect(rotuloDaAcao(acao), acao).not.toBe(acao);
     }
   });
 
