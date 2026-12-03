@@ -6,8 +6,8 @@ export function urlBancoTeste(): string {
   if (!url) throw new Error('Defina DATABASE_URL_TEST no .env');
   // Trava: `limparTabelas` apaga tudo, então só aceitamos bancos de teste (nunca o de desenvolvimento).
   const banco = decodeURIComponent(new URL(url).pathname.replace(/^\//, ''));
-  if (banco !== 'devolucoes_test' && !/^devolucoes_test_[fe]\d+$/.test(banco)) {
-    throw new Error(`DATABASE_URL_TEST aponta para "${banco}"; o banco de testes deve se chamar devolucoes_test ou devolucoes_test_f<N> ou devolucoes_test_e<N>`);
+  if (banco !== 'devolucoes_test' && !/^devolucoes_test(_(f\d+|e\d+[a-z]?))?$/.test(banco)) {
+    throw new Error(`DATABASE_URL_TEST aponta para "${banco}"; o banco de testes deve se chamar devolucoes_test, devolucoes_test_f<N>, devolucoes_test_e<N> ou devolucoes_test_e<N><letra da frente>`);
   }
   return url;
 }
