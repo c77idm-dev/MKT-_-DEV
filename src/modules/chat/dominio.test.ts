@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LIMITE_TEXTO_MENSAGEM,
   lerDepois,
+  normalizarCodigoConversa,
   limparTexto,
   partesDoTexto,
   perfilDaConversa,
@@ -141,5 +142,12 @@ describe('lerDepois (parâmetro do polling)', () => {
   );
   it('recusa data muito no futuro', () => {
     expect(lerDepois('2026-12-05T00:00:00Z', agora)).toBe('invalido');
+  });
+});
+
+describe('normalizarCodigoConversa', () => {
+  it('aceita DEV- com 6 a 12 dígitos e recusa o resto', () => {
+    expect(normalizarCodigoConversa('dev-000012')).toBe('DEV-000012');
+    for (const c of ['DEV-12', 'RF-000001', "DEV-000012' or 1=1", '../x', '']) expect(normalizarCodigoConversa(c)).toBeNull();
   });
 });

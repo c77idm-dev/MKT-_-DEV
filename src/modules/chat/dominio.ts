@@ -139,3 +139,11 @@ export function lerDepois(valor: string | null | undefined, agora: Date): Date |
   if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || ano < 2020) return 'invalido';
   return data;
 }
+
+const CODIGO_DEVOLUCAO = /^DEV-\d{6,12}$/;
+
+/** O código DEV-… da rota da conversa; fora do formato, null (a rota responde o mesmo 404). */
+export function normalizarCodigoConversa(codigo: string): string | null {
+  const limpo = codigo.trim().toUpperCase();
+  return CODIGO_DEVOLUCAO.test(limpo) ? limpo : null;
+}
