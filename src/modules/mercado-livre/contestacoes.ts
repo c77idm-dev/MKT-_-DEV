@@ -21,7 +21,7 @@ import { configML, type ConfigML } from './config';
 import { obterConectorML } from './conector';
 import { ErroContaML } from './contas';
 import { ehMotivoCanal, MOTIVOS_COM_FOTO_OBRIGATORIA, ROTULO_MOTIVO_CANAL, type StatusContestacao } from './dominio';
-import { LIMITE_MENSAGEM, MAX_FOTOS_CONTESTACAO, TEXTO_MOTIVO_ITEM, TIPOS_FOTO_CONTESTACAO } from './resultado';
+import { LIMITE_MENSAGEM, MAX_FOTOS_CONTESTACAO, TEXTO_MOTIVO_ITEM, TIPOS_FOTO_CONTESTACAO, TIPOS_FOTO_CONTESTACAO_V2 } from './resultado';
 import { seloPrazoML } from './selos';
 
 /** Spec §7.4: JPG de até 5 MB. */
@@ -124,8 +124,20 @@ export async function contarContestacoes(db: DbOuTx, escopo: Escopo): Promise<Re
   return contagem;
 }
 
-/** Fotos que podem ir ao ML (spec §6.6: o Gestor revisa as fotos). As que falharam ou foram apagadas não entram. */
+/**
+ * Fotos que podem ir ao ML (spec §6.6: o Gestor revisa as fotos). As que falharam ou foram apagadas não entram.
+ * (extra, E34) Na devolução nova (fluxo 2), as do pacote (TIPOS_FOTO_CONTESTACAO_V2), nessa ordem.
+ */
 async function fotosDaDevolucao(db: DbOuTx, devolucaoId: string) {
+  const [d] = await db.select({ fluxoVersao: devolucoes.fluxoVersao }).from(devolucoes).where(eq(devolucoes.id, devolucaoId));
+  const v2 = d?.fluxoVersao === 2;
+  const tipos: readonly string[] = v2 ? TIPOS_FOTO_CONTESTACAO_V2 : TIPOS_FOTO_CONTESTACAO;
+  const ordemDoTipo = v2
+    ? sql`array_position(array[${sql.join(
+        TIPOS_FOTO_CONTESTACAO_V2.map((t) => sql`${t}::text`),
+        sql`, `,
+      )}]::text[], ${evidencias.tipo}::text)`
+    : sql`${evidencias.tipo}`;
   return db
     .select({
       id: evidencias.id,
@@ -140,12 +152,12 @@ async function fotosDaDevolucao(db: DbOuTx, devolucaoId: string) {
     .where(
       and(
         eq(evidencias.devolucaoId, devolucaoId),
-        inArray(evidencias.tipo, [...TIPOS_FOTO_CONTESTACAO]),
+        inArray(sql<string>`${evidencias.tipo}::text`, [...tipos]),
         like(evidencias.tipoConteudo, 'image/%'),
         notInArray(evidencias.situacaoProcessamento, ['FALHOU', 'APAGADA']),
       ),
     )
-    .orderBy(asc(evidencias.tipo), asc(itensDevolucao.unidade), asc(evidencias.enviadoEm));
+    .orderBy(asc(ordemDoTipo), asc(itensDevolucao.unidade), asc(evidencias.enviadoEm));
 }
 
 /** `provedor`: onde o arquivo está (disco ou s3); o link usa armazenamentoDoProvedor (contrato §10, E15). */
@@ -174,18 +186,7 @@ export type DetalheContestacao = {
 };
 
 /** (extra, E34) Fora do acesso à empresa da devolução: null, como a que não existe. */
-export async function obterContestacao(db: DbOuTx, usuario: UsuarioSessao, id: string, agora?: Date): Promise<DetalheContestacao | null>;
-/** @deprecated TRANSICAO_E34: sem conferir o acesso. Só para `sincronizar.int.test.ts` (Frente 0) até a integração. */
-export async function obterContestacao(db: DbOuTx, id: string, agora?: Date): Promise<DetalheContestacao | null>;
-export async function obterContestacao(
-  db: DbOuTx,
-  a: UsuarioSessao | string,
-  b?: string | Date,
-  terceiro?: Date,
-): Promise<DetalheContestacao | null> {
-  const usuario = typeof a === 'string' ? null : a;
-  const id = (usuario ? b : a) as string;
-  const agora = ((usuario ? terceiro : b) as Date | undefined) ?? new Date();
+export async function obterContestacao(db: DbOuTx, usuario: UsuarioSessao, id: string, agora: Date = new Date()): Promise<DetalheContestacao | null> {
   if (!ehUuid(id)) return null;
   const [c] = await db
     .select({
@@ -214,7 +215,7 @@ export async function obterContestacao(
     .where(and(eq(contestacoesCanal.id, id), devolucaoVisivel));
   if (!c) return null;
   try {
-    if (usuario) await exigirAcessoDevolucao(db, usuario, c.devolucaoId);
+    await exigirAcessoDevolucao(db, usuario, c.devolucaoId);
   } catch (erro) {
     if (erro instanceof ErroEmpresa) return null;
     throw erro;

@@ -26,12 +26,9 @@ import {
   ROTULO_STATUS,
   ROTULO_STATUS_ITEM,
   ROTULO_TIPO,
-  rotuloStatus,
 } from '@/modules/devolucoes/dominio';
 import { ETAPAS } from '@/modules/devolucoes/etapas';
 import { TOM_DO_STATUS } from '@/modules/devolucoes/selos';
-import { complementoDoEvento } from '@/modules/historico/complementos';
-import { rotuloDaAcao } from '@/modules/historico/eventos';
 import { identificarAcao } from './acoes';
 import { FormularioIdentificar } from './AcoesGestor';
 import { SecaoConferencia } from './secoes/SecaoConferencia';
@@ -72,11 +69,6 @@ function Dado({ rotulo, mono = false, children }: { rotulo: string; mono?: boole
       <dd className={`text-[15px] ${mono ? 'break-all font-mono' : ''}`}>{children}</dd>
     </div>
   );
-}
-
-function motivoDoEvento(dados: Record<string, unknown> | null): string | null {
-  const motivo = dados?.motivo;
-  return typeof motivo === 'string' ? motivo : null;
 }
 
 /** (revisão da E29) Quem não acompanha o quadro (o Operador) volta à Bancada (`voltarPara`). */
@@ -236,39 +228,8 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
         </>
       )}
 
-      {/* (extra, E34) A linha do tempo da Frente B. Quando ela entrar, o bloco "Histórico" abaixo sai (pedido ao integrador). */}
+      {/* (extra, E34) A linha do tempo da Frente B (substitui o bloco "Histórico" antigo). */}
       <SecaoHistorico devolucaoId={d.id} codigo={d.codigo} />
-
-      <section aria-labelledby="titulo-historico" className={CARTAO}>
-        <h2 id="titulo-historico" className="mb-3 text-base font-bold">
-          Histórico
-        </h2>
-        <ol className="flex flex-col gap-3">
-          {d.eventos.map((e) => {
-            const motivo = motivoDoEvento(e.dados);
-            // (extra, E25) Ex.: "Chegada registrada (voltou do armazém do ML)".
-            const complemento = complementoDoEvento(e.acao, e.dados);
-            return (
-              <li key={e.id} className="flex flex-col text-sm">
-                <span className="font-semibold">
-                  {rotuloDaAcao(e.acao)}
-                  {complemento && <span className="font-normal"> {complemento}</span>}
-                </span>
-                {e.para && e.de !== e.para && (
-                  <span className="text-texto-2">
-                    {e.de ? `${rotuloStatus(e.de)} → ` : ''}
-                    {rotuloStatus(e.para)}
-                  </span>
-                )}
-                {motivo && <span>Motivo: {motivo}</span>}
-                <span className="text-xs text-texto-2">
-                  {formatarDataHora(e.em)} · {e.usuarioNome ?? 'Sistema'}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
 
       {ehGestor && !apagada && d.naoIdentificada && <FormularioIdentificar acao={identificarAcao.bind(null, d.id, d.codigo)} canal={d.canal} unidades={d.itens.length} pedido={d.pedidos[0] ?? ''} />}
       {/* (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido (o cancelar da E24 está dentro, por último). */}

@@ -16,12 +16,14 @@ import { CartaoLote } from '@/components/lotes/CartaoLote';
 import { obterDb } from '@/db';
 import { primeiroValor, type ParametrosBusca } from '@/lib/parametros';
 import { carregarAlertas } from '@/modules/acabamento/alertas';
+import { contagemParaDecidir } from '@/modules/analise/consultas';
 import { mensagemApagada } from '@/modules/apagadas/dominio';
 import { pode, type Acao } from '@/modules/auth/permissoes';
 import { exigirOuBancada } from '@/modules/auth/servidor';
 import { ETAPAS } from '@/modules/devolucoes/etapas';
 import { montarQuadro } from '@/modules/devolucoes/quadro';
 import { contarAfetamReputacao } from '@/modules/devolucoes/reputacao';
+import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 import { lerParametrosPlanilha, lerVisao } from '@/modules/planilha/parametros';
 
 export const metadata: Metadata = { title: 'Fluxo · Gestão de Devoluções' };
@@ -51,6 +53,10 @@ const ACOES_FLUXO: (AcaoFluxo & { permissao: Acao })[] = [
     rotulo: 'Planilha Volta ao armazém',
     icone: 'planilha',
   },
+  // (extra, E34) As telas novas do Gestor: a Análise, o Histórico e as Conversas.
+  { permissao: 'acompanhar', href: '/fluxo/analise', quando: 'Decidir o destino do que chegou', rotulo: 'Análise', icone: 'analise' },
+  { permissao: 'acompanhar', href: '/fluxo/historico', quando: 'Ver o que já foi feito', rotulo: 'Histórico', icone: 'historico' },
+  { permissao: 'acompanhar', href: '/fluxo/mensagens', quando: 'Falar com o Operador', rotulo: 'Conversas', icone: 'conversa' },
   // (extra, E29) O que foi apagado, de onde o Gestor restaura.
   { permissao: 'administrar', href: '/fluxo/apagadas', quando: 'Apagou algo por engano', rotulo: 'Apagadas', icone: 'lixeira' },
 ];
@@ -66,10 +72,14 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
   const pedida = /^\d+$/.test(textoEtapa) ? Number(textoEtapa) : 0;
   // (extra, E33) No computador a Planilha é a visão padrão; o Quadro por etapas é `?visao=quadro`. O celular não muda.
   const visao = lerVisao(parametros);
-  const [quadro, alertas, afetamReputacao] = await Promise.all([
-    montarQuadro(obterDb()),
-    carregarAlertas(obterDb(), usuario.perfil),
-    contarAfetamReputacao(obterDb()),
+  // (extra, E34) Tudo da empresa ativa (contrato §3.3); a coluna dos lotes continua reunindo as empresas.
+  const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
+  const db = obterDb();
+  const [quadro, alertas, afetamReputacao, paraDecidir] = await Promise.all([
+    montarQuadro(db, escopo),
+    carregarAlertas(db, escopo),
+    contarAfetamReputacao(db, escopo),
+    contagemParaDecidir(db, escopo),
   ]);
   // Coluna 4: os links Estoque Bom e Estoque Problema substituem o "Ver lista" (spec §6.4, D16).
   // Coluna 5: os lotes por fornecedor (decisão 15), contados em "lotes".
@@ -148,11 +158,11 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
           <QuadroFluxo colunas={colunas} />
         ) : (
           <SecaoPlanilha
+            escopo={escopo}
             atual={lerParametrosPlanilha(parametros)}
             afetamReputacao={afetamReputacao}
             podeCorrigir={pode(usuario.perfil, 'administrar')}
-            // PENDÊNCIA (Frente B/integração): ligar `contagemParaDecidir`; sem o valor o atalho "para decidir" não aparece.
-            paraDecidir={undefined}
+            paraDecidir={paraDecidir}
           />
         )}
       </div>

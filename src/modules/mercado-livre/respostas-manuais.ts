@@ -115,9 +115,9 @@ export async function marcarContestacaoRespondida(
  * Alerta "Respostas para dar no ML" (D10): os "OK" pendentes mais as contestações que esperam o Gestor ou falharam.
  * (extra, E34) Da empresa do escopo: o "OK" pendente nasce na conclusão (sempre com devolução ligada).
  */
-export async function contarRespostasParaDarNoML(db: DbOuTx, escopo: Escopo | null): Promise<number> {
-  // (extra, E29) As da devolução apagada não contam. (E34) null = TRANSICAO_E34 (ver `acabamento/alertas-devolucoes.ts`).
-  const daEmpresa = escopo ? devolucaoNoEscopo(escopo) : devolucaoVisivel;
+export async function contarRespostasParaDarNoML(db: DbOuTx, escopo: Escopo): Promise<number> {
+  // (extra, E29) As da devolução apagada não contam. (E34) Só a empresa do escopo (o filtro central já embute o das apagadas).
+  const daEmpresa = devolucaoNoEscopo(escopo);
   const [ok] = await db
     .select({ total: count() })
     .from(reclamacoesMl)

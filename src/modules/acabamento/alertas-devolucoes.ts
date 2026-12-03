@@ -15,17 +15,13 @@ const ANTES_DA_CONFERENCIA = ['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'EM_
 /**
  * (extra, E34) Todos os alertas por devolução são da empresa do escopo (contrato §8.5). Os de lote (NF de remessa, NF
  * cancelada com o lote adiante) continuam reunindo as empresas: lotes ficam fora da E34 (pergunta 10).
- * `null` = TRANSICAO_E34, sem escopo (todas as empresas): só a assinatura antiga de `carregarAlertas` (usada por
- * `fluxo/page.tsx`, da Frente D, até a integração) passa null. O integrador troca por `Escopo` depois do merge da D.
  */
-export type EscopoOuTodas = Escopo | null;
-
-function daDevolucao(escopo: EscopoOuTodas): SQL {
-  return escopo ? devolucaoNoEscopo(escopo) : devolucaoVisivel;
+function daDevolucao(escopo: Escopo): SQL {
+  return devolucaoNoEscopo(escopo);
 }
 
 /** Prazo do ML em até 24 h (ou vencido), só antes da conferência (decisão 11). */
-export async function devolucoesComPrazoVencendo(db: DbOuTx, escopo: EscopoOuTodas,agora: Date): Promise<string[]> {
+export async function devolucoesComPrazoVencendo(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
   const linhas = await db
     .select({ id: devolucoes.id, prazo: devolucoes.prazoConferenciaCanal })
     .from(devolucoes)
@@ -34,7 +30,7 @@ export async function devolucoesComPrazoVencendo(db: DbOuTx, escopo: EscopoOuTod
 }
 
 /** Contestações AGUARDANDO_GESTOR ou FALHOU com prazo vencendo (ENVIADA conta como resolvida). */
-export async function contestacoesComPrazoVencendo(db: DbOuTx, escopo: EscopoOuTodas,agora: Date): Promise<{ id: string; devolucaoCodigo: string }[]> {
+export async function contestacoesComPrazoVencendo(db: DbOuTx, escopo: Escopo, agora: Date): Promise<{ id: string; devolucaoCodigo: string }[]> {
   const linhas = await db
     .select({ id: contestacoesCanal.id, devolucaoCodigo: devolucoes.codigo, prazo: contestacoesCanal.prazo })
     .from(contestacoesCanal)
@@ -44,7 +40,7 @@ export async function contestacoesComPrazoVencendo(db: DbOuTx, escopo: EscopoOuT
 }
 
 /** NF rejeitada de devolução (ids das devoluções, da empresa do escopo) e de remessa (códigos dos lotes, de todas). */
-export async function notasRejeitadas(db: DbOuTx, escopo: EscopoOuTodas): Promise<{ devolucaoIds: string[]; lotes: { codigo: string }[] }> {
+export async function notasRejeitadas(db: DbOuTx, escopo: Escopo): Promise<{ devolucaoIds: string[]; lotes: { codigo: string }[] }> {
   const linhas = await db
     .select({ devolucaoId: notasFiscais.devolucaoId, loteCodigo: lotes.codigo })
     .from(notasFiscais)
@@ -57,7 +53,7 @@ export async function notasRejeitadas(db: DbOuTx, escopo: EscopoOuTodas): Promis
   return { devolucaoIds, lotes: codigos.map((codigo) => ({ codigo })) };
 }
 
-export async function contarSemFornecedor(db: DbOuTx, escopo: EscopoOuTodas): Promise<number> {
+export async function contarSemFornecedor(db: DbOuTx, escopo: Escopo): Promise<number> {
   const [{ total }] = await db
     .select({ total: sql<number>`count(*)::int` })
     .from(itensDevolucao)
@@ -67,7 +63,7 @@ export async function contarSemFornecedor(db: DbOuTx, escopo: EscopoOuTodas): Pr
 }
 
 /** (extra) PENDENTE_CHEGADA, entregue pelo canal há 2 dias úteis ou mais (decisão 12). */
-export async function devolucoesEntreguesSemLeitura(db: DbOuTx, escopo: EscopoOuTodas,agora: Date): Promise<string[]> {
+export async function devolucoesEntreguesSemLeitura(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
   const linhas = await db
     .select({ id: devolucoes.id, entregue: devolucoes.entregueSegundoCanalEm })
     .from(devolucoes)
@@ -92,6 +88,7 @@ async function entidadesComEventoRecente(
   entidade: 'devolucao' | 'lote',
   acao: string,
   agora: Date,
+  /** null só para os lotes (reúnem todas as empresas); a devolução sempre passa o escopo. */
   escopo: Escopo | null,
   extra?: SQL,
 ): Promise<string[]> {
@@ -117,7 +114,7 @@ async function entidadesComEventoRecente(
 }
 
 /** Decisão 10: só cancelamento ou extravio no ML; "delivered" depois da leitura física é a vida normal. */
-export async function devolucoesComMLEncerradoAposChegada(db: DbOuTx, escopo: EscopoOuTodas,agora: Date): Promise<string[]> {
+export async function devolucoesComMLEncerradoAposChegada(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
   const encerrados = [...STATUS_ML_CANCELAMENTO, ...STATUS_ML_EXTRAVIO];
   const lista = sql.join(
     encerrados.map((s) => sql`${s}`),
@@ -133,7 +130,7 @@ export async function devolucoesComMLEncerradoAposChegada(db: DbOuTx, escopo: Es
   );
 }
 
-export async function devolucoesComAlertaLote(db: DbOuTx, escopo: EscopoOuTodas,agora: Date): Promise<string[]> {
+export async function devolucoesComAlertaLote(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
   return entidadesComEventoRecente(db, 'devolucao', 'lote_alerta_nf_cancelada', agora, escopo);
 }
 
@@ -148,7 +145,7 @@ export async function lotesComAlertaNfCancelada(db: DbOuTx, agora: Date): Promis
  * (extra, E34; contrato R9-3) "Análise parada há N horas": devoluções em Aguardando análise do Gestor enviadas há mais de
  * `HORAS_ANALISE_PARADA` horas, da mais antiga para a mais nova.
  */
-export async function devolucoesComAnaliseParada(db: DbOuTx, escopo: EscopoOuTodas,agora: Date): Promise<string[]> {
+export async function devolucoesComAnaliseParada(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
   const limite = new Date(agora.getTime() - HORAS_ANALISE_PARADA * 60 * 60 * 1000);
   const linhas = await db
     .select({ id: devolucoes.id })
@@ -162,7 +159,7 @@ export async function devolucoesComAnaliseParada(db: DbOuTx, escopo: EscopoOuTod
  * (extra, E34; R11-b) "Decidida e não guardada no dia": Aguardando guardar com a decisão de um dia anterior ao de hoje no fuso
  * de São Paulo (a mesma regra de `guardaVencida`, aqui em SQL, sem coluna nova).
  */
-export async function devolucoesDecididasNaoGuardadas(db: DbOuTx, escopo: EscopoOuTodas,agora: Date): Promise<string[]> {
+export async function devolucoesDecididasNaoGuardadas(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
   const linhas = await db
     .select({ id: devolucoes.id })
     .from(devolucoes)
