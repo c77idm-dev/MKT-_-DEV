@@ -25,6 +25,21 @@ test('o Gestor vê "Aguardando conferência." no detalhe, sem o "Iniciar confer�
   await expect(secao.getByRole('button', { name: 'Iniciar conferência' })).toHaveCount(0);
 });
 
+// (E36) O Gestor que ficou com a trava (pelo link direto) não vê "Continuar conferência"; vê "Liberar trava", que devolve a
+// conferência ao Operador.
+test('o Gestor com a trava não vê "Continuar conferência" e a libera para o Operador (E36)', async ({ page }, testInfo) => {
+  test.skip(ehCelular(testInfo), 'ação do Gestor: basta o computador');
+  const d = await prepararConferencia({ emConferenciaCom: 'gestor' });
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  await page.goto(`/fluxo/devolucoes/${d.codigo}`);
+  const secao = page.getByRole('region', { name: 'Conferência' });
+  await expect(secao).toContainText(`Em conferência por ${USUARIOS_E2E.gestor.nome}`);
+  await expect(secao.getByRole('link', { name: 'Continuar conferência' })).toHaveCount(0);
+  await secao.getByRole('button', { name: 'Liberar trava' }).click();
+  await secao.getByRole('button', { name: 'Confirmar liberação' }).click();
+  await expect(secao).toContainText('Aguardando conferência.');
+});
+
 // (E36, decisão do usuário 03/12) As etapas são de quem acompanha e não mostram mais "Recebimento" nem "Conferir pacote" (a
 // tela do Gestor é só gestão). "Só esconder": pelo link direto o "Conferir pacote" ainda abre.
 test('"Conferir pacote" fora da etapa 2 (E36): pelo link, lê (ou digita) o rastreio e abre a bancada', async ({ page }) => {

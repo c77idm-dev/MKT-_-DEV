@@ -87,8 +87,9 @@ export async function SecaoConferencia({ devolucaoId, codigo, status, usuario }:
   if (!d || (ANTES_DA_CHEGADA.includes(status) && d.evidencias.length === 0)) return null;
   const links = await linksDasEvidencias(d.evidencias);
   const podeConferir = pode(usuario.perfil, 'operar_devolucoes');
-  // (E36, decisão do usuário 03/12) O "Iniciar conferência" só aparece para o Operador: a tela do Gestor é só gestão.
-  const mostraIniciar = mostraOperacao(usuario.perfil);
+  // (E36, decisão do usuário 03/12) "Iniciar" e "Continuar conferência" só aparecem para o Operador: a tela do Gestor é só
+  // gestão. O Gestor que ficou com a trava (pelo link direto) vê o "Liberar trava", que devolve a conferência ao Operador.
+  const mostraOperar = mostraOperacao(usuario.perfil);
   const ehGestor = pode(usuario.perfil, 'administrar');
   const souConferente = d.conferenteId === usuario.id;
 
@@ -106,15 +107,15 @@ export async function SecaoConferencia({ devolucaoId, codigo, status, usuario }:
       {status === 'AGUARDANDO_CONFERENCIA' && podeConferir && d.naoIdentificada && d.itens.length === 0 && (
         <p className={ALERTA_ATENCAO}>Pacote não identificado: o Gestor identifica o pedido antes da conferência.</p>
       )}
-      {status === 'AGUARDANDO_CONFERENCIA' && mostraIniciar && d.itens.length > 0 && (
+      {status === 'AGUARDANDO_CONFERENCIA' && mostraOperar && d.itens.length > 0 && (
         <FormularioIniciarConferencia acao={iniciarConferenciaAcao.bind(null, devolucaoId, codigo)} />
       )}
-      {status === 'EM_CONFERENCIA' && souConferente && (
+      {status === 'EM_CONFERENCIA' && souConferente && mostraOperar && (
         <Link href={`/fluxo/devolucoes/${codigo}/conferencia`} className={`${BOTAO_PRIMARIO} min-h-14 w-full text-lg`}>
           Continuar conferência
         </Link>
       )}
-      {status === 'EM_CONFERENCIA' && ehGestor && !souConferente && (
+      {status === 'EM_CONFERENCIA' && ehGestor && (!souConferente || !mostraOperar) && (
         <FormularioLiberarTrava acao={liberarTravaAcao.bind(null, devolucaoId, codigo)} conferente={d.conferenteNome ?? 'outra pessoa'} />
       )}
 

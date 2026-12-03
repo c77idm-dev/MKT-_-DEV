@@ -21,8 +21,8 @@ export const metadata: Metadata = { title: 'Bancada · Gestão de Devoluções' 
 
 /**
  * (E29, extra) Bancada do Operador: a tela inicial de quem só recebe e confere. No topo, "Chegou um pacote" (o Receber
- * pacote, com as proteções da câmera da E27); embaixo, o que espera conferência e as retiradas do Full abertas. O Gestor
- * chega aqui pelo "Receber pacote" do menu do Fluxo. Depois de concluir a conferência, o Operador volta para cá com o aviso
+ * pacote, com as proteções da câmera da E27); embaixo, o que espera conferência e as retiradas do Full abertas. (E36) O Gestor
+ * não tem atalho para cá (a tela dele é só gestão); pelo link direto, ainda abre. Depois de concluir a conferência, o Operador volta para cá com o aviso
  * "DEV-… conferida." (`?conferida=`; só o código vem da URL).
  * (extra, E34) Por empresa: uma aba por empresa que a pessoa acessa (`?empresa=`, com o contador), e a fila só da empresa
  * ativa; as seções "Aguardando o Gestor" e "Para guardar" do fluxo novo; os avisos "enviada" e "guardada".

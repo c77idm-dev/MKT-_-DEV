@@ -27,19 +27,19 @@ export default async function PaginaRetiradas({ searchParams }: { searchParams: 
   const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
   const { retiradas, total } = await listarRetiradas(obterDb(), escopo, { pagina });
   // (E36, decisão do usuário 03/12) Abrir uma retirada é do Operador: o Gestor vê a lista sem o botão (só gestão).
-  const podeOperar = mostraOperacao(usuario.perfil);
+  const mostraOperar = mostraOperacao(usuario.perfil);
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       {/* (E29) Quem recebe pacotes volta para a Bancada. */}
-      <Link href={podeOperar ? '/bancada' : '/fluxo'} className={LINK_VOLTAR}>
-        ← {podeOperar ? 'Bancada' : 'Fluxo'}
+      <Link href={mostraOperar ? '/bancada' : '/fluxo'} className={LINK_VOLTAR}>
+        ← {mostraOperar ? 'Bancada' : 'Fluxo'}
       </Link>
       <div>
         <h1 className="text-xl font-bold">Retiradas do Full</h1>
         <p className="text-sm text-texto-2">Mercadoria da empresa voltando do armazém do Mercado Livre. Não são devoluções.</p>
       </div>
       {confirmacao && <MensagemSucesso texto={confirmacao} />}
-      {podeOperar && (
+      {mostraOperar && (
         <Link href="/fluxo/retiradas-full/nova" className={`${BOTAO_SECUNDARIO} min-h-14 w-full`}>
           Retirada do Full
         </Link>

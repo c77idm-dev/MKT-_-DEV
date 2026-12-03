@@ -8,7 +8,7 @@ export type AbaNav = { rotulo: string; href: string };
 
 /** Traços dos ícones (viewBox 24×24), um por aba do menu (spec §6.0). */
 const ICONES: Record<string, ReactNode> = {
-  // (E29) A Bancada do Operador: o pacote, como o "Receber pacote" do menu do Fluxo.
+  // (E29) A Bancada do Operador: o pacote.
   '/bancada': (
     <>
       <path d="M21 8v8a2 2 0 0 1-1 1.7l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.7l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8z" />

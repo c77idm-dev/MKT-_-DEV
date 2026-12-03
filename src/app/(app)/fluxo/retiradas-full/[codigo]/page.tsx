@@ -101,14 +101,14 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   const ok = valorDaChave(MENSAGEM_OK, primeiroValor((await searchParams).ok));
   const links = await linksDasEvidencias(r.evidencias);
   // (E36, decisão do usuário 03/12) Conferir a retirada é do Operador: o Gestor abre a aberta só para ver e corrigir.
-  const podeOperar = mostraOperacao(usuario.perfil);
+  const mostraOperar = mostraOperacao(usuario.perfil);
   const aberta = r.situacao === 'ABERTA' && !apagada;
 
   const cabecalho = (
     <div className="flex flex-col gap-1">
       {/* (E29) Aberta, quem recebe pacotes volta para a Bancada. */}
-      <Link href={podeOperar && aberta ? '/bancada' : '/fluxo/retiradas-full'} className={LINK_VOLTAR}>
-        ← {podeOperar && aberta ? 'Bancada' : 'Retiradas do Full'}
+      <Link href={mostraOperar && aberta ? '/bancada' : '/fluxo/retiradas-full'} className={LINK_VOLTAR}>
+        ← {mostraOperar && aberta ? 'Bancada' : 'Retiradas do Full'}
       </Link>
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="font-mono text-xl font-bold">{r.codigo}</h1>
@@ -152,7 +152,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     </>
   );
 
-  if (aberta && podeOperar) {
+  if (aberta && mostraOperar) {
     const evidencias: EvidenciaServidor[] = r.evidencias.map((e) => ({
       id: e.id,
       tipo: e.tipo,
@@ -194,7 +194,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       {cabecalho}
       {/* (E36) A instrução de conferir é para o Operador; o Gestor e o Fiscal só veem que não é devolução. */}
       <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">
-        {podeOperar ? 'Isto não é devolução. Confira os itens e guarde no estoque.' : 'Isto não é devolução: é mercadoria da empresa voltando do Full.'}
+        {mostraOperar ? 'Isto não é devolução. Confira os itens e guarde no estoque.' : 'Isto não é devolução: é mercadoria da empresa voltando do Full.'}
       </p>
       <section aria-labelledby="titulo-dados" className={CARTAO}>
         <h2 id="titulo-dados" className="sr-only">
