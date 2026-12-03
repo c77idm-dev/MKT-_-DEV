@@ -4,7 +4,7 @@ import { devolucoes } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import type { StatusDevolucao } from '@/modules/devolucoes/dominio';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarEmpresaTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoChegada } from '../../../tests/helpers/fabricas-conferencia';
 import { ErroConferencia } from './erros';
 import { localizarParaConferencia } from './localizar';
@@ -13,7 +13,8 @@ const { db, sql } = criarDbTeste();
 let operador: UsuarioSessao;
 beforeEach(async () => {
   await limparTabelas(sql);
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E34) O Operador acessa só a empresa a que está vinculado.
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
 });
 afterAll(async () => {
   await sql.end();
@@ -23,6 +24,16 @@ const NAO_ACHOU =
   'Nenhuma devolução com este código de rastreamento ou número do pedido do ML. Use o código DEV ou abra a devolução pela lista da etapa 2.';
 
 describe('localizarParaConferencia ("Conferir pacote", extra)', () => {
+  it('(E34) a devolução de outra empresa é como se não existisse', async () => {
+    const outra = await criarEmpresaTeste(db, { nome: 'Outra' });
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const d = await criarDevolucaoTeste(db, gestor, { rastreio: 'BROUTRA1' }, outra);
+    await db.update(devolucoes).set({ status: 'AGUARDANDO_CONFERENCIA', recebidaEm: new Date() }).where(eq(devolucoes.id, d.id));
+    await expect(localizarParaConferencia(db, d.codigo, operador)).rejects.toThrow(`Devolução ${d.codigo} não encontrada.`);
+    await expect(localizarParaConferencia(db, 'BROUTRA1', operador)).rejects.toThrow(new ErroConferencia(NAO_ACHOU));
+    expect(await localizarParaConferencia(db, 'BROUTRA1', gestor)).toEqual({ tipo: 'devolucao', id: d.id, codigo: d.codigo });
+  });
+
   it('acha pelo código DEV ou pelo rastreio lido na etiqueta', async () => {
     const d = await criarDevolucaoChegada(db, operador, { rastreio: 'BR123456789BR' });
     expect(await localizarParaConferencia(db, d.codigo.toLowerCase(), operador)).toEqual({ tipo: 'devolucao', id: d.id, codigo: d.codigo });

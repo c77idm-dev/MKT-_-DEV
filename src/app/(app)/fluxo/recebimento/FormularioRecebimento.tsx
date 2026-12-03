@@ -9,8 +9,10 @@ import { useLeitorCamera } from '@/components/leitor/useLeitorCamera';
 import { useTravaToqueDuplo } from '@/components/venda/useTravaToqueDuplo';
 import { CANAIS, ROTULO_CANAL, type Canal } from '@/modules/devolucoes/dominio';
 import { BotaoConferir } from '../conferencia/BotaoConferir';
+import { trocarEmpresaAcao } from '../../empresa/acoes';
 import { criarRetiradaAcao, type EstadoNovaRetirada } from '../retiradas-full/acoes';
 import { registrarChegadaAcao, type EstadoRecebimento } from './acoes';
+import { CampoEmpresaDaTela, DeQualEmpresa, ProvedorEmpresaDoRecebimento, TITULO_DE_QUAL_EMPRESA, useEmpresasDoRecebimento } from './EmpresaDoRecebimento';
 import { EscolhaDoPedido, instrucaoDaEscolha, TITULO_ESCOLHA } from './EscolhaDoPedido';
 import { cartaoDescartado, chaveDoCartaoNaTela, podeAceitarLeitura } from './guarda';
 import { avisoAindaEsperam, mensagemComNota } from './mensagens';
@@ -50,11 +52,14 @@ function BotaoRetiradaFull({
   estado,
   acao,
   desabilitado,
+  empresaId,
 }: {
   rastreio: string;
   estado: EstadoNovaRetirada;
   acao: (dados: FormData) => void;
   desabilitado: boolean;
+  /** (extra, E34) A resposta do "De qual empresa?" (a retirada nasce nela). */
+  empresaId: string | null;
 }) {
   const cedoDemais = useTravaToqueDuplo();
   const erroRef = useRef<HTMLParagraphElement>(null);
@@ -71,6 +76,7 @@ function BotaoRetiradaFull({
       className="flex flex-col gap-2"
     >
       <input type="hidden" name="codigoEtiqueta" value={rastreio} />
+      {empresaId && <input type="hidden" name="empresaId" value={empresaId} />}
       <button type="submit" disabled={desabilitado} aria-labelledby={rotulo} aria-describedby={dica} className={BOTAO_ORIGEM}>
         {conteudo}
       </button>
@@ -209,6 +215,9 @@ function DeOndeVeio({
   // galpão, o mesmo pacote viraria Retirada do Full e não identificada). Se a retirada voltar com erro, libera de novo.
   const [estadoFull, acaoFull, pendenteFull] = useActionState(criarRetiradaAcao, SEM_ERRO_RETIRADA);
   const ocupado = pendente || pendenteFull;
+  // (extra, E34, decisão 3) "De qual empresa?" vem antes de tudo (retirada ou devolução de cliente), com a ativa marcada.
+  const { ativaId } = useEmpresasDoRecebimento();
+  const [empresaId, setEmpresaId] = useState(ativaId);
   // (extra, E31) "Devolução de cliente" abre a escolha do marketplace no lugar dos dois botões.
   const [escolhendo, setEscolhendo] = useState(false);
   // (extra, E32) O marketplace escolhido ('' = "Não sei"): abre "Quais produtos vieram?".
@@ -237,13 +246,14 @@ function DeOndeVeio({
           Nenhuma devolução com o código <span className="break-all font-mono">{rastreio}</span>.
         </p>
       </div>
+      {canalEscolhido === null && !escolhendo && empresaId && <DeQualEmpresa valor={empresaId} aoMudar={setEmpresaId} desabilitado={ocupado} />}
       {canalEscolhido !== null ? (
-        <ProdutosDoPacote rastreio={rastreio} canal={canalEscolhido} acao={acao} pendente={ocupado} aoVoltar={() => setCanalEscolhido(null)} />
+        <ProdutosDoPacote rastreio={rastreio} canal={canalEscolhido} acao={acao} pendente={ocupado} aoVoltar={() => setCanalEscolhido(null)} empresaId={empresaId} />
       ) : escolhendo ? (
         <EscolhaDoMarketplace aoEscolher={setCanalEscolhido} pendente={ocupado} aoVoltar={() => setEscolhendo(false)} />
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
-          <BotaoRetiradaFull rastreio={rastreio} estado={estadoFull} acao={acaoFull} desabilitado={ocupado} />
+          <BotaoRetiradaFull rastreio={rastreio} estado={estadoFull} acao={acaoFull} desabilitado={ocupado} empresaId={empresaId} />
           <BotaoDevolucaoDeCliente aoEscolher={() => setEscolhendo(true)} desabilitado={ocupado} />
         </div>
       )}
@@ -377,7 +387,10 @@ function textoAnunciado(estado: EstadoRecebimento): string {
     case 'nao_encontrada':
       return `${TITULO_DE_ONDE_VEIO} Nenhuma devolução com o código ${estado.rastreio}.`;
     case 'codigo_interno':
-      return `${estado.titulo}. ${mensagemComNota(estado.mensagem, estado.nota)}`;
+    case 'outra_empresa':
+      return `${estado.titulo}. ${estado.tipo === 'codigo_interno' ? mensagemComNota(estado.mensagem, estado.nota) : estado.mensagem}`;
+    case 'escolher_empresa':
+      return `${TITULO_DO_BALDE} ${estado.codigos.join(', ')} ainda não tem empresa.`;
     case 'erro':
       return estado.mensagem;
     default:
@@ -518,8 +531,63 @@ function Resultado({
           <AcoesDoCodigoInterno key={numeroDaResposta(estado)} conferir={estado.conferir} retirada={estado.retirada} />
         </Cartao>
       )}
+      {/* (extra, E34, contrato §3.4) Pacote de outra empresa: nada foi registrado; "Trocar para X" grava a preferência e volta. */}
+      {estado.tipo === 'outra_empresa' && (
+        <Cartao tom="aviso" titulo={estado.titulo} mensagem={estado.mensagem}>
+          <LinksDevolucoes codigos={[estado.codigo]} />
+          <form action={trocarEmpresaAcao} className="mt-2">
+            <input type="hidden" name="empresaId" value={estado.empresa.id} />
+            <input type="hidden" name="voltar" value={`/bancada?empresa=${estado.empresa.id}`} />
+            <button type="submit" className={`${BOTAO_PRIMARIO} min-h-14 w-full text-lg`}>
+              {`Trocar para ${estado.empresa.nome}`}
+            </button>
+          </form>
+        </Cartao>
+      )}
+      {/* (extra, E34, R2) Pacote antigo sem empresa: "De qual empresa?" e a chegada com a resposta. */}
+      {estado.tipo === 'escolher_empresa' && <EscolhaDaEmpresaDoBalde key={numeroDaResposta(estado)} estado={estado} acao={acao} pendente={pendente} />}
       {estado.tipo === 'erro' && <Cartao tom="erro" titulo="Não foi possível registrar" mensagem={estado.mensagem} />}
     </>
+  );
+}
+
+const TITULO_DO_BALDE = 'Este pacote ainda não tem empresa.';
+
+/**
+ * (extra, E34, R2) A devolução antiga (do balde "A classificar") que espera o pacote: a pessoa diz de qual empresa ele é e
+ * a chegada é registrada nela (o servidor atribui com a devolução travada).
+ */
+function EscolhaDaEmpresaDoBalde({
+  estado,
+  acao,
+  pendente,
+}: {
+  estado: Extract<EstadoRecebimento, { tipo: 'escolher_empresa' }>;
+  acao: (dados: FormData) => void;
+  pendente: boolean;
+}) {
+  const { ativaId } = useEmpresasDoRecebimento();
+  const [empresa, setEmpresa] = useState(ativaId ?? '');
+  const cedoDemais = useTravaToqueDuplo();
+  return (
+    <Cartao tom="aviso" titulo={TITULO_DO_BALDE} mensagem={`${estado.codigos.join(', ')} espera o pacote e ainda não tem empresa. ${TITULO_DE_QUAL_EMPRESA}`}>
+      <form
+        action={acao}
+        onSubmit={(evento) => {
+          if (cedoDemais()) evento.preventDefault();
+        }}
+        className="mt-2 flex flex-col gap-3 text-texto"
+      >
+        <input type="hidden" name="intencao" value="receber" />
+        <input type="hidden" name="rastreio" value={estado.rastreio} />
+        <CampoEmpresaDaTela />
+        <input type="hidden" name="empresaBalde" value={empresa} />
+        <DeQualEmpresa valor={empresa} aoMudar={setEmpresa} desabilitado={pendente} />
+        <button type="submit" disabled={pendente || !empresa} className={`${BOTAO_PRIMARIO} min-h-14 w-full text-lg`}>
+          {pendente ? 'Registrando…' : 'Registrar chegada'}
+        </button>
+      </form>
+    </Cartao>
   );
 }
 
@@ -538,7 +606,15 @@ function temPonteiroFino(): boolean {
  * grandes embaixo. Começa pelo botão grande "Chegou um pacote", que abre o campo (digitação ou leitor USB, que "digita"
  * e manda Enter) e, no celular, a câmera. Com a câmera aberta, o vídeo ocupa a tela e o painel com o campo fica embaixo.
  */
-export function FormularioRecebimento() {
+export function FormularioRecebimento({ empresaId = null, empresas = [] }: { empresaId?: string | null; empresas?: { id: string; nome: string }[] } = {}) {
+  return (
+    <ProvedorEmpresaDoRecebimento value={{ ativaId: empresaId, empresas }}>
+      <Recebimento />
+    </ProvedorEmpresaDoRecebimento>
+  );
+}
+
+function Recebimento() {
   // As Fotos 1 e 2 do pacote anterior continuam subindo depois de outro código ser registrado (o FotosPacote desmonta).
   useManterFilaAtiva();
   const [estado, acao, pendente] = useActionState(registrarChegadaAcao, INICIAL);
@@ -768,6 +844,8 @@ export function FormularioRecebimento() {
             className="flex flex-col gap-3"
           >
             <input type="hidden" name="intencao" value="receber" />
+            {/* (extra, E34) A empresa da tela (a aba da Bancada). */}
+            <CampoEmpresaDaTela />
             {/* (extra, revisão da E29) Depois do "Próximo pacote", a câmera lê o pacote seguinte (guarda.ts, desconhecidoDaMesmaEtiqueta). */}
             {foiDescartado && <input type="hidden" name="proximo" value="1" />}
             <label htmlFor="rastreio" className={ROTULO}>

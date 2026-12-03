@@ -4,6 +4,7 @@ import { devolucoes, itensDevolucao } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { FLUXO_E34 } from '@/modules/devolucoes/dominio';
 import { exigirTransicao } from '@/modules/devolucoes/transicoes';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { registrarEdicaoDoPacote } from './dados-versao';
 import { ErroConferencia } from './erros';
@@ -40,6 +41,7 @@ export async function salvarItemV2(db: Db, devolucaoId: string, itemId: string, 
   await db.transaction(async (tx) => {
     const d = await exigirConferente(tx, devolucaoId, usuario);
     if (d.fluxoVersao !== FLUXO_E34) throw new ErroConferencia('Esta devolução segue o fluxo antigo.');
+    await exigirAcessoDevolucao(tx, usuario, devolucaoId);
     const [antes] = await tx
       .select({
         serial: itensDevolucao.serial,

@@ -4,7 +4,7 @@ import { devolucoes } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarEmpresaTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste, vincularUsuarioEmpresa } from '../../../tests/helpers/fabricas';
 import type { DadosNovaDevolucao } from './criar';
 import type { StatusDevolucao } from './dominio';
 import { ErroDevolucao } from './erros';
@@ -650,5 +650,75 @@ describe('criarNaoIdentificada (spec §5.2 e §6.2)', () => {
   it('o perfil Fiscal recebe mensagem para a tela', async () => {
     const fiscal = await criarUsuarioTeste(db, 'FISCAL');
     await expect(criarNaoIdentificada(db, 'NN1', fiscal, await empresaPadraoTeste(db))).rejects.toThrow('Seu perfil não pode registrar um pacote não identificado.');
+  });
+});
+
+describe('(E34) recepção por empresa (contrato §3.4, R2 e decisão 3)', () => {
+  async function cenario() {
+    const a = await criarEmpresaTeste(db, { nome: 'Empresa A' });
+    const b = await criarEmpresaTeste(db, { nome: 'Empresa B' });
+    const c = await criarEmpresaTeste(db, { nome: 'Empresa C' });
+    const balde = await criarEmpresaTeste(db, { nome: 'A classificar', aClassificar: true });
+    const opAB = await criarUsuarioDaEmpresa(db, 'OPERADOR', a);
+    await vincularUsuarioEmpresa(db, opAB.id, b);
+    const opA = await criarUsuarioDaEmpresa(db, 'OPERADOR', a);
+    return { a, b, c, balde, opAB, opA };
+  }
+
+  it('o pacote de outra empresa permitida: "Este pacote é da empresa X", nada registrado', async () => {
+    const { a, b, opAB } = await cenario();
+    const d = await criarDevolucaoTeste(db, opAB, { rastreio: 'BRDEB1' }, b);
+    expect(await receberPorRastreio(db, 'BRDEB1', opAB, new Date(), { ativaId: a })).toEqual({
+      tipo: 'outra_empresa',
+      codigo: d.codigo,
+      empresa: { id: b, nome: 'Empresa B' },
+    });
+    expect((await statusDe(d.id)).status).toBe('PENDENTE_CHEGADA');
+    // Na empresa dela, a chegada vale.
+    expect(await receberPorRastreio(db, 'BRDEB1', opAB, new Date(), { ativaId: b })).toMatchObject({ tipo: 'recebidas', codigos: [d.codigo] });
+  });
+
+  it('o de empresa sem acesso é "código desconhecido"; criar a não identificada não vaza o código', async () => {
+    const { a, c, opA } = await cenario();
+    const d = await criarDevolucaoTeste(db, opA, { rastreio: 'BRDEC1' }, c);
+    expect(await receberPorRastreio(db, 'BRDEC1', opA, new Date(), { ativaId: a })).toEqual({ tipo: 'nao_encontrada', rastreio: 'BRDEC1' });
+    const erro = await criarNaoIdentificada(db, 'BRDEC1', opA, a).catch((e: unknown) => e);
+    expect((erro as Error).message).toBe('Este rastreio já está cadastrado em outra empresa. Fale com o Gestor.');
+    expect((erro as Error).message).not.toContain(d.codigo);
+  });
+
+  it('pendente do balde: com uma empresa só, a chegada a atribui; com duas, pergunta "De qual empresa?"', async () => {
+    const { a, b, balde, opA, opAB } = await cenario();
+    const umaSo = await criarDevolucaoTeste(db, opA, { rastreio: 'BRBALDE1' }, balde);
+    const r = await receberPorRastreio(db, 'BRBALDE1', opA, new Date(), { ativaId: a });
+    expect(r).toMatchObject({ tipo: 'recebidas', codigos: [umaSo.codigo] });
+    const [linha] = await db.select({ empresaId: devolucoes.empresaId }).from(devolucoes).where(eq(devolucoes.id, umaSo.id));
+    expect(linha.empresaId).toBe(a);
+    expect((await ultimoEvento(umaSo.id))?.dados).toMatchObject({ empresaAtribuida: a });
+
+    const duas = await criarDevolucaoTeste(db, opAB, { rastreio: 'BRBALDE2' }, balde);
+    expect(await receberPorRastreio(db, 'BRBALDE2', opAB, new Date(), { ativaId: a })).toEqual({ tipo: 'escolher_empresa', rastreio: 'BRBALDE2', codigos: [duas.codigo] });
+    expect((await statusDe(duas.id)).status).toBe('PENDENTE_CHEGADA');
+    expect(await receberPorRastreio(db, 'BRBALDE2', opAB, new Date(), { ativaId: a, paraBalde: b })).toMatchObject({ tipo: 'recebidas' });
+    const [depois] = await db.select({ empresaId: devolucoes.empresaId }).from(devolucoes).where(eq(devolucoes.id, duas.id));
+    expect(depois.empresaId).toBe(b);
+  });
+
+  it('a do balde que já chegou não aparece para o Operador; empresa fora do acesso é recusada', async () => {
+    const { a, c, balde, opA } = await cenario();
+    const d = await criarDevolucaoTeste(db, opA, { rastreio: 'BRBALDE3' }, balde);
+    await mudarStatus(d.id, 'AGUARDANDO_NF');
+    expect(await receberPorRastreio(db, 'BRBALDE3', opA, new Date(), { ativaId: a })).toEqual({ tipo: 'nao_encontrada', rastreio: 'BRBALDE3' });
+    await expect(receberPorRastreio(db, 'BRBALDE3', opA, new Date(), { ativaId: c })).rejects.toThrow('Empresa não encontrada.');
+  });
+
+  it('"Dar chegada" pelo pedido: a do balde recebe a empresa da tela; a de outra empresa é recusada', async () => {
+    const { a, b, balde, opAB } = await cenario();
+    const doBalde = await criarDevolucaoTeste(db, opAB, { canal: 'MERCADO_LIVRE', pedido: '2000012345678901' }, balde);
+    await darChegadaPeloPedido(db, { devolucaoId: doBalde.id, codigoLido: '2000012345678901', empresaId: a }, opAB);
+    const [linha] = await db.select({ empresaId: devolucoes.empresaId, status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.id, doBalde.id));
+    expect(linha).toEqual({ empresaId: a, status: 'AGUARDANDO_CONFERENCIA' });
+    const deB = await criarDevolucaoTeste(db, opAB, { canal: 'MERCADO_LIVRE', pedido: '2000012345678902' }, b);
+    await expect(darChegadaPeloPedido(db, { devolucaoId: deB.id, codigoLido: '2000012345678902', empresaId: a }, opAB)).rejects.toThrow(/outra empresa/);
   });
 });

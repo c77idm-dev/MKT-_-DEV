@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./acoes', () => ({ registrarChegadaAcao: mocks.registrar, descricaoDoEanAcao: mocks.descricaoDoEan }));
 vi.mock('../retiradas-full/acoes', () => ({ criarRetiradaAcao: mocks.criarRetirada }));
 vi.mock('../conferencia/acoes', () => ({ abrirConferenciaAcao: mocks.abrirConferencia }));
+vi.mock('../../empresa/acoes', () => ({ trocarEmpresaAcao: vi.fn() }));
 vi.mock('@/components/leitor/useLeitorCamera', () => ({
   useLeitorCamera: (aoLer: (codigo: string) => void) => {
     mocks.aoLer = aoLer;
@@ -722,5 +723,58 @@ describe('(extra, E32) "Quais produtos vieram?": o Operador informa os produtos 
     passarTrava();
     expect(screen.getByRole('button', { name: /^Conferir agora/ })).toBeTruthy();
     expect(screen.getByText('Fotos do pacote')).toBeTruthy();
+  });
+});
+
+describe('(E34) empresa no Recebimento', () => {
+  const EMPRESAS = [
+    { id: '11111111-1111-4111-8111-111111111111', nome: 'Empresa A' },
+    { id: '22222222-2222-4222-8222-222222222222', nome: 'Empresa B' },
+  ];
+
+  it('a leitura manda a empresa da tela', async () => {
+    render(<FormularioRecebimento empresaId={EMPRESAS[0].id} empresas={EMPRESAS} />);
+    await lerPeloCampo('BR1');
+    expect(campos(mocks.registrar.mock.calls[0][1] as FormData)).toMatchObject({ rastreio: 'BR1', empresaId: EMPRESAS[0].id });
+  });
+
+  it('"De qual empresa?" vem antes do marketplace, com a ativa marcada; a retirada nasce na escolhida', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
+    render(<FormularioRecebimento empresaId={EMPRESAS[0].id} empresas={EMPRESAS} />);
+    await lerPeloCampo('48609944489');
+    const pergunta = screen.getByRole('group', { name: 'De qual empresa?' });
+    expect((within(pergunta).getByRole('radio', { name: 'Empresa A' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(pergunta).getByRole('radio', { name: 'Empresa B' }));
+    passarTrava();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })));
+    expect(campos(mocks.criarRetirada.mock.calls[0][1] as FormData)).toEqual({ codigoEtiqueta: '48609944489', empresaId: EMPRESAS[1].id });
+  });
+
+  it('com uma empresa só, não pergunta (vale ela)', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
+    render(<FormularioRecebimento empresaId={EMPRESAS[0].id} empresas={[EMPRESAS[0]]} />);
+    await lerPeloCampo('48609944489');
+    expect(screen.queryByRole('group', { name: 'De qual empresa?' })).toBeNull();
+  });
+
+  it('pacote de outra empresa: "Trocar para X", sem registrar nada', async () => {
+    mocks.respostas = [
+      { tipo: 'outra_empresa', titulo: 'Este pacote é da empresa Empresa B', mensagem: 'DEV-000003 é da empresa Empresa B.', codigo: 'DEV-000003', empresa: EMPRESAS[1] },
+    ];
+    render(<FormularioRecebimento empresaId={EMPRESAS[0].id} empresas={EMPRESAS} />);
+    await lerPeloCampo('BR3');
+    expect(screen.getByTestId('cartao-resultado').textContent).toContain('Este pacote é da empresa Empresa B');
+    expect(screen.getByRole('button', { name: 'Trocar para Empresa B' })).toBeTruthy();
+  });
+
+  it('pacote antigo sem empresa: "De qual empresa?" e a chegada com a resposta', async () => {
+    mocks.respostas = [{ tipo: 'escolher_empresa', rastreio: 'BRVELHO', codigos: ['DEV-000004'] }];
+    render(<FormularioRecebimento empresaId={EMPRESAS[0].id} empresas={EMPRESAS} />);
+    await lerPeloCampo('BRVELHO');
+    fireEvent.click(screen.getByRole('radio', { name: 'Empresa B' }));
+    passarTrava();
+    const cartao = screen.getByTestId('cartao-resultado');
+    await act(async () => fireEvent.click(within(cartao).getByRole('button', { name: 'Registrar chegada' })));
+    expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toMatchObject({ intencao: 'receber', rastreio: 'BRVELHO', empresaBalde: EMPRESAS[1].id });
   });
 });

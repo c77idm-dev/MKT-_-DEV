@@ -40,6 +40,24 @@ export function selosDaBancada(selos: DadosSelo[]): DadosSelo[] {
   return lista;
 }
 
+/**
+ * (extra, E34) Depois de "Enviar para o Gestor analisar" e do "Guardei": o Operador volta à Bancada (da empresa da devolução)
+ * com o aviso; quem acompanha vai ao detalhe.
+ */
+export function destinoDepoisDoFluxoNovo(perfil: Perfil, codigo: string, aviso: 'enviada' | 'guardada', empresaId: string | null): string {
+  if (paginaInicial(perfil) !== '/bancada') return `/fluxo/devolucoes/${codigo}`;
+  const empresa = empresaId ? `&empresa=${encodeURIComponent(empresaId)}` : '';
+  return `/bancada?${aviso}=${encodeURIComponent(codigo)}${empresa}`;
+}
+
+/** (extra, E34) Os avisos curtos do fluxo novo. */
+export function mensagemEnviada(codigo: string): string {
+  return `${codigo} enviada para o Gestor analisar.`;
+}
+export function mensagemGuardada(codigo: string): string {
+  return `${codigo} guardada no estoque.`;
+}
+
 /** O aviso curto da Bancada depois da conferência. */
 export function mensagemConferida(codigo: string): string {
   return `${codigo} conferida.`;

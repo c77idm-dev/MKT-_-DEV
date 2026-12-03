@@ -5,10 +5,11 @@ import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { FLUXO_E34 } from '@/modules/devolucoes/dominio';
 import { exigirTransicao } from '@/modules/devolucoes/transicoes';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
 import { finalizarConferencia } from './concluir';
 import { ErroConferencia } from './erros';
 import { unidadesDaDevolucao } from './itens';
-import { travarComAcesso } from './trava';
+import { travarComEsperaCurta } from './trava';
 
 export const MENSAGEM_DECISAO_MUDOU = 'A decisão mudou. Confira e guarde de novo.';
 export const MENSAGEM_AGUARDE_GESTOR = 'Aguarde o Gestor confirmar a edição.';
@@ -35,7 +36,9 @@ export async function guardarNoEstoque(
   if (!pode(usuario.perfil, 'operar_devolucoes')) throw new ErroConferencia('Seu perfil não guarda devoluções.');
   exigirTransicao({ de: 'AGUARDANDO_GUARDAR', para: 'AGUARDANDO_NF', ator: usuario.perfil }, 'Seu perfil não guarda devoluções.');
   return db.transaction(async (tx) => {
-    const d = await travarComAcesso(tx, p.devolucaoId, usuario);
+    const d = await travarComEsperaCurta(tx, p.devolucaoId);
+    // Contrato R4: a empresa é conferida dentro da trava (sem acesso: "Devolução não encontrada.").
+    await exigirAcessoDevolucao(tx, usuario, p.devolucaoId);
     const [extra] = await tx
       .select({ editadaAposDecisaoEm: devolucoes.editadaAposDecisaoEm, guardadaEm: devolucoes.guardadaEm })
       .from(devolucoes)

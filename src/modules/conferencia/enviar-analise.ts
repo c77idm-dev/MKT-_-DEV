@@ -5,12 +5,13 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import { FLUXO_E34 } from '@/modules/devolucoes/dominio';
 import { exigirTransicao } from '@/modules/devolucoes/transicoes';
+import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { FOTOS_DO_PACOTE_V2, type TipoEvidencia } from '@/modules/midia/dominio';
 import { ErroConclusao, ErroConferencia } from './erros';
 import { unidadesDaDevolucao } from './itens';
 import { fotosExigidasV2, pendenciasDoEnvio } from './regras-v2';
-import { travarComAcesso } from './trava';
+import { travarComEsperaCurta } from './trava';
 
 export { pendenciasDoEnvio } from './regras-v2';
 
@@ -34,7 +35,9 @@ export async function enviarParaAnalise(
 ): Promise<{ dadosVersao: number }> {
   exigirTransicao({ de: 'EM_CONFERENCIA', para: 'AGUARDANDO_ANALISE', ator: usuario.perfil }, 'Seu perfil não pode conferir devoluções.');
   return db.transaction(async (tx) => {
-    const d = await travarComAcesso(tx, devolucaoId, usuario);
+    const d = await travarComEsperaCurta(tx, devolucaoId);
+    // Contrato R4: a empresa é conferida dentro da trava (sem acesso: "Devolução não encontrada.").
+    await exigirAcessoDevolucao(tx, usuario, devolucaoId);
     if (d.status === 'AGUARDANDO_ANALISE') return { dadosVersao: d.dadosVersao };
     if (d.fluxoVersao !== FLUXO_E34) throw new ErroConferencia('Esta devolução segue o fluxo antigo: conclua a conferência.');
     if (d.status !== 'EM_CONFERENCIA' || d.conferenteId !== usuario.id) {

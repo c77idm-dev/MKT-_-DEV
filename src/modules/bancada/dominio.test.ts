@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { codigoConferido, destinoDepoisDaConferencia, destinoDepoisDeDesistir, mensagemConferida, selosDaBancada, voltarPara } from './dominio';
+import {
+  codigoConferido,
+  destinoDepoisDaConferencia,
+  destinoDepoisDeDesistir,
+  destinoDepoisDoFluxoNovo,
+  mensagemConferida,
+  mensagemEnviada,
+  mensagemGuardada,
+  selosDaBancada,
+  voltarPara,
+} from './dominio';
 
 describe('destinoDepoisDaConferencia (E29, extra)', () => {
   it('o Operador volta à Bancada, com o código para o aviso', () => {
@@ -54,5 +64,15 @@ describe('(revisão da E29) a Bancada do Operador', () => {
       href: '/fluxo/etapa/2',
       rotulo: 'Pedidos Chegados - Aguardando Conferência',
     });
+  });
+});
+
+describe('(E34) destinos e avisos do fluxo novo', () => {
+  it('o Operador volta à Bancada da empresa da devolução; o Gestor vai ao detalhe', () => {
+    expect(destinoDepoisDoFluxoNovo('OPERADOR', 'DEV-000007', 'enviada', 'e1')).toBe('/bancada?enviada=DEV-000007&empresa=e1');
+    expect(destinoDepoisDoFluxoNovo('OPERADOR', 'DEV-000007', 'guardada', null)).toBe('/bancada?guardada=DEV-000007');
+    expect(destinoDepoisDoFluxoNovo('GESTOR', 'DEV-000007', 'guardada', 'e1')).toBe('/fluxo/devolucoes/DEV-000007');
+    expect(mensagemEnviada('DEV-000007')).toBe('DEV-000007 enviada para o Gestor analisar.');
+    expect(mensagemGuardada('DEV-000007')).toBe('DEV-000007 guardada no estoque.');
   });
 });

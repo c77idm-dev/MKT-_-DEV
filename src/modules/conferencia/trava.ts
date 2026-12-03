@@ -39,13 +39,11 @@ export async function travarDevolucao(tx: DbOuTx, devolucaoId: string) {
 
 /**
  * (extra, E34, contrato R4) A mesma trava, mas esperando a linha só uns segundos: a tarefa `ml.enviar-resultado` pode segurar
- * a devolução enquanto fala com o ML. Quem sobe `dados_versao` ou decide o "Guardei" usa esta, e confere a empresa DENTRO da
- * trava (o Gestor pode ter mudado a empresa no meio). Sem acesso: "Devolução não encontrada." (sem vazar a existência).
+ * a devolução enquanto fala com o ML. Quem sobe `dados_versao` ou decide o "Guardei" usa esta e, logo depois, confere a
+ * empresa DENTRO da trava (`exigirAcessoDevolucao`: o Gestor pode ter mudado a empresa no meio).
  */
-export async function travarComAcesso(tx: DbOuTx, devolucaoId: string, usuario: UsuarioSessao) {
-  const d = await travandoComEsperaCurta(tx, () => travarDevolucao(tx, devolucaoId));
-  await exigirAcessoDevolucao(tx, usuario, devolucaoId);
-  return d;
+export function travarComEsperaCurta(tx: DbOuTx, devolucaoId: string) {
+  return travandoComEsperaCurta(tx, () => travarDevolucao(tx, devolucaoId));
 }
 
 /** Contrato R9-3: o Operador edita fotos e dados depois do envio só nos dois estados de espera do fluxo novo. */
@@ -58,7 +56,8 @@ const MENSAGEM_JA_GUARDADA = 'Já guardada. Peça ao Gestor para corrigir.';
  */
 export async function exigirEdicaoDepoisDoEnvio(tx: DbOuTx, devolucaoId: string, usuario: UsuarioSessao) {
   if (!pode(usuario.perfil, 'operar_devolucoes')) throw new ErroConferencia('Seu perfil não edita devoluções.');
-  const d = await travarComAcesso(tx, devolucaoId, usuario);
+  const d = await travarComEsperaCurta(tx, devolucaoId);
+  await exigirAcessoDevolucao(tx, usuario, devolucaoId);
   if (d.fluxoVersao !== FLUXO_E34) throw new ErroConferencia('Esta devolução segue o fluxo antigo: só o Gestor corrige, pelo Corrigir.');
   if (d.status === 'EM_CONFERENCIA') throw new ErroConferencia('A conferência ainda está aberta: edite pela conferência.');
   if (d.status !== 'AGUARDANDO_ANALISE' && d.status !== 'AGUARDANDO_GUARDAR') {

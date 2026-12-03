@@ -1,5 +1,6 @@
 import type { DbOuTx } from '@/db/client';
 import { contagemParaDecidir } from '@/modules/analise/consultas';
+import { listarFilaBancada } from '@/modules/bancada/fila';
 import { idsDevolucoesNoEscopo, idsRetiradasNoEscopo } from './escopo';
 import type { Escopo } from './tipos';
 
@@ -22,6 +23,15 @@ export const FUNCOES_ESCOPADAS: FuncaoEscopada[] = [
   { nome: 'idsDevolucoesNoEscopo', frente: '0', ids: idsDevolucoesNoEscopo },
   { nome: 'idsRetiradasNoEscopo', frente: '0', ids: idsRetiradasNoEscopo },
   // Esqueleto da Frente B (devolve 0 até lá): registrado para a Frente B só trocar o corpo.
+  // Frente A: a fila da Bancada (todas as listas de devolução: esperando, continuar, aguardando o Gestor, para guardar).
+  {
+    nome: 'listarFilaBancada',
+    frente: 'A',
+    ids: async (db, escopo) => {
+      const f = await listarFilaBancada(db, escopo);
+      return [...f.esperando, ...f.continuar, ...f.aguardandoGestor, ...f.paraGuardar].map((c) => c.id);
+    },
+  },
   { nome: 'contagemParaDecidir', frente: 'B', ids: async (db, escopo) => Array.from({ length: await contagemParaDecidir(db, escopo) }, () => '') },
 ];
 
@@ -42,12 +52,8 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/apagadas/consultas.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/apagadas/expurgo.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (expurgo dos 90 dias)' },
   'src/modules/apagadas/filtro.ts': { tipo: 'PERMANENTE', motivo: 'define o filtro de apagadas (o escopo o complementa)' },
-  'src/modules/bancada/fila.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/conferencia/concluir.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/conferencia/itens.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/conferencia/leitura.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/conferencia/localizar.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/conferencia/trava.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/busca.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/correcoes-tela.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/devolucoes/correcoes.ts': { tipo: 'A_MIGRAR', frente: 'E', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },

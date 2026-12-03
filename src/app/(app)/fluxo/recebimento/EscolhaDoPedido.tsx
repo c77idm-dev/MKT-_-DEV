@@ -1,5 +1,6 @@
 'use client';
 
+import { CampoEmpresaDaTela } from './EmpresaDoRecebimento';
 import { BOTAO_PRIMARIO } from '@/components/estilos';
 import { EscolhaDaDevolucao } from '@/components/venda/EscolhaDaDevolucao';
 import { useTravaToqueDuplo } from '@/components/venda/useTravaToqueDuplo';
@@ -31,6 +32,8 @@ function DarChegada({ ficha, codigoLido, acao, pendente }: { ficha: FichaVenda; 
       }}
     >
       <input type="hidden" name="intencao" value="dar_chegada" />
+      {/* (extra, E34) A empresa da tela: a devolução antiga sem empresa ganha esta ao dar a chegada. */}
+      <CampoEmpresaDaTela />
       <input type="hidden" name="devolucaoId" value={ficha.devolucaoId} />
       <input type="hidden" name="codigoLido" value={codigoLido} />
       <button type="submit" disabled={pendente} className={`${BOTAO_PRIMARIO} min-h-14 w-full text-lg`}>

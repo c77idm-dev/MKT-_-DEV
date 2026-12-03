@@ -1,14 +1,37 @@
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { devolucoes, reclamacoesMl, retiradasFull } from '@/db/schema';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { devolucoes, empresas, itensDevolucao, reclamacoesMl, retiradasFull } from '@/db/schema';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import type { StatusDevolucao } from '@/modules/devolucoes/dominio';
 import { criarNaoIdentificada } from '@/modules/devolucoes/recebimento';
+import { escopoDe } from '@/modules/empresas/escopo';
+import type { Escopo } from '@/modules/empresas/tipos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import {
+  criarDevolucaoTeste,
+  criarDevolucaoV2,
+  criarEmpresaTeste,
+  criarProdutoTeste,
+  criarUsuarioTeste,
+  empresaPadraoTeste,
+} from '../../../tests/helpers/fabricas';
+import { criarEvidenciaTeste } from '../../../tests/helpers/fabricas-conferencia';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
-import { listarFilaBancada } from './fila';
+import { contagemDaBancada, listarFilaBancada } from './fila';
+
+// A fábrica `criarDevolucaoV2` grava o fluxo do interruptor (ainda 1 até o integrador virar): aqui as novas nascem no 2.
+vi.mock('@/modules/devolucoes/dominio', async (original) => ({ ...(await original<typeof import('@/modules/devolucoes/dominio')>()), FLUXO_DAS_NOVAS: 2 }));
 
 const { db, sql } = criarDbTeste();
+
+async function empresa(id: string) {
+  const [e] = await db.select().from(empresas).where(eq(empresas.id, id));
+  return { id: e.id, nome: e.nome, contaBitbrain: e.contaBitbrain, aClassificar: e.aClassificar, ativa: e.ativa };
+}
+/** O escopo da empresa padrão das fábricas (a dos testes antigos). */
+async function escopoPadrao(usuario: UsuarioSessao): Promise<Escopo> {
+  return escopoDe(await empresa(await empresaPadraoTeste(db)), usuario);
+}
 beforeEach(async () => {
   await limparTabelas(sql);
 });
@@ -19,9 +42,9 @@ afterAll(async () => {
 async function emStatus(
   usuario: Awaited<ReturnType<typeof criarUsuarioTeste>>,
   status: StatusDevolucao,
-  extra: { recebidaEm?: Date; conferenteId?: string; canal?: 'MERCADO_LIVRE' | 'SHOPEE' } = {},
+  extra: { recebidaEm?: Date; conferenteId?: string; canal?: 'MERCADO_LIVRE' | 'SHOPEE'; empresaId?: string } = {},
 ) {
-  const d = await criarDevolucaoTeste(db, usuario, { canal: extra.canal ?? 'SHOPEE', itens: [{ sku: 'FONE-01', quantidade: 1 }] });
+  const d = await criarDevolucaoTeste(db, usuario, { canal: extra.canal ?? 'SHOPEE', itens: [{ sku: 'FONE-01', quantidade: 1 }] }, extra.empresaId);
   await db
     .update(devolucoes)
     .set({
@@ -58,7 +81,7 @@ describe('listarFilaBancada (E29)', () => {
     // As mais antigas primeiro: a "velha" foi aberta antes.
     await db.update(retiradasFull).set({ recebidaEm: new Date('2026-11-26T09:00:00Z') }).where(eq(retiradasFull.id, velha.id));
 
-    const fila = await listarFilaBancada(db, eu.id);
+    const fila = await listarFilaBancada(db, await escopoPadrao(eu));
     expect(fila.esperando.map((c) => c.codigo)).toEqual([urgente.codigo, antiga.codigo, nova.codigo]);
     expect(fila.totalEsperando).toBe(3);
     expect(fila.esperando[0]).toMatchObject({ id: urgente.id, urgenteML: true, naoIdentificada: false, titulo: 'Fone Bluetooth' });
@@ -72,7 +95,7 @@ describe('listarFilaBancada (E29)', () => {
   it('a não identificada espera o Gestor: aparece marcada (sem produto)', async () => {
     const eu = await criarUsuarioTeste(db, 'OPERADOR');
     const ni = await criarNaoIdentificada(db, 'BRDESCONHECIDO1', eu, await empresaPadraoTeste(db));
-    const fila = await listarFilaBancada(db, eu.id);
+    const fila = await listarFilaBancada(db, await escopoPadrao(eu));
     expect(fila.esperando).toEqual([expect.objectContaining({ codigo: ni.codigo, naoIdentificada: true, titulo: 'Pacote não identificado' })]);
   });
 
@@ -92,7 +115,7 @@ describe('listarFilaBancada (E29)', () => {
     const apagadaRetirada = await criarRetiradaTeste(db, eu, { itens: [], etiqueta: 'FULL-APAGADA' });
     await db.update(retiradasFull).set(marca).where(eq(retiradasFull.id, apagadaRetirada.id));
 
-    const fila = await listarFilaBancada(db, eu.id);
+    const fila = await listarFilaBancada(db, await escopoPadrao(eu));
     expect(fila.esperando.map((c) => c.codigo)).toEqual([visivel.codigo]);
     expect(fila.totalEsperando).toBe(1);
     expect(fila.continuar.map((c) => c.codigo)).toEqual([minhaVisivel.codigo]);
@@ -101,6 +124,71 @@ describe('listarFilaBancada (E29)', () => {
 
   it('vazia: as três listas vazias', async () => {
     const eu = await criarUsuarioTeste(db, 'OPERADOR');
-    expect(await listarFilaBancada(db, eu.id)).toEqual({ esperando: [], totalEsperando: 0, continuar: [], retiradas: [] });
+    expect(await listarFilaBancada(db, await escopoPadrao(eu))).toEqual({
+      esperando: [],
+      totalEsperando: 0,
+      continuar: [],
+      aguardandoGestor: [],
+      paraGuardar: [],
+      retiradas: [],
+    });
+  });
+});
+
+describe('Bancada por empresa e fluxo novo (E34)', () => {
+  it('só a empresa do escopo: a outra empresa não aparece em lista nenhuma', async () => {
+    const eu = await criarUsuarioTeste(db, 'OPERADOR');
+    const x = await criarEmpresaTeste(db, { nome: 'Empresa X' });
+    const y = await criarEmpresaTeste(db, { nome: 'Empresa Y' });
+    const dx = await emStatus(eu, 'AGUARDANDO_CONFERENCIA', { empresaId: x });
+    await emStatus(eu, 'AGUARDANDO_CONFERENCIA', { empresaId: y });
+    await emStatus(eu, 'EM_CONFERENCIA', { conferenteId: eu.id, empresaId: y });
+    const rx = await criarRetiradaTeste(db, eu, { itens: [], etiqueta: 'FULL-X', empresaId: x });
+    await criarRetiradaTeste(db, eu, { itens: [], etiqueta: 'FULL-Y', empresaId: y });
+    const fila = await listarFilaBancada(db, escopoDe(await empresa(x), eu));
+    expect(fila.esperando.map((c) => c.id)).toEqual([dx.id]);
+    expect(fila.continuar).toEqual([]);
+    expect(fila.retiradas.map((r) => r.id)).toEqual([rx.id]);
+    expect(await contagemDaBancada(db, eu, [await empresa(x), await empresa(y)])).toEqual({ [x]: 2, [y]: 3 });
+  });
+
+  it('"Aguardando o Gestor" e "Para guardar": a decisão, a observação e o cartão vermelho de quem passou do dia', async () => {
+    const eu = await criarUsuarioTeste(db, 'OPERADOR');
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const e = await empresaPadraoTeste(db);
+    const analise = await criarDevolucaoV2(db, { status: 'AGUARDANDO_ANALISE', empresaId: e, criador: gestor, operador: eu });
+    const hoje = await criarDevolucaoV2(db, { status: 'AGUARDANDO_GUARDAR', empresaId: e, criador: gestor, operador: eu, gestor, destino: 'BOM' });
+    const ontem = await criarDevolucaoV2(db, { status: 'AGUARDANDO_GUARDAR', empresaId: e, criador: gestor, operador: eu, gestor, destino: 'PROBLEMA' });
+    const agora = new Date('2026-12-03T15:00:00Z');
+    await db.update(devolucoes).set({ analisadaEm: new Date('2026-12-03T12:00:00Z'), analiseObservacao: 'Sem uso' }).where(eq(devolucoes.id, hoje.id));
+    await db.update(devolucoes).set({ analisadaEm: new Date('2026-12-02T20:00:00Z'), editadaAposDecisaoEm: agora }).where(eq(devolucoes.id, ontem.id));
+
+    const fila = await listarFilaBancada(db, await escopoPadrao(eu), agora);
+    expect(fila.aguardandoGestor.map((c) => c.id)).toEqual([analise.id]);
+    expect(fila.paraGuardar.map((c) => c.id)).toEqual([ontem.id, hoje.id]);
+    expect(fila.paraGuardar[0]).toMatchObject({ destino: 'PROBLEMA', vencida: true, editada: true, decisaoVersao: 1 });
+    expect(fila.paraGuardar[1]).toMatchObject({ destino: 'BOM', vencida: false, editada: false, observacao: 'Sem uso' });
+  });
+
+  it('mista: uma unidade Bom e outra Problema', async () => {
+    const eu = await criarUsuarioTeste(db, 'OPERADOR');
+    const d = await criarDevolucaoV2(db, { status: 'AGUARDANDO_GUARDAR', criador: eu, operador: eu, dados: { itens: [{ sku: 'SKU-TESTE', quantidade: 2 }] } });
+    await db.update(itensDevolucao).set({ destino: 'PROBLEMA', motivo: 'USADO' }).where(eq(itensDevolucao.id, d.itemIds[1]));
+    const fila = await listarFilaBancada(db, await escopoPadrao(eu));
+    expect(fila.paraGuardar[0].destino).toBe('MISTA');
+  });
+
+  it('"Continuar" do fluxo novo traz as fotos tiradas e a correção pedida pelo Gestor (sem dono, qualquer um assume)', async () => {
+    const eu = await criarUsuarioTeste(db, 'OPERADOR');
+    const d = await criarDevolucaoV2(db, { status: 'EM_CONFERENCIA', criador: eu, operador: eu });
+    await criarEvidenciaTeste(db, { devolucaoId: d.id, tipo: 'PROD_FRENTE' });
+    await criarEvidenciaTeste(db, { devolucaoId: d.id, tipo: 'ETIQ_1', situacao: 'PRONTA' });
+    await criarEvidenciaTeste(db, { devolucaoId: d.id, tipo: 'ETIQ_2', situacao: 'FALHOU' });
+    const corrigir = await criarDevolucaoV2(db, { status: 'EM_CONFERENCIA', criador: eu });
+    await db.update(devolucoes).set({ conferenteId: null, correcaoPedidaMotivo: 'Foto da etiqueta desfocada' }).where(eq(devolucoes.id, corrigir.id));
+    const fila = await listarFilaBancada(db, await escopoPadrao(eu));
+    const porId = Object.fromEntries(fila.continuar.map((c) => [c.id, c]));
+    expect(porId[d.id]).toMatchObject({ fotosV2: 2, correcaoPedida: null });
+    expect(porId[corrigir.id]).toMatchObject({ fotosV2: 0, correcaoPedida: 'Foto da etiqueta desfocada' });
   });
 });

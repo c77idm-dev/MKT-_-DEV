@@ -1,8 +1,11 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
-import { devolucoes, evidencias, itensDevolucao, produtos, usuarios } from '@/db/schema';
+import { devolucoes, empresas, evidencias, itensDevolucao, produtos, usuarios } from '@/db/schema';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
+import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { exigirAcessoDevolucaoPorCodigo } from '@/modules/empresas/acesso';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
 import type { VideoObrigatorio } from '@/modules/configuracoes/dominio';
 import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import type { Canal, DestinoItem, MotivoItem, StatusDevolucao, StatusItem } from '@/modules/devolucoes/dominio';
@@ -56,6 +59,19 @@ export type DadosConferencia = {
   videoObrigatorio: VideoObrigatorio;
   itens: ItemConferencia[];
   evidencias: EvidenciaConferencia[];
+  /** (extra, E34) O fluxo (1 antigo, 2 novo), a empresa e o que o fluxo novo mostra ao Operador. */
+  fluxoVersao: number;
+  empresaId: string | null;
+  empresaNome: string | null;
+  dadosVersao: number;
+  decisaoVersao: number;
+  enviadaAnaliseEm: Date | null;
+  analisadaEm: Date | null;
+  analisadaPorNome: string | null;
+  analiseObservacao: string | null;
+  editadaAposDecisaoEm: Date | null;
+  correcaoPedidaMotivo: string | null;
+  guardadaEm: Date | null;
 };
 
 /** Tudo o que a bancada e a seção "Conferência" do detalhe mostram. */
@@ -66,6 +82,7 @@ export async function obterConferencia(
   opcoes: { incluirApagada?: boolean } = {},
 ): Promise<DadosConferencia | null> {
   const conferente = alias(usuarios, 'conferente');
+  const analista = alias(usuarios, 'analista');
   const onde = 'id' in chave ? eq(devolucoes.id, chave.id) : eq(devolucoes.codigo, chave.codigo.trim().toUpperCase());
   const [d] = await db
     .select({
@@ -79,9 +96,23 @@ export async function obterConferencia(
       conferenteNome: conferente.nome,
       conferenciaIniciadaEm: devolucoes.conferenciaIniciadaEm,
       conferidaEm: devolucoes.conferidaEm,
+      fluxoVersao: devolucoes.fluxoVersao,
+      empresaId: devolucoes.empresaId,
+      empresaNome: empresas.nome,
+      dadosVersao: devolucoes.dadosVersao,
+      decisaoVersao: devolucoes.decisaoVersao,
+      enviadaAnaliseEm: devolucoes.enviadaAnaliseEm,
+      analisadaEm: devolucoes.analisadaEm,
+      analisadaPorNome: analista.nome,
+      analiseObservacao: devolucoes.analiseObservacao,
+      editadaAposDecisaoEm: devolucoes.editadaAposDecisaoEm,
+      correcaoPedidaMotivo: devolucoes.correcaoPedidaMotivo,
+      guardadaEm: devolucoes.guardadaEm,
     })
     .from(devolucoes)
     .leftJoin(conferente, eq(conferente.id, devolucoes.conferenteId))
+    .leftJoin(analista, eq(analista.id, devolucoes.analisadaPor))
+    .leftJoin(empresas, eq(empresas.id, devolucoes.empresaId))
     .where(and(onde, opcoes.incluirApagada ? undefined : devolucaoVisivel))
     .limit(1);
   if (!d) return null;
@@ -142,4 +173,19 @@ export async function obterConferencia(
     })),
     evidencias: lista,
   };
+}
+
+/**
+ * (extra, E34) A conferência que o Operador abre pelo código: só da empresa que ele acessa (fora do acesso, igual a
+ * inexistente: null). A tela da conferência e a do "Guardei" usam esta.
+ */
+export async function obterConferenciaComAcesso(db: DbOuTx, usuario: UsuarioSessao, codigo: string): Promise<DadosConferencia | null> {
+  const limpo = codigo.trim().toUpperCase();
+  try {
+    await exigirAcessoDevolucaoPorCodigo(db, usuario, limpo);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
+  return obterConferencia(db, { codigo: limpo });
 }

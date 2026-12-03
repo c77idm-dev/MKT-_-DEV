@@ -1,10 +1,13 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { FLUXO_E34, type StatusDevolucao } from '@/modules/devolucoes/dominio';
 import { travandoComEsperaCurta } from '@/modules/devolucoes/espera-da-linha';
 import { registrarEvento } from '@/modules/historico/eventos';
+
+/** Os estados em que a edição do pacote do fluxo novo conta (contrato §2). */
+const EDITAVEIS: StatusDevolucao[] = ['EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'];
 
 /** A foto do comprovante do "Guardei" não é edição do pacote: não muda o que o Gestor decidiu. */
 const CAMPOS_QUE_NAO_SAO_EDICAO = new Set(['foto:GUARDADO']);
@@ -26,29 +29,22 @@ export async function registrarEdicaoDoPacote(
 ): Promise<number | null> {
   const editados = campos.filter((c) => !CAMPOS_QUE_NAO_SAO_EDICAO.has(c));
   if (editados.length === 0) return null;
-  // Quem chama já travou a linha (o registro da foto, a edição); travar de novo na mesma transação é imediato, e a espera
-  // curta protege quem chamar sem a trava (contrato R4).
-  const [d] = await travandoComEsperaCurta(tx, () =>
+  // Um UPDATE só, que trava a linha: quem chama já a travou (o registro da foto, a edição), e a espera curta protege quem
+  // chamar sem a trava (contrato R4). Fora do fluxo 2 ou dos três estados, não muda nada.
+  const [nova] = await travandoComEsperaCurta(tx, () =>
     tx
-      .select({ status: devolucoes.status, fluxoVersao: devolucoes.fluxoVersao })
-      .from(devolucoes)
-      .where(eq(devolucoes.id, devolucaoId))
-      .for('update'),
+      .update(devolucoes)
+      .set({
+        dadosVersao: sql`${devolucoes.dadosVersao} + 1`,
+        atualizadaEm: agora,
+        editadaAposDecisaoEm: sql`case when ${devolucoes.status} = 'AGUARDANDO_GUARDAR' then ${agora.toISOString()}::timestamptz else ${devolucoes.editadaAposDecisaoEm} end`,
+      })
+      .where(and(eq(devolucoes.id, devolucaoId), eq(devolucoes.fluxoVersao, FLUXO_E34), inArray(devolucoes.status, EDITAVEIS)))
+      .returning({ dadosVersao: devolucoes.dadosVersao, status: devolucoes.status }),
   );
-  if (!d || d.fluxoVersao !== FLUXO_E34) return null;
-  const status: StatusDevolucao = d.status;
-  if (status !== 'EM_CONFERENCIA' && status !== 'AGUARDANDO_ANALISE' && status !== 'AGUARDANDO_GUARDAR') return null;
-  const aposDecisao = status === 'AGUARDANDO_GUARDAR';
-  const [nova] = await tx
-    .update(devolucoes)
-    .set({
-      dadosVersao: sql`${devolucoes.dadosVersao} + 1`,
-      atualizadaEm: agora,
-      ...(aposDecisao ? { editadaAposDecisaoEm: agora } : {}),
-    })
-    .where(eq(devolucoes.id, devolucaoId))
-    .returning({ dadosVersao: devolucoes.dadosVersao });
-  if (status !== 'EM_CONFERENCIA') {
+  if (!nova) return null;
+  const aposDecisao = nova.status === 'AGUARDANDO_GUARDAR';
+  if (nova.status !== 'EM_CONFERENCIA') {
     await registrarEvento(tx, {
       entidade: 'devolucao',
       entidadeId: devolucaoId,

@@ -45,15 +45,20 @@ function etiquetaOuErro(bruta: string): string {
  * (extra, E29) A apagada não é achada: nada se grava nela.
  */
 async function travarAberta(tx: DbOuTx, retiradaId: string, travar = true): Promise<string> {
+  return (await travarAbertaComEmpresa(tx, retiradaId, travar)).codigo;
+}
+
+/** (extra, E34) O mesmo, com a empresa da retirada (a etiqueta amarela procura a devolução nela). */
+async function travarAbertaComEmpresa(tx: DbOuTx, retiradaId: string, travar = true): Promise<{ codigo: string; empresaId: string | null }> {
   if (!ehUuid(retiradaId)) throw new ErroRetirada('Retirada não encontrada.');
   const consulta = tx
-    .select({ situacao: retiradasFull.situacao, codigo: retiradasFull.codigo })
+    .select({ situacao: retiradasFull.situacao, codigo: retiradasFull.codigo, empresaId: retiradasFull.empresaId })
     .from(retiradasFull)
     .where(and(eq(retiradasFull.id, retiradaId), retiradaVisivel));
   const [r] = travar ? await consulta.for('update') : await consulta;
   if (!r) throw new ErroRetirada('Retirada não encontrada.');
   if (r.situacao !== 'ABERTA') throw new ErroRetirada('Esta retirada já foi conferida.');
-  return r.codigo;
+  return { codigo: r.codigo, empresaId: r.empresaId };
 }
 
 /**
@@ -63,8 +68,9 @@ async function travarAberta(tx: DbOuTx, retiradaId: string, travar = true): Prom
  */
 export async function procurarPelaEtiquetaAmarela(db: DbOuTx, retiradaId: string, numeroBruto: string, usuario: UsuarioSessao): Promise<ResultadoRecebimento> {
   exigirOperador(usuario);
-  await travarAberta(db, retiradaId, false);
-  return procurarPeloPedidoML(db, numeroBruto, usuario);
+  const { empresaId } = await travarAbertaComEmpresa(db, retiradaId, false);
+  // (extra, E34) A devolução da etiqueta amarela é procurada na empresa da retirada (e no balde dos dados antigos).
+  return procurarPeloPedidoML(db, numeroBruto, usuario, empresaId ? { ativaId: empresaId } : undefined);
 }
 
 /**
@@ -82,8 +88,8 @@ export async function darChegadaPelaEtiquetaAmarela(
 ): Promise<ResultadoRecebimento> {
   exigirOperador(usuario);
   return db.transaction(async (tx) => {
-    const codigo = await travarAberta(tx, retiradaId);
-    return darChegadaPeloPedido(tx, { ...p, retiradaFull: codigo }, usuario, agora);
+    const { codigo, empresaId } = await travarAbertaComEmpresa(tx, retiradaId);
+    return darChegadaPeloPedido(tx, { ...p, retiradaFull: codigo, ...(empresaId ? { empresaId } : {}) }, usuario, agora);
   });
 }
 
@@ -108,7 +114,8 @@ export async function criarRetirada(
       .select({ id: retiradasFull.id, codigo: retiradasFull.codigo })
       .from(retiradasFull)
       // (extra, E29) A Aberta apagada com a mesma etiqueta não é reaproveitada: nasce outra.
-      .where(and(eq(retiradasFull.codigoEtiqueta, etiqueta), eq(retiradasFull.situacao, 'ABERTA'), retiradaVisivel))
+      // (extra, E34) Só a da mesma empresa: a etiqueta aberta em outra empresa não é reaproveitada.
+      .where(and(eq(retiradasFull.codigoEtiqueta, etiqueta), eq(retiradasFull.situacao, 'ABERTA'), eq(retiradasFull.empresaId, empresaId), retiradaVisivel))
       .orderBy(desc(retiradasFull.numero))
       .limit(1);
     if (aberta) return { ...aberta, nova: false };

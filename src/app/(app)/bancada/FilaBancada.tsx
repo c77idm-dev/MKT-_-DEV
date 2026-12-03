@@ -5,14 +5,25 @@ import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, LINK_VOLTAR, VAZIO } from '@/componen
 import { FotoProduto } from '@/components/FotoProduto';
 import { Selo } from '@/components/Selo';
 import { formatarDataHora } from '@/lib/formatar';
-import type { CartaoFila, FilaBancada as Fila } from '@/modules/bancada/fila';
+import type { CartaoFila, CartaoParaGuardar, FilaBancada as Fila } from '@/modules/bancada/fila';
+import { ROTULO_DESTINO_PACOTE, type DestinoDoPacote } from '@/modules/conferencia/regras-v2';
+import { LIMITE_FOTOS_V2 } from '@/modules/midia/dominio';
+import type { TomSelo } from '@/modules/devolucoes/selos';
 import { BotaoConferir } from '../fluxo/conferencia/BotaoConferir';
 
-const ITEM = 'flex flex-col gap-2 rounded-xl border border-borda bg-superficie p-3';
+const BASE_ITEM = 'flex flex-col gap-2 rounded-xl p-3';
+const ITEM = `${BASE_ITEM} border border-borda bg-superficie`;
+/** (extra, E34) Cartão com a correção pedida pelo Gestor. */
+const ITEM_ATENCAO = `${BASE_ITEM} border-2 border-atencao bg-superficie`;
+/** (extra, E34, R11-b) Passou do dia da decisão sem guardar: vermelho. */
+const ITEM_VENCIDO = `${BASE_ITEM} border-2 border-erro bg-erro-suave`;
 const BOTAO_FILA = `${BOTAO_PRIMARIO} min-h-12 w-full`;
 
+/** (extra, E34) A cor da decisão do Gestor no cartão "Para guardar" (rótulos "Estoque Bom" / "Estoque Problema"). */
+const TOM_DESTINO: Record<DestinoDoPacote, TomSelo> = { BOM: 'bom', PROBLEMA: 'erro', MISTA: 'atencao', AUSENTE: 'neutro' };
+
 /** O código (link para o detalhe, só leitura), a foto e o produto, quando chegou e os selos (urgente do ML, prazo…). */
-function Devolucao({ d, extra }: { d: CartaoFila; extra?: string }) {
+function Devolucao({ d, extra, linha }: { d: CartaoFila; extra?: string; linha?: string }) {
   return (
     <>
       <div className="flex w-0 min-w-full items-center gap-2.5">
@@ -22,7 +33,11 @@ function Devolucao({ d, extra }: { d: CartaoFila; extra?: string }) {
             {d.codigo}
           </Link>
           <span className="break-words text-sm">{d.titulo}</span>
-          {d.chegouEm && <span className="text-xs text-texto-2">Chegou em {formatarDataHora(d.chegouEm)}</span>}
+          {linha ? (
+            <span className="text-xs text-texto-2">{linha}</span>
+          ) : (
+            d.chegouEm && <span className="text-xs text-texto-2">Chegou em {formatarDataHora(d.chegouEm)}</span>
+          )}
         </div>
       </div>
       {(extra || d.selos.length > 0) && (
@@ -37,10 +52,58 @@ function Devolucao({ d, extra }: { d: CartaoFila; extra?: string }) {
   );
 }
 
+/** (extra, E34) A conferência do fluxo novo: fotos tiradas e, se o Gestor pediu correção, o motivo. */
+function Continuar({ d }: { d: CartaoFila }) {
+  const conferenciaV2 = d.fotosV2 !== undefined;
+  return (
+    <li className={d.correcaoPedida ? ITEM_ATENCAO : ITEM}>
+      <Devolucao d={d} extra={d.semDono ? 'Correção pedida pelo Gestor' : 'Em conferência com você'} />
+      {conferenciaV2 && <p className="text-sm font-semibold text-texto-2">{`Fotos: ${d.fotosV2} de ${LIMITE_FOTOS_V2}`}</p>}
+      {d.correcaoPedida && (
+        <p role="note" className="rounded-lg bg-atencao-suave px-3 py-2 text-sm text-atencao">
+          <span className="font-semibold">O Gestor pediu: </span>
+          {d.correcaoPedida}
+        </p>
+      )}
+      {d.semDono ? (
+        <BotaoConferir codigo={d.codigo} className={BOTAO_FILA}>
+          Corrigir <span className="sr-only">{d.codigo}</span>
+        </BotaoConferir>
+      ) : (
+        <Link href={`/fluxo/devolucoes/${d.codigo}/conferencia`} className={BOTAO_FILA}>
+          Continuar <span className="sr-only">{d.codigo}</span>
+        </Link>
+      )}
+    </li>
+  );
+}
+
+/** (extra, E34) Decidida: a decisão do Gestor, o vermelho de quem passou do dia (R11-b) e o "Guardar". */
+function ParaGuardar({ d }: { d: CartaoParaGuardar }) {
+  const linha = d.analisadaEm ? `Decidida em ${formatarDataHora(d.analisadaEm)}` : undefined;
+  return (
+    <li className={d.vencida ? ITEM_VENCIDO : ITEM} data-vencida={d.vencida ? 'sim' : undefined}>
+      <Devolucao d={d} linha={linha} />
+      <span className="flex flex-wrap items-center gap-1.5">
+        <Selo texto={ROTULO_DESTINO_PACOTE[d.destino]} tom={TOM_DESTINO[d.destino]} />
+        {d.vencida && <Selo texto="Guardar hoje: passou do dia da decisão" tom="erro" />}
+        {d.editada && <Selo texto="Editada: aguarde o Gestor" tom="atencao" />}
+      </span>
+      {d.observacao && <p className="break-words text-sm text-texto-2">{`Obs. do Gestor: ${d.observacao}`}</p>}
+      <Link href={`/fluxo/devolucoes/${d.codigo}/conferencia`} className={BOTAO_FILA}>
+        Guardar <span className="sr-only">{d.codigo}</span>
+      </Link>
+    </li>
+  );
+}
+
 /**
  * (E29) A fila embaixo do "Chegou um pacote", na Bancada do Operador:
- * - "Esperando conferência (N)": primeiro as conferências da pessoa ("Continuar"), depois as que esperam, na ordem da
- *   etapa 2 (urgentes do ML primeiro), cada uma com "Conferir". A não identificada espera o Gestor;
+ * - "Esperando conferência (N)": primeiro as conferências da pessoa ("Continuar"; no fluxo novo, as fotos tiradas e a
+ *   correção pedida pelo Gestor), depois as que esperam, na ordem da etapa 2 (urgentes do ML primeiro), cada uma com
+ *   "Conferir". A não identificada espera o Gestor;
+ * - (extra, E34) "Aguardando o Gestor (N)": enviadas para análise; o Operador ainda pode editar;
+ * - (extra, E34) "Para guardar (N)": decididas; o cartão vermelho passou do dia da decisão;
  * - "Retirada do Full aberta": cada uma com "Continuar".
  * Cada lista vazia tem um texto curto.
  */
@@ -61,12 +124,7 @@ export function FilaBancada({ fila }: { fila: Fila }) {
         ) : (
           <ul className="flex flex-col gap-2">
             {fila.continuar.map((d) => (
-              <li key={d.id} className={ITEM}>
-                <Devolucao d={d} extra="Em conferência com você" />
-                <Link href={`/fluxo/devolucoes/${d.codigo}/conferencia`} className={BOTAO_FILA}>
-                  Continuar <span className="sr-only">{d.codigo}</span>
-                </Link>
-              </li>
+              <Continuar key={d.id} d={d} />
             ))}
             {fila.esperando.map((d) => (
               <li key={d.id} className={ITEM}>
@@ -79,6 +137,44 @@ export function FilaBancada({ fila }: { fila: Fila }) {
                   </BotaoConferir>
                 )}
               </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="titulo-aguardando-gestor" className="flex flex-col gap-2">
+        <h2 id="titulo-aguardando-gestor" className="text-base font-bold">
+          {`Aguardando o Gestor (${fila.aguardandoGestor.length})`}
+        </h2>
+        {fila.aguardandoGestor.length === 0 ? (
+          <p className={VAZIO}>Nada esperando a decisão do Gestor.</p>
+        ) : (
+          <>
+            <ul className="flex flex-col gap-2">
+              {fila.aguardandoGestor.map((d) => (
+                <li key={d.id} className={ITEM}>
+                  <Devolucao d={d} linha={d.enviadaEm ? `Enviada em ${formatarDataHora(d.enviadaEm)}` : undefined} />
+                  <Link href={`/fluxo/devolucoes/${d.codigo}/conferencia`} className={`${BOTAO_SECUNDARIO} min-h-12 w-full`}>
+                    Ver e editar <span className="sr-only">{d.codigo}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="text-[13px] text-texto-2">Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu.</p>
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="titulo-para-guardar" className="flex flex-col gap-2">
+        <h2 id="titulo-para-guardar" className="text-base font-bold">
+          {`Para guardar (${fila.paraGuardar.length})`}
+        </h2>
+        {fila.paraGuardar.length === 0 ? (
+          <p className={VAZIO}>Nada para guardar.</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {fila.paraGuardar.map((d) => (
+              <ParaGuardar key={d.id} d={d} />
             ))}
           </ul>
         )}

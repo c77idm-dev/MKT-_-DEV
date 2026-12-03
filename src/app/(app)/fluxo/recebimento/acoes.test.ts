@@ -10,7 +10,16 @@ const mocks = vi.hoisted(() => ({
   revalidar: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
-vi.mock('@/modules/empresas/escopo-servidor', () => ({ empresaParaCriar: vi.fn(async () => 'empresa-teste') }));
+vi.mock('@/modules/empresas/escopo-servidor', () => ({
+  CAMINHO_SEM_EMPRESA: '/empresa/sem-empresa',
+  empresaParaCriar: vi.fn(async () => 'empresa-teste'),
+  empresasEAtiva: vi.fn(async () => ({ permitidas: [], ativa: { id: 'empresa-teste' } })),
+}));
+vi.mock('@/modules/empresas/acesso', () => ({
+  exigirAcessoEmpresa: vi.fn(async (_db: unknown, _u: unknown, id: string) => ({ id })),
+  exigirAcessoDevolucaoPorCodigo: vi.fn(async () => ({ empresaId: 'empresa-teste', devolucaoId: 'd' })),
+  exigirAcessoRetirada: vi.fn(async () => ({ empresaId: 'empresa-teste' })),
+}));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => ({ id: 'u1', perfil: 'OPERADOR' })) }));
 vi.mock('@/modules/devolucoes/recebimento', () => ({
@@ -93,7 +102,7 @@ describe('registrarChegadaAcao pelo número do pedido (extra, E27)', () => {
     };
     mocks.darChegada.mockResolvedValue({ tipo: 'recebidas', codigos: ['DEV-000002'], em: new Date('2026-11-24T10:30:00-03:00'), achadaPor: 'PEDIDO_ML', doArmazemML: ['DEV-000002'] });
     const estado = await registrarChegadaAcao(aberta, form({ intencao: 'dar_chegada', devolucaoId: 'b', codigoLido: PEDIDO }));
-    expect(mocks.darChegada).toHaveBeenCalledWith({ db: true }, { devolucaoId: 'b', codigoLido: PEDIDO }, { id: 'u1', perfil: 'OPERADOR' });
+    expect(mocks.darChegada).toHaveBeenCalledWith({ db: true }, { devolucaoId: 'b', codigoLido: PEDIDO, empresaId: 'empresa-teste' }, { id: 'u1', perfil: 'OPERADOR' });
     expect(mocks.receber).not.toHaveBeenCalled();
     expect(estado).toEqual({
       tipo: 'sucesso',
