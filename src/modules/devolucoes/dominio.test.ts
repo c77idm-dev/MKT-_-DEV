@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { interpretarCanal } from './canais';
-import { DESTINOS_ITEM, MOTIVOS_ITEM, ROTULO_DESTINO, ROTULO_MOTIVO, ehCanal, rotuloStatus, statusDaEtapa } from './dominio';
+import { DESTINOS_ITEM, MOTIVOS_ITEM, ROTULO_DESTINO, ROTULO_MOTIVO, ehCanal, guardaVencida, rotuloStatus, statusDaEtapa } from './dominio';
 import { normalizarRastreio } from './rastreio';
 
 describe('vocabulário das devoluções', () => {
@@ -59,5 +59,29 @@ describe('vocabulário da conferência (contrato §4.5)', () => {
       'Ausente',
       'Outro',
     ]);
+  });
+});
+
+describe('guardaVencida (E34: guardar no mesmo dia da decisão, fuso de São Paulo)', () => {
+  const decisao = new Date('2026-12-03T15:00:00-03:00');
+
+  it('no mesmo dia não vence, até 23:59:59.999', () => {
+    expect(guardaVencida(decisao, new Date('2026-12-03T15:00:01-03:00'))).toBe(false);
+    expect(guardaVencida(decisao, new Date('2026-12-03T23:59:59.999-03:00'))).toBe(false);
+  });
+
+  it('na virada do dia (00:00 de São Paulo) vence', () => {
+    expect(guardaVencida(decisao, new Date('2026-12-04T00:00:00-03:00'))).toBe(true);
+    expect(guardaVencida(decisao, new Date('2026-12-09T10:00:00-03:00'))).toBe(true);
+  });
+
+  it('decidida às 22h de São Paulo (já 01h UTC do dia seguinte) vence só à meia-noite local', () => {
+    const noite = new Date('2026-12-03T22:00:00-03:00');
+    expect(guardaVencida(noite, new Date('2026-12-04T01:30:00Z'))).toBe(false);
+    expect(guardaVencida(noite, new Date('2026-12-04T03:00:00Z'))).toBe(true);
+  });
+
+  it('sem decisão não há prazo', () => {
+    expect(guardaVencida(null, new Date())).toBe(false);
   });
 });

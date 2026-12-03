@@ -138,3 +138,20 @@ export type FluxoVersao = typeof FLUXO_ANTIGO | typeof FLUXO_E34;
 
 /** (extra, E34) Status em que o Gestor decide ou o Operador guarda: a etapa 3 do quadro tem três status. */
 export const STATUS_ANALISE_E_GUARDA = ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const satisfies readonly StatusDevolucao[];
+
+const FUSO_DA_OPERACAO = 'America/Sao_Paulo';
+
+function diaNoFuso(d: Date): string {
+  // en-CA formata como AAAA-MM-DD
+  return new Intl.DateTimeFormat('en-CA', { timeZone: FUSO_DA_OPERACAO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+/**
+ * (extra, E34, decisão do usuário de 03/12) A devolução decidida tem que ser guardada NO MESMO DIA da decisão. O corte é o
+ * fim do dia da decisão em America/Sao_Paulo: passou para o dia seguinte e ainda não foi guardada, está vencida (cartão
+ * vermelho e alerta ao Gestor). Sem coluna: deriva de `analisada_em`.
+ */
+export function guardaVencida(analisadaEm: Date | null, agora: Date): boolean {
+  if (!analisadaEm) return false;
+  return diaNoFuso(agora) > diaNoFuso(analisadaEm);
+}

@@ -2,6 +2,7 @@ import type { DbOuTx } from '@/db/client';
 import { itensRetiradaFull, retiradasFull } from '@/db/schema';
 import type { MotivoItem } from '@/modules/devolucoes/dominio';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { empresaPadraoTeste } from './fabricas';
 
 /**
  * Melhoria 4: retirada do Full gravada direto no banco (o estado que a melhoria 3 deixa), sem a foto da etiqueta.
@@ -12,7 +13,7 @@ export type ItemRetiradaTeste = { produtoId?: string | null; eanLido?: string | 
 export async function criarRetiradaTeste(
   db: DbOuTx,
   usuario: UsuarioSessao,
-  opcoes: { itens: ItemRetiradaTeste[]; concluidaEm?: Date | null; etiqueta?: string },
+  opcoes: { itens: ItemRetiradaTeste[]; concluidaEm?: Date | null; etiqueta?: string; empresaId?: string },
 ): Promise<{ id: string; codigo: string }> {
   const concluidaEm = opcoes.concluidaEm ?? null;
   const [r] = await db
@@ -20,6 +21,7 @@ export async function criarRetiradaTeste(
     .values({
       codigoEtiqueta: opcoes.etiqueta ?? `FULL-TESTE-${Date.now().toString(36)}`,
       recebidaPor: usuario.id,
+      empresaId: opcoes.empresaId ?? (await empresaPadraoTeste(db)),
       recebidaEm: concluidaEm ?? new Date(),
       situacao: concluidaEm ? 'CONFERIDA' : 'ABERTA',
       concluidaEm,
