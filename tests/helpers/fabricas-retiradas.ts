@@ -30,7 +30,8 @@ export async function criarRetiradaTeste(
       retiradaId: r.id,
       produtoId: item.produtoId ?? null,
       eanLido: item.eanLido ?? null,
-      descricao: item.descricao ?? null,
+      // O banco exige descrição quando o item não tem produto (0013): o teste que só informa o EAN ganha uma.
+      descricao: item.descricao ?? (item.produtoId ? null : `Item ${item.eanLido ?? 'sem EAN'}`),
       quantidade: item.quantidade,
       // (E30) Sem escolha: a retirada Conferida vale Bom (como o backfill da 0020); a Aberta fica "não decidido".
       destino: item.destino === undefined ? (concluidaEm ? 'BOM' : null) : item.destino,

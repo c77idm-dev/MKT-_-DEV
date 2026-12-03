@@ -68,7 +68,7 @@ describe('consultarPlanilha (E33)', () => {
     });
     expect(linhaR.href).toBe(`/fluxo/retiradas-full/${r.codigo}`);
     expect(linhaD).toMatchObject({
-      tipo: 'DEVOLUCAO_VENDA',
+      tipo: 'DEVOLUCAO',
       canal: 'AMAZON',
       quantidade: 3,
       etapa: 1,
