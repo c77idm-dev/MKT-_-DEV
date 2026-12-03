@@ -11,6 +11,7 @@ import type { FiltrosBusca } from './filtros';
 import { receberPorRastreio } from './recebimento';
 import { contarAfetamReputacao, STATUS_EM_ANDAMENTO } from './reputacao';
 
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 const { db, sql } = criarDbTeste();
 let claim = 0;
 
@@ -32,7 +33,7 @@ async function devolucaoML(status: StatusDevolucao, ...reclamacoes: (AfetaReputa
 }
 
 async function codigos(filtros: FiltrosBusca, opcoes: OpcoesBusca = {}) {
-  return (await buscarDevolucoes(db, filtros, opcoes)).devolucoes.map((d) => d.codigo).sort();
+  return (await buscarDevolucoes(db, await escopoPadraoTeste(db), filtros, opcoes)).devolucoes.map((d) => d.codigo).sort();
 }
 
 let pendente: DevolucaoCriada;
@@ -65,7 +66,7 @@ afterAll(async () => {
 
 describe('(extra) filtro "Só as que afetam a reputação no ML"', () => {
   it('traz só as não encerradas (inclusive No CD do marketplace) cuja reclamação mais recente afeta a reputação, de todas as etapas', async () => {
-    const r = await buscarDevolucoes(db, { reputacao: '1' });
+    const r = await buscarDevolucoes(db, await escopoPadraoTeste(db), { reputacao: '1' });
     expect(r.total).toBe(4);
     expect(r.devolucoes.map((d) => d.codigo).sort()).toEqual([pendente.codigo, conferindo.codigo, aguardandoNf.codigo, noCd.codigo].sort());
     expect(r.devolucoes.every((d) => d.selos.some((s) => s.texto === 'Afeta reputação'))).toBe(true);
@@ -85,21 +86,21 @@ describe('(extra) filtro "Só as que afetam a reputação no ML"', () => {
   });
 
   it('o número do botão do Fluxo é o total da Busca com o filtro', async () => {
-    expect(await contarAfetamReputacao(db)).toBe(4);
-    expect(await contarAfetamReputacao(db)).toBe((await buscarDevolucoes(db, { reputacao: '1' })).total);
+    expect(await contarAfetamReputacao(db, await escopoPadraoTeste(db))).toBe(4);
+    expect(await contarAfetamReputacao(db, await escopoPadraoTeste(db))).toBe((await buscarDevolucoes(db, await escopoPadraoTeste(db), { reputacao: '1' })).total);
     await db.update(devolucoes).set({ status: 'CONCLUIDA' }).where(eq(devolucoes.id, pendente.id));
-    expect(await contarAfetamReputacao(db)).toBe(3);
+    expect(await contarAfetamReputacao(db, await escopoPadraoTeste(db))).toBe(3);
     await db.update(devolucoes).set({ status: 'CANCELADA' }).where(eq(devolucoes.id, noCd.id));
-    expect(await contarAfetamReputacao(db)).toBe(2);
+    expect(await contarAfetamReputacao(db, await escopoPadraoTeste(db))).toBe(2);
     await limparTabelas(sql);
-    expect(await contarAfetamReputacao(db)).toBe(0);
+    expect(await contarAfetamReputacao(db, await escopoPadraoTeste(db))).toBe(0);
   });
 
   it('(E25) a No CD que chega pelo Recebimento continua contando e continua no filtro, agora na etapa 2', async () => {
     const operador = await criarUsuarioTeste(db, 'OPERADOR');
     const [linha] = await db.select({ rastreio: devolucoes.rastreio }).from(devolucoes).where(eq(devolucoes.id, noCd.id));
     expect(await receberPorRastreio(db, linha.rastreio ?? '', operador)).toMatchObject({ tipo: 'recebidas', codigos: [noCd.codigo] });
-    expect(await contarAfetamReputacao(db)).toBe(4);
+    expect(await contarAfetamReputacao(db, await escopoPadraoTeste(db))).toBe(4);
     expect(await codigos({ reputacao: '1' }, { status: ['AGUARDANDO_CONFERENCIA'] })).toEqual([noCd.codigo]);
   });
 });

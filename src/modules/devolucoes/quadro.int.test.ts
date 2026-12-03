@@ -5,6 +5,7 @@ import { ETAPAS } from './etapas';
 import { montarQuadro } from './quadro';
 import { receberPorRastreio } from './recebimento';
 
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 const { db, sql } = criarDbTeste();
 beforeEach(async () => {
   await limparTabelas(sql);
@@ -20,7 +21,7 @@ describe('montarQuadro', () => {
     const chegou = await criarDevolucaoTeste(db, operador, { rastreio: 'BRQUADRO' });
     await receberPorRastreio(db, 'BRQUADRO', operador);
 
-    const quadro = await montarQuadro(db);
+    const quadro = await montarQuadro(db, await escopoPadraoTeste(db));
     expect(quadro.map((c) => c.titulo)).toEqual(ETAPAS.map((e) => e.titulo));
     expect(quadro.map((c) => [c.numero, c.total, c.cartoes.length, c.href])).toEqual([
       [1, 6, 5, '/fluxo/etapa/1'],

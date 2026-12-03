@@ -1,12 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes } from '@/db/schema';
-import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
 import type { DestinoEstoque } from '@/modules/fiscal/dominio';
 import { resumoLotesQuadro, type CartaoLoteVista } from '@/modules/lotes/consultas';
-import { buscarDevolucoes, ehEscopo, type OpcoesBusca, type ResumoDevolucao } from './busca';
+import { buscarDevolucoes, type OpcoesBusca, type ResumoDevolucao } from './busca';
 import { statusDaEtapa } from './dominio';
 import { ETAPAS } from './etapas';
 
@@ -42,15 +41,15 @@ function temNoDestino(destino: DestinoEstoque) {
   return sql`exists (select 1 from "itens_devolucao" where "itens_devolucao"."devolucao_id" = "devolucoes"."id" and "itens_devolucao"."status" = 'AGUARDANDO_NF' and "itens_devolucao"."destino" = ${destino}::destino_item)`;
 }
 
-/** (extra, E34) Só a empresa do escopo. Sem escopo (transição, ver `ehEscopo`), todas as empresas. */
-export async function contarEstoque(db: DbOuTx, escopo: Escopo | null): Promise<ContagemEstoque> {
+/** (extra, E34) Só a empresa do escopo. */
+export async function contarEstoque(db: DbOuTx, escopo: Escopo): Promise<ContagemEstoque> {
   const [linha] = await db
     .select({
       bom: sql<number>`(count(*) filter (where ${temNoDestino('BOM')}))::int`,
       problema: sql<number>`(count(*) filter (where ${temNoDestino('PROBLEMA')}))::int`,
     })
     .from(devolucoes)
-    .where(and(eq(devolucoes.status, 'AGUARDANDO_NF'), escopo ? devolucaoNoEscopo(escopo) : devolucaoVisivel));
+    .where(and(eq(devolucoes.status, 'AGUARDANDO_NF'), devolucaoNoEscopo(escopo)));
   return { bom: linha?.bom ?? 0, problema: linha?.problema ?? 0 };
 }
 
@@ -58,12 +57,7 @@ export async function contarEstoque(db: DbOuTx, escopo: Escopo | null): Promise<
  * Uma coluna por etapa do PDF (spec §6.0), com o total e os primeiros cartões. A coluna 4 traz a divisão do estoque.
  * (extra, E34) Colunas 1 a 4 só da empresa do escopo; a 5 (lotes) continua reunindo todas as empresas (pergunta 10).
  */
-export async function montarQuadro(db: DbOuTx, escopo: Escopo, agora?: Date): Promise<ColunaQuadro[]>;
-/** @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `fluxo/page.tsx` (Frente D) até a integração. */
-export async function montarQuadro(db: DbOuTx, agora?: Date): Promise<ColunaQuadro[]>;
-export async function montarQuadro(db: DbOuTx, a?: Escopo | Date, b?: Date): Promise<ColunaQuadro[]> {
-  const escopo = ehEscopo(a) ? a : null;
-  const agora = (escopo ? b : (a as Date | undefined)) ?? new Date();
+export async function montarQuadro(db: DbOuTx, escopo: Escopo, agora: Date = new Date()): Promise<ColunaQuadro[]> {
   return Promise.all(
     ETAPAS.map(async (etapa): Promise<ColunaQuadro> => {
       const href = `/fluxo/etapa/${etapa.numero}`;
@@ -74,8 +68,7 @@ export async function montarQuadro(db: DbOuTx, a?: Escopo | Date, b?: Date): Pro
       const status = statusDaEtapa(etapa.numero);
       if (status.length === 0) return { numero: etapa.numero, titulo: etapa.titulo, total: 0, cartoes: [], href };
       const opcoes: OpcoesBusca = { status, ...ordemDaEtapa(etapa.numero), porPagina: CARTOES_POR_COLUNA, agora };
-      // TRANSICAO_E34 (ver `ehEscopo`): sem escopo, a busca antiga.
-      const { devolucoes: cartoes, total } = escopo ? await buscarDevolucoes(db, escopo, {}, opcoes) : await buscarDevolucoes(db, {}, opcoes);
+      const { devolucoes: cartoes, total } = await buscarDevolucoes(db, escopo, {}, opcoes);
       const coluna: ColunaQuadro = { numero: etapa.numero, titulo: etapa.titulo, total, cartoes, href };
       return etapa.numero === 4 ? { ...coluna, estoque: await contarEstoque(db, escopo) } : coluna;
     }),

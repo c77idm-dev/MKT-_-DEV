@@ -7,13 +7,14 @@ import { buscarDevolucoes, type OpcoesBusca } from './busca';
 import type { DevolucaoCriada } from './criar';
 import type { FiltrosBusca } from './filtros';
 
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 const { db, sql } = criarDbTeste();
 let a: DevolucaoCriada;
 let b: DevolucaoCriada;
 let c: DevolucaoCriada;
 
 async function codigos(filtros: FiltrosBusca, opcoes: OpcoesBusca = {}) {
-  return (await buscarDevolucoes(db, filtros, opcoes)).devolucoes.map((d) => d.codigo).sort();
+  return (await buscarDevolucoes(db, await escopoPadraoTeste(db), filtros, opcoes)).devolucoes.map((d) => d.codigo).sort();
 }
 
 beforeEach(async () => {
@@ -55,7 +56,7 @@ afterAll(async () => {
 
 describe('buscarDevolucoes (Busca Avançada, spec §6.7)', () => {
   it('sem filtro traz todas, da mais nova para a mais antiga', async () => {
-    const r = await buscarDevolucoes(db, {});
+    const r = await buscarDevolucoes(db, await escopoPadraoTeste(db), {});
     expect(r.total).toBe(3);
     expect(r.devolucoes.map((d) => d.codigo)).toEqual([c.codigo, b.codigo, a.codigo]);
   });
@@ -92,7 +93,7 @@ describe('buscarDevolucoes (Busca Avançada, spec §6.7)', () => {
     expect(await codigos({ codigo: 'SN-123' })).toEqual([]);
     expect(await codigos({ codigo: 'outro-1' })).toEqual([b.codigo]);
     await db.update(itensDevolucao).set({ serial: 'SN-DUP' }).where(eq(itensDevolucao.devolucaoId, a.id));
-    const r = await buscarDevolucoes(db, { codigo: 'sn-dup' });
+    const r = await buscarDevolucoes(db, await escopoPadraoTeste(db), { codigo: 'sn-dup' });
     expect(r.total).toBe(1);
     expect(r.devolucoes.map((d) => d.codigo)).toEqual([a.codigo]);
   });
@@ -118,12 +119,12 @@ describe('buscarDevolucoes (Busca Avançada, spec §6.7)', () => {
   it('os filtros combinam com a lista de status da etapa', async () => {
     expect(await codigos({ canal: 'MAGALU' }, { status: ['PENDENTE_CHEGADA'] })).toEqual([]);
     expect(await codigos({}, { status: ['PENDENTE_CHEGADA'] })).toEqual([a.codigo, b.codigo]);
-    expect((await buscarDevolucoes(db, {}, { status: [] })).total).toBe(0);
+    expect((await buscarDevolucoes(db, await escopoPadraoTeste(db), {}, { status: [] })).total).toBe(0);
   });
 
   it('o resumo do cartão traz o produto principal, as unidades e os selos; "Entregue (ML)" vai para o topo', async () => {
     await db.update(devolucoes).set({ canal: 'MERCADO_LIVRE', entregueSegundoCanalEm: new Date() }).where(eq(devolucoes.id, a.id));
-    const { devolucoes: lista } = await buscarDevolucoes(db, {}, { status: ['PENDENTE_CHEGADA'] });
+    const { devolucoes: lista } = await buscarDevolucoes(db, await escopoPadraoTeste(db), {}, { status: ['PENDENTE_CHEGADA'] });
     expect(lista.map((d) => d.codigo)).toEqual([a.codigo, b.codigo]);
     expect(lista[0]).toMatchObject({
       produto: 'Fone Bluetooth',
@@ -141,7 +142,7 @@ describe('buscarDevolucoes (Busca Avançada, spec §6.7)', () => {
   it('(extra) produtos do ML: o resumo traz a foto do produto da unidade 1; sem foto ou fora do cadastro, null', async () => {
     const foto = 'https://http2.mlstatic.com/D_611111-MLB70000000001_072026-O.jpg';
     await db.update(produtos).set({ fotoUrl: foto }).where(eq(produtos.sku, 'FONE-01'));
-    const { devolucoes: lista } = await buscarDevolucoes(db, {});
+    const { devolucoes: lista } = await buscarDevolucoes(db, await escopoPadraoTeste(db), {});
     const porCodigo = new Map(lista.map((d) => [d.codigo, d.fotoProduto]));
     expect(porCodigo.get(a.codigo)).toBe(foto);
     expect(porCodigo.get(b.codigo)).toBeNull();
@@ -156,7 +157,7 @@ describe('buscarDevolucoes (Busca Avançada, spec §6.7)', () => {
   });
 
   it('pagina', async () => {
-    const r = await buscarDevolucoes(db, {}, { porPagina: 2, pagina: 2 });
+    const r = await buscarDevolucoes(db, await escopoPadraoTeste(db), {}, { porPagina: 2, pagina: 2 });
     expect(r.total).toBe(3);
     expect(r.devolucoes.map((d) => d.codigo)).toEqual([a.codigo]);
   });
@@ -170,7 +171,7 @@ describe('buscarDevolucoes (Busca Avançada, spec §6.7)', () => {
       .update(devolucoes)
       .set({ recebidaEm: new Date('2026-11-12T13:00:00Z') })
       .where(eq(devolucoes.id, b.id));
-    const r = await buscarDevolucoes(db, {}, { ordem: 'chegada' });
+    const r = await buscarDevolucoes(db, await escopoPadraoTeste(db), {}, { ordem: 'chegada' });
     expect(r.devolucoes.map((d) => d.codigo)).toEqual([b.codigo, a.codigo, c.codigo]);
   });
 });
@@ -191,7 +192,7 @@ describe('extras do ML e conta no resumo (integração Bitbrain)', () => {
     const d = await criarDevolucaoTeste(db, operador, { canal: 'MERCADO_LIVRE' });
     await db.insert(contasBitbrain).values({ empresa: 'megadino', nome: 'IDM Shop', sellerId: '1' });
     await db.insert(reclamacoesMl).values({ claimId: '5000000201', devolucaoId: d.id, conta: 'megadino', urgente: true, afetaReputacao: 'AFETA', ehFull: true, sincronizadaEm: new Date() });
-    const [r] = (await buscarDevolucoes(db, {}, { ids: [d.id] })).devolucoes;
+    const [r] = (await buscarDevolucoes(db, await escopoPadraoTeste(db), {}, { ids: [d.id] })).devolucoes;
     expect(r.contaML).toBe('IDM Shop');
     expect(r.selos.map((s) => s.texto)).toEqual(expect.arrayContaining(['Afeta reputação', 'Full', expect.stringMatching(/^Urgente/)]));
   });
@@ -204,7 +205,7 @@ describe('extras do ML e conta no resumo (integração Bitbrain)', () => {
     await db.update(devolucoes).set({ status: 'AGUARDANDO_CONFERENCIA', recebidaEm: new Date('2026-11-18T11:00:00Z') }).where(eq(devolucoes.id, urgente.id));
     await db.insert(reclamacoesMl).values({ claimId: '5000000202', devolucaoId: urgente.id, urgente: true, sincronizadaEm: new Date() });
     const ordem = async (urgentesPrimeiro: boolean) =>
-      (await buscarDevolucoes(db, {}, { ids: [antiga.id, urgente.id], status: ['AGUARDANDO_CONFERENCIA'], ordem: 'chegada', urgentesPrimeiro })).devolucoes.map((x) => x.id);
+      (await buscarDevolucoes(db, await escopoPadraoTeste(db), {}, { ids: [antiga.id, urgente.id], status: ['AGUARDANDO_CONFERENCIA'], ordem: 'chegada', urgentesPrimeiro })).devolucoes.map((x) => x.id);
     expect(await ordem(false)).toEqual([antiga.id, urgente.id]);
     expect(await ordem(true)).toEqual([urgente.id, antiga.id]);
   });

@@ -81,9 +81,9 @@ function cartao(d: ResumoDevolucao): CartaoFila {
 }
 
 /** Os cartões das devoluções pelos ids (título, foto, selos), na ordem da etapa 2. */
-async function cartoes(db: DbOuTx, ids: string[], agora: Date): Promise<CartaoFila[]> {
+async function cartoes(db: DbOuTx, escopo: Escopo, ids: string[], agora: Date): Promise<CartaoFila[]> {
   if (ids.length === 0) return [];
-  const r = await buscarDevolucoes(db, {}, { ids, ...ordemDaEtapa(2), porPagina: ids.length, agora });
+  const r = await buscarDevolucoes(db, escopo, {}, { ids, ...ordemDaEtapa(2), porPagina: ids.length, agora });
   return r.devolucoes.map(cartao);
 }
 
@@ -157,9 +157,9 @@ export async function listarFilaBancada(db: DbOuTx, escopo: Escopo, agora: Date 
 
   const minhasIds = minhas.map((m) => m.id);
   const [esperando, continuarCartoes, outrosCartoes, fotos, destinos] = await Promise.all([
-    buscarDevolucoes(db, {}, { status: ['AGUARDANDO_CONFERENCIA'], ids: aguardandoIds.map((a) => a.id), ...ordemDaEtapa(2), porPagina: LIMITE_ESPERANDO, agora }),
-    cartoes(db, minhasIds, agora),
-    cartoes(db, [...analise.map((a) => a.id), ...guardar.map((g) => g.id)], agora),
+    buscarDevolucoes(db, escopo, {}, { status: ['AGUARDANDO_CONFERENCIA'], ids: aguardandoIds.map((a) => a.id), ...ordemDaEtapa(2), porPagina: LIMITE_ESPERANDO, agora }),
+    cartoes(db, escopo, minhasIds, agora),
+    cartoes(db, escopo, [...analise.map((a) => a.id), ...guardar.map((g) => g.id)], agora),
     fotosPorDevolucao(db, minhas.filter((m) => m.fluxo === FLUXO_E34).map((m) => m.id)),
     guardar.length === 0
       ? Promise.resolve([])

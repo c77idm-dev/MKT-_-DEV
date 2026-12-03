@@ -5,7 +5,9 @@
  */
 import { eq } from 'drizzle-orm';
 import { expect, test, type Page } from '@playwright/test';
-import { devolucoes, itensDevolucao } from '../../src/db/schema';
+import { devolucoes, itensDevolucao, usuarios } from '../../src/db/schema';
+import { empresasPorId } from '../../src/modules/empresas/acesso';
+import { escopoDe } from '../../src/modules/empresas/escopo';
 import { listarVoltaAoArmazem } from '../../src/modules/volta-armazem/consulta';
 import { criarProdutoTeste } from '../helpers/fabricas';
 import { abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral } from './apoio';
@@ -122,9 +124,16 @@ test('Shopee pelo Operador sozinho: recebe com 2 produtos, confere, conclui Bom 
     ['AGUARDANDO_NF', 'PROBLEMA'],
   ]);
   // Só as duas unidades Bom entram na planilha "Volta ao armazém".
-  const volta = await comBanco((db) => {
+  // (E34) Da empresa em que a devolução foi criada, vista pela Gestora (que acessa todas).
+  const volta = await comBanco(async (db) => {
     const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-    return listarVoltaAoArmazem(db, { de: hoje, ate: hoje });
+    const [dev] = await db.select({ empresaId: devolucoes.empresaId }).from(devolucoes).where(eq(devolucoes.codigo, criada!.codigo));
+    const [empresa] = await empresasPorId(db, [dev!.empresaId!]);
+    const [gestora] = await db
+      .select({ id: usuarios.id, nome: usuarios.nome, email: usuarios.email, perfil: usuarios.perfil })
+      .from(usuarios)
+      .where(eq(usuarios.email, USUARIOS_E2E.gestor.email));
+    return listarVoltaAoArmazem(db, escopoDe(empresa!, gestora!), { de: hoje, ate: hoje });
   });
   expect(volta.filter((l) => l.origem === criada!.codigo)).toHaveLength(2);
 

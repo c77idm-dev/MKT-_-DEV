@@ -2,7 +2,6 @@ import { and, asc, count, desc, eq, notInArray, sql, type AnyColumn, type SQL } 
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, itensDevolucao, itensRetiradaFull, produtos, retiradasFull } from '@/db/schema';
-import { devolucaoVisivel, retiradaVisivel } from '@/modules/apagadas/filtro';
 import { devolucaoNoEscopo, retiradaNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
 import { SITUACAO_RETIRADA, situacaoDaUnidade, type LinhaVolta, type Periodo } from './dominio';
@@ -27,23 +26,23 @@ const dataDoItem = sql<Date>`coalesce(${itensRetiradaFull.entrouNaPlanilhaEm}, $
  * (`dataDaUnidade`) cai no período, em qualquer status depois dela (AUSENTE e PENDENTE ficam de fora; PROBLEMA não tem
  * destino BOM). Com a conferência reaberta, as unidades voltam a PENDENTE e saem da planilha até a nova conclusão.
  */
-function unidadesBom(escopo: Escopo | null, p: Periodo): SQL | undefined {
+function unidadesBom(escopo: Escopo, p: Periodo): SQL | undefined {
   return and(
     eq(itensDevolucao.destino, 'BOM'),
     notInArray(itensDevolucao.status, ['PENDENTE', 'AUSENTE']),
     noPeriodo(dataDaUnidade, p),
-    // (extra, E34) Só a empresa do escopo (o filtro central já embute o das apagadas). null = TRANSICAO_E34.
-    escopo ? devolucaoNoEscopo(escopo) : devolucaoVisivel,
+    // (extra, E34) Só a empresa do escopo (o filtro central já embute o das apagadas).
+    devolucaoNoEscopo(escopo),
   );
 }
 
 /** Itens das retiradas do Full Conferidas (retiradas_full.concluida_em) cuja data na planilha cai no período. (extra, E30) Só o item com destino Estoque Bom; o Problema não entra. */
-function retiradasConferidas(escopo: Escopo | null, p: Periodo): SQL | undefined {
+function retiradasConferidas(escopo: Escopo, p: Periodo): SQL | undefined {
   return and(
     eq(retiradasFull.situacao, 'CONFERIDA'),
     eq(itensRetiradaFull.destino, 'BOM'),
     noPeriodo(dataDoItem, p),
-    escopo ? retiradaNoEscopo(escopo) : retiradaVisivel,
+    retiradaNoEscopo(escopo),
   );
 }
 
@@ -58,21 +57,7 @@ export type OpcoesLista = {
  * Melhoria 4: o que voltou ao armazém no período (unidades BOM e itens das retiradas conferidas), em ordem de data.
  * (extra, E34) Da empresa do escopo.
  */
-export async function listarVoltaAoArmazem(db: DbOuTx, escopo: Escopo, p: Periodo, opcoes?: OpcoesLista): Promise<LinhaVolta[]>;
-/**
- * @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `tests/e2e/operador-informa-produtos.spec.ts` (Frente A)
- * até a integração.
- */
-export async function listarVoltaAoArmazem(db: DbOuTx, p: Periodo, opcoes?: OpcoesLista): Promise<LinhaVolta[]>;
-export async function listarVoltaAoArmazem(
-  db: DbOuTx,
-  a: Escopo | Periodo,
-  b?: Periodo | OpcoesLista,
-  c?: OpcoesLista,
-): Promise<LinhaVolta[]> {
-  const escopo = 'empresaId' in a ? a : null;
-  const p = (escopo ? b : a) as Periodo;
-  const opcoes = ((escopo ? c : b) ?? {}) as OpcoesLista;
+export async function listarVoltaAoArmazem(db: DbOuTx, escopo: Escopo, p: Periodo, opcoes: OpcoesLista = {}): Promise<LinhaVolta[]> {
   const ordem = opcoes.ordem === 'desc' ? desc : asc;
   const recebido = alias(produtos, 'produto_recebido');
   const esperado = alias(produtos, 'produto_esperado');

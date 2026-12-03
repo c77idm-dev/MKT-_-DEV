@@ -40,19 +40,14 @@ const COLUNAS_LISTA = {
 
 /** Lista "Retiradas do Full": a mais nova primeiro. (extra, E29) Sem as apagadas. (extra, E34) Da empresa do escopo. */
 type OpcoesListaRetiradas = { pagina: number; porPagina?: number };
-export async function listarRetiradas(db: DbOuTx, escopo: Escopo, opcoes: OpcoesListaRetiradas): Promise<{ retiradas: RetiradaLista[]; total: number }>;
-/** @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `retiradas.int.test.ts` (Frente A) até a integração. */
-export async function listarRetiradas(db: DbOuTx, opcoes: OpcoesListaRetiradas): Promise<{ retiradas: RetiradaLista[]; total: number }>;
 export async function listarRetiradas(
   db: DbOuTx,
-  a: Escopo | OpcoesListaRetiradas,
-  b?: OpcoesListaRetiradas,
+  escopo: Escopo,
+  opcoes: OpcoesListaRetiradas,
 ): Promise<{ retiradas: RetiradaLista[]; total: number }> {
-  const escopo = 'empresaId' in a ? a : null;
-  const opcoes = (escopo ? b : a) as OpcoesListaRetiradas;
   const porPagina = opcoes.porPagina ?? POR_PAGINA_RETIRADAS;
   const pagina = Math.max(1, opcoes.pagina);
-  const onde = escopo ? retiradaNoEscopo(escopo) : retiradaVisivel;
+  const onde = retiradaNoEscopo(escopo);
   const [{ total }] = await db.select({ total: count() }).from(retiradasFull).where(onde);
   const retiradas = await db
     .select(COLUNAS_LISTA)

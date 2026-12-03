@@ -113,7 +113,7 @@ describe('contestação respondida à mão', () => {
     const d = await conferidaProblema();
     await db.insert(reclamacoesMl).values({ claimId: d.externa!.reclamacaoId, devolucaoId: d.id, conta: 'loja-falsa-1', sincronizadaEm: AGORA });
     await processarResultadoConferencia(db, d.id, AGORA, BB);
-    expect((await obterContestacao(db, (await contestacaoDe(d.id)).id, AGORA))?.conta).toBe('Loja Falsa 1');
+    expect((await obterContestacao(db, await criarUsuarioTeste(db, 'GESTOR'), (await contestacaoDe(d.id)).id, AGORA))?.conta).toBe('Loja Falsa 1');
   });
 });
 

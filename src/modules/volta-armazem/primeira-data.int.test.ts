@@ -17,6 +17,7 @@ import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { listarVoltaAoArmazem } from './consulta';
 
+import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 /**
  * (extra, E29, revisão; decisão do usuário de 30/11) Reabrir a conferência (ou a retirada) e concluir de novo mantém a
  * data da primeira conclusão na planilha Volta ao armazém: o estoque não é lançado duas vezes. A unidade (ou o item)
@@ -41,7 +42,7 @@ beforeEach(async () => {
 });
 afterAll(() => sql.end());
 
-const seriais = async (p: { de: string; ate: string }) => (await listarVoltaAoArmazem(db, p)).map((l) => l.serial);
+const seriais = async (p: { de: string; ate: string }) => (await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), p)).map((l) => l.serial);
 
 describe('devolução: reabrir a conferência e concluir de novo', () => {
   it('a unidade que já estava na planilha fica na data de antes; a que virou Bom depois entra na data da nova conclusão', async () => {
@@ -134,7 +135,7 @@ describe('retirada do Full: reabrir e concluir de novo', () => {
     const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '111', descricao: 'Fone', quantidade: 2, destino: 'BOM' }], etiqueta: 'FULL-PRIMEIRA' });
     await fotoDaEtiqueta(r.id);
     await concluirRetirada(db, r.id, operador, DIA_16);
-    const descricoes = async (p: { de: string; ate: string }) => (await listarVoltaAoArmazem(db, p)).map((l) => l.descricao);
+    const descricoes = async (p: { de: string; ate: string }) => (await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), p)).map((l) => l.descricao);
     expect(await descricoes(D16)).toEqual(['Fone']);
 
     await reabrirRetirada(db, r.id, gestor, DIA_18);

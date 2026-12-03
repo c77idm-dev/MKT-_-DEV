@@ -115,10 +115,10 @@ describe('aplicarReclamacao (contrato §5.5, spec §7.2 e §7.3)', () => {
       .insert(contestacoesCanal)
       .values({ devolucaoId, motivoCanal: 'SRF2', mensagem: 'm', prazo: null })
       .returning({ id: contestacoesCanal.id });
-    expect((await obterContestacao(db, c.id, AGORA))?.prazo ?? null).toBeNull();
+    expect((await obterContestacao(db, await criarUsuarioTeste(db, 'GESTOR'), c.id, AGORA))?.prazo ?? null).toBeNull();
     const prazo = new Date('2026-11-20T12:00:00Z');
     await aplicarReclamacao(db, dadosDevolucaoMLTeste({ ...d, prazoConferencia: prazo }), AGORA);
-    expect((await obterContestacao(db, c.id, AGORA))?.prazo).toEqual(prazo);
+    expect((await obterContestacao(db, await criarUsuarioTeste(db, 'GESTOR'), c.id, AGORA))?.prazo).toEqual(prazo);
   });
 
   it('vinculada depois da conferência: manda o resultado ao ML de novo (decisão 11)', async () => {

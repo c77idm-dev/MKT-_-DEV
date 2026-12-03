@@ -10,7 +10,7 @@ import { contarRespostasParaDarNoML } from '@/modules/mercado-livre/respostas-ma
 import {
   contarRegistrosSemEmpresa, contarSemFornecedor, contestacoesComPrazoVencendo, devolucoesComAlertaLote, devolucoesComAnaliseParada,
   devolucoesComMLEncerradoAposChegada, devolucoesComPrazoVencendo, devolucoesDecididasNaoGuardadas, devolucoesEntreguesSemLeitura,
-  lotesComAlertaNfCancelada, notasRejeitadas, type EscopoOuTodas,
+  lotesComAlertaNfCancelada, notasRejeitadas,
 } from './alertas-devolucoes';
 import { operadoresComTodasAsEmpresas } from './alertas-empresas';
 import { alertasDoPerfil, DEFINICAO_ALERTA, discoQuaseCheio, percentualUso, type IdAlerta, type UsoDisco } from './alertas-regras';
@@ -27,7 +27,7 @@ type Resultado = { quantidade: number | null; detalhe?: string | null } | null;
  * (extra, E34) O painel é da empresa do escopo: os alertas por devolução contam só a empresa ativa. Os de sistema (contas do
  * ML, falhas, backup, disco), os de lote e os de empresa (vínculos, registros sem empresa) valem para todas.
  */
-async function calcular(id: IdAlerta, db: DbOuTx, escopo: EscopoOuTodas, perfil: Perfil, agora: Date, fontes: FontesAlertas): Promise<Resultado> {
+async function calcular(id: IdAlerta, db: DbOuTx, escopo: Escopo, perfil: Perfil, agora: Date, fontes: FontesAlertas): Promise<Resultado> {
   const contagem = (n: number): Resultado => (n > 0 ? { quantidade: n } : null);
   const condicao = (ativo: boolean): Resultado => (ativo ? { quantidade: null } : null);
   switch (id) {
@@ -83,12 +83,8 @@ async function calcular(id: IdAlerta, db: DbOuTx, escopo: EscopoOuTodas, perfil:
 }
 
 /** Os alertas ativos do perfil, na ordem de prioridade. Só consulta o que o perfil vê. (extra, E34) Da empresa do escopo. */
-export async function carregarAlertas(db: DbOuTx, escopo: Escopo, agora?: Date, fontes?: FontesAlertas): Promise<AlertaPainel[]>;
-/** @deprecated TRANSICAO_E34: sem escopo (todas as empresas). Só para `fluxo/page.tsx` (Frente D) até a integração. */
-export async function carregarAlertas(db: DbOuTx, perfil: Perfil, agora?: Date, fontes?: FontesAlertas): Promise<AlertaPainel[]>;
-export async function carregarAlertas(db: DbOuTx, a: Escopo | Perfil, agora: Date = new Date(), fontes: FontesAlertas = {}): Promise<AlertaPainel[]> {
-  const escopo = typeof a === 'string' ? null : a;
-  const perfil = typeof a === 'string' ? a : a.usuario.perfil;
+export async function carregarAlertas(db: DbOuTx, escopo: Escopo, agora: Date = new Date(), fontes: FontesAlertas = {}): Promise<AlertaPainel[]> {
+  const perfil = escopo.usuario.perfil;
   const ids = alertasDoPerfil(perfil);
   const resultados = await Promise.all(ids.map((id) => calcular(id, db, escopo, perfil, agora, fontes)));
   return ids.flatMap((id, i) => {

@@ -74,7 +74,7 @@ describe('lista e detalhe (spec §6.6)', () => {
     const { c, d, fotos } = await contestacaoTeste();
     await fotoTeste(db, { devolucaoId: d.id, tipo: 'EXTRA' });
     await db.update(contestacoesCanal).set({ evidencias: [fotos[0].id] }).where(eq(contestacoesCanal.id, c.id));
-    const detalhe = await obterContestacao(db, c.id, AGORA);
+    const detalhe = await obterContestacao(db, await criarUsuarioTeste(db, 'GESTOR'), c.id, AGORA);
     expect(detalhe).toMatchObject({
       codigo: d.codigo,
       motivo: 'SRF2',
@@ -87,7 +87,7 @@ describe('lista e detalhe (spec §6.6)', () => {
       ['Foto 3 · unidade 1', false],
       ['Extra', false],
     ]);
-    expect(await obterContestacao(db, '00000000-0000-0000-0000-000000000000')).toBeNull();
+    expect(await obterContestacao(db, await criarUsuarioTeste(db, 'GESTOR'), '00000000-0000-0000-0000-000000000000')).toBeNull();
   });
 });
 
