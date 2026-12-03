@@ -25,7 +25,9 @@ export function PilulaEmpresa({
       <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-destaque text-xs font-bold text-white">
         {iniciais(ativa.nome)}
       </span>
-      <span className="min-w-0 max-w-24 truncate sm:max-w-40">{ativa.nome}</span>
+      <span title={ativa.nome} className="min-w-0 max-w-24 truncate sm:max-w-40">
+        {ativa.nome}
+      </span>
     </>
   );
   const outras = empresas.filter((e) => e.id !== ativa.id);

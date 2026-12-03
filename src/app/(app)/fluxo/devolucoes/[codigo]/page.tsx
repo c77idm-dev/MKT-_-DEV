@@ -15,6 +15,8 @@ import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { voltarPara } from '@/modules/bancada/dominio';
 import { textoDoAviso } from '@/modules/devolucoes/avisos-correcao';
+import { LinhaDoTempo } from '@/components/analise/LinhaDoTempo';
+import { linhaDoTempoDosEventos } from '@/modules/historico/linha-do-tempo-eventos';
 import { obterDetalheDoUsuario } from '@/modules/devolucoes/detalhe';
 import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
 import { AvisoOutraEmpresa } from '@/components/empresas/AvisoOutraEmpresa';
@@ -228,8 +230,18 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
         </>
       )}
 
-      {/* (extra, E34) A linha do tempo da Frente B (substitui o bloco "Histórico" antigo). */}
-      <SecaoHistorico devolucaoId={d.id} codigo={d.codigo} />
+      {/* (extra, E34) A linha do tempo da Frente B (substitui o bloco "Histórico" antigo). A apagada (só o Gestor abre) monta
+          dos eventos já carregados: `linhaDoTempo` filtra as apagadas e voltaria vazia. */}
+      {apagada ? (
+        <section aria-labelledby={`titulo-linha-${d.id}`} className={CARTAO} data-testid="secao-historico">
+          <h2 id={`titulo-linha-${d.id}`} className="mb-3 text-base font-bold">
+            Histórico desta devolução
+          </h2>
+          <LinhaDoTempo itens={linhaDoTempoDosEventos(d.eventos)} />
+        </section>
+      ) : (
+        <SecaoHistorico devolucaoId={d.id} codigo={d.codigo} />
+      )}
 
       {ehGestor && !apagada && d.naoIdentificada && <FormularioIdentificar acao={identificarAcao.bind(null, d.id, d.codigo)} canal={d.canal} unidades={d.itens.length} pedido={d.pedidos[0] ?? ''} />}
       {/* (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido (o cancelar da E24 está dentro, por último). */}
