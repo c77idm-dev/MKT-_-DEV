@@ -135,7 +135,7 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
   const [leituras, setLeituras] = useState<Record<string, ResultadoEan | null>>(() => Object.fromEntries(itens.map((i) => [i.id, leituraInicial(i)])));
 
   // Mídia processando: pede os dados de novo de tempos em tempos (como na conferência da v1).
-  const processando = evidencias.some((e) => e.situacao === 'RECEBIDA' || e.situacao === 'PROCESSANDO');
+  const processando = evidencias.some((e) => e.situacao === 'RECEBIDA' || e.situacao === 'PROCESSANDO') || concluidos.some((c) => !evidencias.some((e) => e.id === c.evidenciaId));
   useEffect(() => {
     if (!processando) return;
     const relogio = window.setInterval(atualizar, 5_000);
@@ -159,7 +159,11 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
   const exigidas = new Set<TipoEvidencia>(fotosExigidasV2({ itens: itensRegra, semDefeito: semDefeito && defeitoVazio }));
   const naFila = envios.length;
   const semSinal = envios.some((e) => e.estado === 'erro' || (e.estado === 'pendente' && e.tentativas > 0));
-  const processandoExigidas = evidencias.filter((e) => e.itemId === null && exigidas.has(e.tipo) && (e.situacao === 'RECEBIDA' || e.situacao === 'PROCESSANDO')).length;
+  // Subiu mas ainda não está pronta no servidor (inclusive a que esta tela acabou de enviar e a página ainda não mostra).
+  const processandoExigidas = FOTOS_DO_PACOTE_V2.filter((t) => {
+    const e = slot(t);
+    return exigidas.has(t) && e.tipo === 'enviada' && !e.pronta;
+  }).length;
   const exigeVideo = videoExigido(videoObrigatorio, itensRegra);
   const editada = devolucao.editadaAposDecisaoEm !== null;
 

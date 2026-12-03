@@ -4,10 +4,12 @@ import { dirname, resolve } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
-import { devolucoes } from '../../src/db/schema';
+import { devolucoes, itensDevolucao } from '../../src/db/schema';
 import { iniciarConferencia } from '../../src/modules/conferencia/trava';
 import type { Canal, MotivoItem } from '../../src/modules/devolucoes/dominio';
 import { receberPorRastreio } from '../../src/modules/devolucoes/recebimento';
+import { FOTOS_DO_PACOTE_V2 } from '../../src/modules/midia/dominio';
+import { criarEvidenciaTeste } from '../helpers/fabricas-conferencia';
 import { criarDevolucaoTeste, criarProdutoTeste } from '../helpers/fabricas';
 import { codigoUnico, comBanco, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
@@ -132,4 +134,75 @@ export async function conferirDevolucao(
   await expect(page.getByRole('status').filter({ hasText: `${codigo} conferida.` })).toBeVisible();
   await page.goto(`/fluxo/devolucoes/${codigo}`);
   await expect(page.getByRole('heading', { level: 1, name: codigo })).toBeVisible();
+}
+
+// --- (extra, E34) Fluxo novo: 12 fotos, envio para o Gestor e "Guardei". ---
+
+/** Os estados do fluxo novo que os e2e da Frente A preparam direto no banco. */
+export type EstadoV2E2e = 'AGUARDANDO_CONFERENCIA' | 'EM_CONFERENCIA' | 'AGUARDANDO_ANALISE' | 'AGUARDANDO_GUARDAR';
+
+/**
+ * Devolução do fluxo NOVO (2) já no estado pedido, na empresa padrão dos e2e (a do Operador do e2e). Criada pela fábrica
+ * antiga e levada ao fluxo 2 antes dos estados novos (a fábrica `criarDevolucaoV2` grava o fluxo do interruptor
+ * FLUXO_DAS_NOVAS, ainda 1 até o integrador virar). Unidades do mesmo produto, com destino quando já decidida.
+ */
+export async function prepararDevolucaoV2(
+  p: { status: EstadoV2E2e; unidades?: number; destino?: 'BOM' | 'PROBLEMA'; empresaId?: string; fotosProntas?: boolean } = { status: 'AGUARDANDO_CONFERENCIA' },
+) {
+  return comBanco(async (db) => {
+    const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
+    const gestor = await usuarioPorEmail(db, USUARIOS_E2E.gestor.email);
+    const sku = codigoUnico('SKU');
+    await criarProdutoTeste(db, { sku, ean: EAN_TESTE, descricao: 'Mouse sem fio de teste' });
+    const rastreio = codigoUnico('V2');
+    const criada = await criarDevolucaoTeste(db, operador, { rastreio, itens: [{ sku, quantidade: p.unidades ?? 1 }] }, p.empresaId);
+    const agora = new Date();
+    const ordem: EstadoV2E2e[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'];
+    const chegou = (e: EstadoV2E2e) => ordem.indexOf(p.status) >= ordem.indexOf(e);
+    await db.update(devolucoes).set({ fluxoVersao: 2 }).where(eq(devolucoes.id, criada.id));
+    await db
+      .update(devolucoes)
+      .set({
+        status: p.status,
+        recebidaEm: agora,
+        recebidaPor: operador.id,
+        ...(chegou('EM_CONFERENCIA') ? { conferenciaIniciadaEm: agora, conferenteId: p.status === 'EM_CONFERENCIA' ? operador.id : null } : {}),
+        ...(chegou('AGUARDANDO_ANALISE') ? { enviadaAnaliseEm: agora, enviadaAnalisePor: operador.id, dadosVersao: 1 } : {}),
+        ...(chegou('AGUARDANDO_GUARDAR') ? { analisadaEm: agora, analisadaPor: gestor.id, decisaoVersao: 1, analiseObservacao: 'Sem uso' } : {}),
+      })
+      .where(eq(devolucoes.id, criada.id));
+    if (chegou('AGUARDANDO_GUARDAR')) {
+      const destino = p.destino ?? 'BOM';
+      await db
+        .update(itensDevolucao)
+        .set({ destino, motivo: destino === 'PROBLEMA' ? 'AVARIADO' : null })
+        .where(eq(itensDevolucao.devolucaoId, criada.id));
+    }
+    if (p.fotosProntas) {
+      for (const tipo of FOTOS_DO_PACOTE_V2) await criarEvidenciaTeste(db, { devolucaoId: criada.id, tipo, situacao: 'PRONTA', usuarioId: operador.id });
+    }
+    return { id: criada.id, codigo: criada.codigo, rastreio, sku };
+  });
+}
+
+/** O Gestor decide (direto no banco, como a fábrica): AGUARDANDO_ANALISE → AGUARDANDO_GUARDAR, com a decisão por unidade. */
+export async function decidirPelaFabrica(devolucaoId: string, destino: 'BOM' | 'PROBLEMA', decisaoVersao = 1) {
+  await comBanco(async (db) => {
+    const gestor = await usuarioPorEmail(db, USUARIOS_E2E.gestor.email);
+    await db
+      .update(itensDevolucao)
+      .set({ destino, motivo: destino === 'PROBLEMA' ? 'AVARIADO' : null })
+      .where(eq(itensDevolucao.devolucaoId, devolucaoId));
+    await db
+      .update(devolucoes)
+      .set({ status: 'AGUARDANDO_GUARDAR', analisadaEm: new Date(), analisadaPor: gestor.id, decisaoVersao })
+      .where(eq(devolucoes.id, devolucaoId));
+  });
+}
+
+/** Tira uma das 12 fotos pela vaga ("Tirar a foto Frente") e espera ela subir. */
+export async function tirarFotoV2(page: Page, rotulo: string, opcoes: { esperar?: boolean } = {}) {
+  const vaga = page.getByRole('group', { name: `Foto ${rotulo}`, exact: true });
+  await vaga.getByLabel(new RegExp(`^(Tirar|Refazer) a foto ${rotulo}$`)).setInputFiles(await fotoDeTeste(`${rotulo}.jpg`));
+  if (opcoes.esperar !== false) await expect(vaga).toContainText(/Enviada|Pronta/, { timeout: 30_000 });
 }

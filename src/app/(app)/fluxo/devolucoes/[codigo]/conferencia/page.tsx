@@ -10,6 +10,7 @@ import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { obterConferenciaComAcesso, type DadosConferencia } from '@/modules/conferencia/leitura';
 import { FLUXO_E34, guardaVencida } from '@/modules/devolucoes/dominio';
+import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
 import { SecaoHistorico } from '../secoes/SecaoHistorico';
 import {
@@ -56,11 +57,19 @@ export default async function PaginaConferencia({ params, searchParams }: Props)
   if (dados.fluxoVersao === FLUXO_E34) {
     const modo = modoDoFluxoNovo(dados, usuario.id);
     if (!modo) redirect(`/fluxo/devolucoes/${dados.codigo}`);
+    // R9-8: aberta de outra empresa (que a pessoa acessa), a tela avisa em vez de dizer "não encontrada".
+    const { ativa } = await empresasEAtiva(usuario);
+    const deOutraEmpresa = ativa !== null && dados.empresaId !== null && ativa.id !== dados.empresaId;
     return (
       <div className="mx-auto flex w-full max-w-md flex-col gap-6">
         <RegistrarServiceWorker />
+        {deOutraEmpresa && (
+          <p role="note" className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-semibold text-atencao">
+            {`Esta devolução é da empresa ${dados.empresaNome ?? ''}.`}
+          </p>
+        )}
         <TelaOperadorV2
-          key={`${dados.status}-${dados.decisaoVersao}`}
+          key={dados.status}
           modo={modo}
           devolucao={{
             id: dados.id,
