@@ -9,7 +9,7 @@ import { MenuAcoesFluxo, type AcaoFluxo } from '@/components/MenuAcoesFluxo';
 import { QuadroFluxo } from '@/components/QuadroFluxo';
 import { AbasVisao } from '@/components/planilha/AbasVisao';
 import { SecaoPlanilha } from '@/components/planilha/SecaoPlanilha';
-import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, VAZIO } from '@/components/estilos';
+import { BOTAO_PRIMARIO, VAZIO } from '@/components/estilos';
 import { IconePlanilha } from '@/components/planilha/IconesPlanilha';
 import { DivisaoEstoque } from '@/components/fiscal/DivisaoEstoque';
 import { CartaoLote } from '@/components/lotes/CartaoLote';
@@ -32,18 +32,11 @@ export const metadata: Metadata = { title: 'Fluxo · Gestão de Devoluções' };
  * Opção C (decisão do usuário em 19/11/2026): o menu "O que você quer fazer?" substitui as 4 entradas soltas no topo
  * (Recebimento, Nova devolução, Retiradas do Full e Planilha Volta ao armazém). Cada perfil vê só o que pode usar;
  * o Fiscal chega às Retiradas do Full ((extra), melhoria 3) e à planilha por aqui.
- * (E29) O Operador não vê o Fluxo (a Bancada é a tela dele); o "Receber pacote" do Gestor abre a Bancada, a Nova
- * devolução é só do Gestor (cadastrar_devolucoes) e a planilha, de quem acompanha.
+ * (E29) O Operador não vê o Fluxo (a Bancada é a tela dele); a Nova devolução é só do Gestor (cadastrar_devolucoes) e a
+ * planilha, de quem acompanha. (E36, decisão do usuário 03/12) O Fluxo é só gestão: o "Receber pacote" saiu daqui
+ * (receber e conferir são do Operador, na Bancada).
  */
 const ACOES_FLUXO: (AcaoFluxo & { permissao: Acao })[] = [
-  {
-    permissao: 'operar_devolucoes',
-    href: '/bancada',
-    quando: 'Chegou um pacote na bancada',
-    rotulo: 'Receber pacote',
-    icone: 'pacote',
-    destaque: true,
-  },
   { permissao: 'cadastrar_devolucoes', href: '/fluxo/devolucoes/nova', quando: 'Vai chegar uma devolução', rotulo: 'Nova devolução', icone: 'mais' },
   { permissao: 'ver_listas', href: '/fluxo/retiradas-full', quando: 'Voltou do armazém do ML', rotulo: 'Retiradas do Full', icone: 'caminhao' },
   {
@@ -115,21 +108,13 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Devoluções</h1>
         <div className="flex flex-wrap items-center gap-3">
-          {/* (extra, E34 D) Na Planilha (computador): os dois atalhos mais usados, conforme as permissões; o menu segue para o resto. */}
-          {visao === 'planilha' && (
-            <>
-              {pode(usuario.perfil, 'operar_devolucoes') && (
-                <Link href="/bancada" className={`${BOTAO_SECUNDARIO} max-md:hidden`}>
-                  Receber pacote
-                </Link>
-              )}
-              {pode(usuario.perfil, 'cadastrar_devolucoes') && (
-                <Link href="/fluxo/devolucoes/nova" className={`${BOTAO_PRIMARIO} max-md:hidden`}>
-                  <IconePlanilha nome="mais" />
-                  Nova devolução
-                </Link>
-              )}
-            </>
+          {/* (extra, E34 D) Na Planilha (computador): o atalho mais usado, conforme as permissões; o menu segue para o resto.
+              (E36) Sem o "Receber pacote": receber é do Operador, na Bancada. */}
+          {visao === 'planilha' && pode(usuario.perfil, 'cadastrar_devolucoes') && (
+            <Link href="/fluxo/devolucoes/nova" className={`${BOTAO_PRIMARIO} max-md:hidden`}>
+              <IconePlanilha nome="mais" />
+              Nova devolução
+            </Link>
           )}
           <MenuAcoesFluxo acoes={acoes} secundario={visao === 'planilha'} />
         </div>

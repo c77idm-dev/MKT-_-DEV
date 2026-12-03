@@ -149,9 +149,9 @@ test('gestor cancela uma devolução pendente no "Corrigir (Gestor) (extra)", co
   await resumo.click();
   await expect(bloco).toHaveAttribute('open', '');
   await expect(bloco.getByRole('heading', { name: 'Cancelar ou marcar como extraviada' })).toBeVisible();
-  await expect(bloco.getByText(/Para registrar a chegada do pacote, use Receber pacote no Fluxo\. \(extra\)/)).toBeVisible();
-  // (E29) O Receber pacote é a Bancada.
-  await expect(bloco.getByRole('link', { name: 'Ir para Receber pacote' })).toHaveAttribute('href', '/bancada');
+  await expect(bloco.getByText(/Quem registra a chegada é o Operador, ao receber o pacote na Bancada\. \(extra\)/)).toBeVisible();
+  // (E36) A tela do Gestor é só gestão: o aviso não leva mais à Bancada.
+  await expect(bloco.locator('a[href="/bancada"]')).toHaveCount(0);
   // Nenhuma opção marcada; o botão é neutro até a escolha e, sem ela, avisa em português.
   await expect(page.getByRole('radio', { name: 'Cancelada' })).not.toBeChecked();
   await expect(page.getByRole('radio', { name: 'Extraviada' })).not.toBeChecked();

@@ -46,12 +46,12 @@ describe('FormularioEncerrar (spec §5.2: Pendente de chegada → Cancelada ou E
     expect(screen.getByRole('heading', { name: 'Cancelar ou marcar como extraviada' })).toBeTruthy();
   });
 
-  it('avisa que não é a chegada e leva ao Receber pacote, que é a Bancada (extra, E29)', () => {
+  it('avisa que não é a chegada e que quem registra é o Operador, sem levar o Gestor à Bancada (E36)', () => {
     montar();
-    const aviso = screen.getByText(/Para registrar a chegada do pacote, use Receber pacote no Fluxo\./);
+    const aviso = screen.getByText(/Quem registra a chegada é o Operador, ao receber o pacote na Bancada\./);
     expect(aviso.textContent).toContain('Isto não registra a chegada.');
     expect(aviso.textContent).toContain('(extra)');
-    expect(screen.getByRole('link', { name: 'Ir para Receber pacote' }).getAttribute('href')).toBe('/bancada');
+    expect(screen.queryByRole('link', { name: /Receber pacote|Bancada/ })).toBeNull();
   });
 
   it('(extra, E29) depois da chegada, a pergunta diz de onde a devolução sai, e o aviso da chegada some', () => {
@@ -61,7 +61,7 @@ describe('FormularioEncerrar (spec §5.2: Pendente de chegada → Cancelada ou E
     ];
     for (const [status, texto] of perguntas) {
       const { unmount } = montar(undefined, status);
-      expect(screen.queryByRole('link', { name: 'Ir para Receber pacote' })).toBeNull();
+      expect(screen.queryByText(/Quem registra a chegada é o Operador/)).toBeNull();
       fireEvent.click(screen.getByRole('radio', { name: 'Cancelada' }));
       escreverMotivo();
       fireEvent.click(screen.getByRole('button', { name: 'Cancelar devolução' }));

@@ -15,12 +15,25 @@ test('do detalhe da devolução: "Iniciar conferência" abre a bancada', async (
   await expect(page.getByRole('heading', { level: 1, name: 'Conferência' })).toBeVisible();
 });
 
-// (E29) As etapas são de quem acompanha: o Gestor, que também confere, chega ao "Conferir pacote" pela etapa 2.
-test('"Conferir pacote" na etapa 2: lê (ou digita) o rastreio e abre a bancada', async ({ page }) => {
+// (E36, decisão do usuário 03/12) A tela do Gestor é só gestão: no detalhe ele vê a situação, sem "Iniciar conferência".
+test('o Gestor vê "Aguardando conferência." no detalhe, sem o "Iniciar conferência" (E36)', async ({ page }) => {
+  const d = await prepararConferencia();
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  await page.goto(`/fluxo/devolucoes/${d.codigo}`);
+  const secao = page.getByRole('region', { name: 'Conferência' });
+  await expect(secao).toContainText('Aguardando conferência.');
+  await expect(secao.getByRole('button', { name: 'Iniciar conferência' })).toHaveCount(0);
+});
+
+// (E36, decisão do usuário 03/12) As etapas são de quem acompanha e não mostram mais "Recebimento" nem "Conferir pacote" (a
+// tela do Gestor é só gestão). "Só esconder": pelo link direto o "Conferir pacote" ainda abre.
+test('"Conferir pacote" fora da etapa 2 (E36): pelo link, lê (ou digita) o rastreio e abre a bancada', async ({ page }) => {
   const d = await prepararConferencia();
   await entrarComo(page, USUARIOS_E2E.gestor);
   await page.goto('/fluxo/etapa/2');
-  await page.getByRole('link', { name: 'Conferir pacote' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('main a[href="/fluxo/conferencia"], main a[href="/bancada"]')).toHaveCount(0);
+  await page.goto('/fluxo/conferencia');
   await expect(page.getByRole('heading', { level: 1, name: 'Conferir pacote' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ler com a câmera' })).toBeVisible();
   await semRolagemLateral(page);

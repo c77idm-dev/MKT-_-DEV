@@ -55,6 +55,15 @@ export function abasVisiveis(perfil: Perfil): Aba[] {
   return ABAS.filter((aba) => pode(perfil, aba.acao) && !(aba.exceto && pode(perfil, aba.exceto)));
 }
 
+/**
+ * (E36, decisão do usuário 03/12/2026) A tela de quem acompanha (o Gestor) mostra só gestão: receber, conferir, fotografar,
+ * guardar e registrar Retirada do Full aparecem só para o Operador. É só a tela ("só esconder"): a permissão
+ * `operar_devolucoes` continua com o Gestor, que ainda consegue pelo link direto.
+ */
+export function mostraOperacao(perfil: Perfil): boolean {
+  return pode(perfil, 'operar_devolucoes') && !pode(perfil, 'acompanhar');
+}
+
 /** (E29) Para onde vão o login, o `/login` com sessão e o `/`: o Operador começa na Bancada; quem acompanha, no Fluxo. */
 export function paginaInicial(perfil: Perfil): '/bancada' | '/fluxo' {
   return pode(perfil, 'acompanhar') ? '/fluxo' : '/bancada';

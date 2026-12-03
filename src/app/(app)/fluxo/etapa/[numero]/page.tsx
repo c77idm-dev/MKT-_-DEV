@@ -25,44 +25,22 @@ export async function generateMetadata({ params }: Pick<Props, 'params'>): Promi
 }
 
 /**
- * Botões do topo de cada etapa (só para quem opera devoluções). (E29) Criar e importar exigem `cadastrar_devolucoes`, e o
- * "Recebimento" abre a Bancada.
+ * Botões do topo de cada etapa. (E29) Criar e importar exigem `cadastrar_devolucoes`. (E36, decisão do usuário 03/12) As
+ * etapas são de quem acompanha, e a tela do Gestor é só gestão: o "Recebimento" e o "Conferir pacote" das etapas 2 e 3
+ * saíram (receber e conferir são do Operador, na Bancada).
  */
 function acoesDaEtapa(numero: number, perfil: Perfil): ReactNode {
-  if (numero === 1) {
-    if (!pode(perfil, 'cadastrar_devolucoes')) return null;
-    return (
-      <>
-        <Link href="/fluxo/devolucoes/nova" className={BOTAO_PRIMARIO}>
-          Nova devolução
-        </Link>
-        <Link href="/importacoes/devolucoes" className={BOTAO_SECUNDARIO}>
-          Importar planilha
-        </Link>
-      </>
-    );
-  }
-  if (!pode(perfil, 'operar_devolucoes')) return null;
-  if (numero === 2) {
-    return (
-      <>
-        <Link href="/bancada" className={BOTAO_PRIMARIO}>
-          Recebimento
-        </Link>
-        <Link href="/fluxo/conferencia" className={BOTAO_SECUNDARIO}>
-          Conferir pacote
-        </Link>
-      </>
-    );
-  }
-  if (numero === 3) {
-    return (
-      <Link href="/fluxo/conferencia" className={BOTAO_PRIMARIO}>
-        Conferir pacote
+  if (numero !== 1 || !pode(perfil, 'cadastrar_devolucoes')) return null;
+  return (
+    <>
+      <Link href="/fluxo/devolucoes/nova" className={BOTAO_PRIMARIO}>
+        Nova devolução
       </Link>
-    );
-  }
-  return null;
+      <Link href="/importacoes/devolucoes" className={BOTAO_SECUNDARIO}>
+        Importar planilha
+      </Link>
+    </>
+  );
 }
 
 export default async function PaginaEtapa({ params, searchParams }: Props) {

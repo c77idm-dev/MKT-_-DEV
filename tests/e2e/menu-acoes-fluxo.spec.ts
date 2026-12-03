@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import { abrirMenuAcoes, ehCelular, entrarComo, semRolagemLateral } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
+// (E36, decisão do usuário 03/12) Sem "Receber pacote": a tela do Gestor é só gestão (receber é do Operador, na Bancada).
 const ACOES = [
-  { rotulo: 'Receber pacote', quando: 'Chegou um pacote na bancada' },
   { rotulo: 'Nova devolução', quando: 'Vai chegar uma devolução' },
   { rotulo: 'Retiradas do Full', quando: 'Voltou do armazém do ML' },
   { rotulo: 'Planilha Volta ao armazém', quando: 'Ver o que volta para venda' },
@@ -15,15 +15,15 @@ const ACOES = [
   { rotulo: 'Apagadas', quando: 'Apagou algo por engano' },
 ];
 
-// (E29) O Operador não tem o Fluxo nem o menu (a Bancada é a tela dele): quem vê as 8 ações (com "Apagadas") é o Gestor.
-test('Gestor: "O que você quer fazer?" mostra as 8 ações, fecha com Esc e "Receber pacote" leva à Bancada (opção C, E29)', async ({
+// (E29) O Operador não tem o Fluxo nem o menu (a Bancada é a tela dele): quem vê as 7 ações (com "Apagadas") é o Gestor.
+test('Gestor: "O que você quer fazer?" mostra as 7 ações (sem "Receber pacote", E36), fecha com Esc e "Nova devolução" abre o cadastro', async ({
   page,
 }, testInfo) => {
   await entrarComo(page, USUARIOS_E2E.gestor);
   const gatilho = page.getByRole('button', { name: 'O que você quer fazer?' });
   expect((await gatilho.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   // As 4 entradas antigas não ficam mais soltas no topo.
-  for (const nome of ['Recebimento', 'Retiradas do Full', 'Planilha Volta ao armazém']) {
+  for (const nome of ['Recebimento', 'Receber pacote', 'Retiradas do Full', 'Planilha Volta ao armazém']) {
     await expect(page.getByRole('link', { name: nome, exact: true })).toHaveCount(0);
   }
 
@@ -61,7 +61,6 @@ test('Gestor: "O que você quer fazer?" mostra as 8 ações, fecha com Esc e "Re
   await expect(menu).toBeHidden();
 
   await abrirMenuAcoes(page);
-  await menu.getByRole('link', { name: 'Receber pacote' }).click();
-  await expect(page).toHaveURL(/\/bancada$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Bancada' })).toBeVisible();
+  await menu.getByRole('link', { name: 'Nova devolução' }).click();
+  await expect(page).toHaveURL(/\/fluxo\/devolucoes\/nova$/);
 });

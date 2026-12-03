@@ -196,3 +196,22 @@ test('o Fiscal vê a lista e a retirada, mas não abre nem confere', async ({ pa
   await expect(page.getByLabel('EAN do produto')).toHaveCount(0);
   await paginaNaoEncontrada(page, '/fluxo/retiradas-full/nova');
 });
+
+// (E36, decisão do usuário 03/12) A tela do Gestor é só gestão: na lista não há o botão de abrir retirada, e a aberta abre só
+// para ver e corrigir (sem bipar nem concluir). "Só esconder": a permissão continua (o link direto da nova ainda abre).
+test('o Gestor vê a retirada aberta sem conferir: sem bipar, sem concluir, com o Corrigir (E36)', async ({ page }) => {
+  const etiqueta = codigoUnico('FULLG');
+  const { codigo } = await comBanco(async (db) => criarRetirada(db, etiqueta, await usuarioPorEmail(db, USUARIOS_E2E.operador.email), await empresaPadraoTeste(db)));
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  await page.goto('/fluxo/retiradas-full');
+  await expect(page.getByRole('heading', { level: 1, name: 'Retiradas do Full' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Retirada do Full', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '← Fluxo' })).toHaveAttribute('href', '/fluxo');
+  await page.getByRole('link', { name: new RegExp(`^${codigo}`) }).click();
+  await expect(page.getByRole('heading', { level: 1, name: codigo })).toBeVisible();
+  await expect(page.getByText('Isto não é devolução: é mercadoria da empresa voltando do Full.')).toBeVisible();
+  await expect(page.getByText(/Confira os itens/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Concluir retirada' })).toHaveCount(0);
+  await expect(page.getByLabel('EAN do produto')).toHaveCount(0);
+  await semRolagemLateral(page);
+});

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { CampoTexto } from '@/components/CampoTexto';
@@ -16,7 +15,6 @@ import {
   BOTAO_SECUNDARIO,
   CAMPO,
   CARTAO,
-  LINK_VOLTAR,
   ROTULO,
 } from '@/components/estilos';
 import { useEnvioFormulario } from '@/components/useEnvioFormulario';
@@ -147,13 +145,10 @@ export function FormularioEncerrar({ acao, status }: { acao: Acao; status: Statu
         Cancelar ou marcar como extraviada
       </h3>
       {status === 'PENDENTE_CHEGADA' && (
-        <div className="flex flex-col rounded-lg bg-destaque-suave px-3 pt-2 text-sm">
-          <p>Isto não registra a chegada. Para registrar a chegada do pacote, use Receber pacote no Fluxo. (extra)</p>
-          {/* (E29) O "Receber pacote" é a Bancada. */}
-          <Link href="/bancada" className={LINK_VOLTAR}>
-            Ir para Receber pacote
-          </Link>
-        </div>
+        // (E36, decisão do usuário 03/12) A tela do Gestor é só gestão: o aviso não leva mais à Bancada.
+        <p className="rounded-lg bg-destaque-suave px-3 py-2 text-sm">
+          Isto não registra a chegada. Quem registra a chegada é o Operador, ao receber o pacote na Bancada. (extra)
+        </p>
       )}
       {/* Durante o envio, a escolha e o motivo ficam travados: a tela mostra o que foi enviado (o FormData já foi lido). */}
       <fieldset

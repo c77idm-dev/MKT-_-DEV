@@ -12,7 +12,7 @@ import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
 import { primeiroValor, valorDaChave } from '@/lib/parametros';
 import { diasParaSumir, textoSomeEm } from '@/modules/apagadas/dominio';
-import { pode } from '@/modules/auth/permissoes';
+import { mostraOperacao, pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
@@ -100,7 +100,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   const apagada = r.apagadaEm !== null;
   const ok = valorDaChave(MENSAGEM_OK, primeiroValor((await searchParams).ok));
   const links = await linksDasEvidencias(r.evidencias);
-  const podeOperar = pode(usuario.perfil, 'operar_devolucoes');
+  // (E36, decisão do usuário 03/12) Conferir a retirada é do Operador: o Gestor abre a aberta só para ver e corrigir.
+  const podeOperar = mostraOperacao(usuario.perfil);
   const aberta = r.situacao === 'ABERTA' && !apagada;
 
   const cabecalho = (
@@ -191,7 +192,10 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3">
       {cabecalho}
-      <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">Isto não é devolução. Confira os itens e guarde no estoque.</p>
+      {/* (E36) A instrução de conferir é para o Operador; o Gestor e o Fiscal só veem que não é devolução. */}
+      <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">
+        {podeOperar ? 'Isto não é devolução. Confira os itens e guarde no estoque.' : 'Isto não é devolução: é mercadoria da empresa voltando do Full.'}
+      </p>
       <section aria-labelledby="titulo-dados" className={CARTAO}>
         <h2 id="titulo-dados" className="sr-only">
           Dados da retirada

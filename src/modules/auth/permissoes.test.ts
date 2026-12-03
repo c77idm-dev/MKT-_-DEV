@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Perfil } from './perfis';
-import { abasVisiveis, pode, paginaInicial, type Acao } from './permissoes';
+import { abasVisiveis, mostraOperacao, pode, paginaInicial, type Acao } from './permissoes';
 
 // Spec §6.9, com a mudança da E29 (o Operador só recebe e confere). Linhas: ação; colunas: Operador, Fiscal, Gestor.
 const MATRIZ_ESPERADA: [Acao, boolean, boolean, boolean][] = [
@@ -40,6 +40,15 @@ describe('abasVisiveis', () => {
       'Produtos e Fornecedores',
       'Configurações',
     ]);
+  });
+});
+
+describe('mostraOperacao (E36, decisão do usuário 03/12)', () => {
+  it('só o Operador vê receber, conferir e guardar na tela; o Gestor continua podendo (link direto), mas não vê', () => {
+    expect(mostraOperacao('OPERADOR')).toBe(true);
+    expect(mostraOperacao('GESTOR')).toBe(false);
+    expect(pode('GESTOR', 'operar_devolucoes')).toBe(true);
+    expect(mostraOperacao('FISCAL')).toBe(false);
   });
 });
 

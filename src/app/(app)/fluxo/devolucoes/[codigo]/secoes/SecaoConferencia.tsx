@@ -4,7 +4,7 @@ import { BotaoDossie } from '@/components/dossie/BotaoDossie';
 import { ALERTA_ATENCAO, BOTAO_PRIMARIO, CARTAO } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
-import { pode } from '@/modules/auth/permissoes';
+import { mostraOperacao, pode } from '@/modules/auth/permissoes';
 import { obterConferencia, type DadosConferencia, type EvidenciaConferencia } from '@/modules/conferencia/leitura';
 import { ROTULO_DESTINO, ROTULO_MOTIVO, ROTULO_STATUS_ITEM, type StatusDevolucao } from '@/modules/devolucoes/dominio';
 import { ROTULO_EVIDENCIA, ROTULO_SITUACAO_PROCESSAMENTO } from '@/modules/midia/dominio';
@@ -87,6 +87,8 @@ export async function SecaoConferencia({ devolucaoId, codigo, status, usuario }:
   if (!d || (ANTES_DA_CHEGADA.includes(status) && d.evidencias.length === 0)) return null;
   const links = await linksDasEvidencias(d.evidencias);
   const podeConferir = pode(usuario.perfil, 'operar_devolucoes');
+  // (E36, decisão do usuário 03/12) O "Iniciar conferência" só aparece para o Operador: a tela do Gestor é só gestão.
+  const mostraIniciar = mostraOperacao(usuario.perfil);
   const ehGestor = pode(usuario.perfil, 'administrar');
   const souConferente = d.conferenteId === usuario.id;
 
@@ -104,7 +106,7 @@ export async function SecaoConferencia({ devolucaoId, codigo, status, usuario }:
       {status === 'AGUARDANDO_CONFERENCIA' && podeConferir && d.naoIdentificada && d.itens.length === 0 && (
         <p className={ALERTA_ATENCAO}>Pacote não identificado: o Gestor identifica o pedido antes da conferência.</p>
       )}
-      {status === 'AGUARDANDO_CONFERENCIA' && podeConferir && d.itens.length > 0 && (
+      {status === 'AGUARDANDO_CONFERENCIA' && mostraIniciar && d.itens.length > 0 && (
         <FormularioIniciarConferencia acao={iniciarConferenciaAcao.bind(null, devolucaoId, codigo)} />
       )}
       {status === 'EM_CONFERENCIA' && souConferente && (

@@ -191,13 +191,16 @@ test('(Apagadas) o rastreio de uma devolução apagada dá "De onde veio este pa
   expect(apagada).toEqual({ status: 'PENDENTE_CHEGADA', recebidaEm: null });
 });
 
-test('Gestor: o menu "Receber pacote" abre a Bancada, com a volta ao Fluxo', async ({ page }) => {
+// (E36, decisão do usuário 03/12) A tela do Gestor é só gestão: sem "Receber pacote". "Só esconder": a permissão continua, e
+// pelo link direto a Bancada ainda abre, com a volta ao Fluxo.
+test('Gestor: sem "Receber pacote" no Fluxo (E36); pelo link direto a Bancada abre, com a volta ao Fluxo', async ({ page }) => {
   await entrarComo(page, USUARIOS_E2E.gestor);
   const nav = page.getByRole('navigation', { name: 'Seções' });
   await expect(nav.getByRole('link', { name: 'Bancada' })).toHaveCount(0);
+  await expect(page.locator('main a[href="/bancada"]')).toHaveCount(0);
   const menu = await abrirMenuAcoes(page);
-  await menu.getByRole('link', { name: 'Receber pacote' }).click();
-  await expect(page).toHaveURL(/\/bancada$/);
+  await expect(menu.getByRole('link', { name: 'Receber pacote' })).toHaveCount(0);
+  await page.goto('/bancada');
   await expect(page.getByRole('heading', { level: 1, name: 'Bancada' })).toBeVisible();
   const chegou = page.getByRole('button', { name: 'Chegou um pacote' });
   await aguardarHidratacao(chegou);
