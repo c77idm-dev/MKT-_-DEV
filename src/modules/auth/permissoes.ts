@@ -7,7 +7,12 @@ export type Acao =
   | 'cadastrar_devolucoes'
   | 'gerir_fiscal'
   | 'gerir_catalogo'
-  | 'administrar';
+  | 'administrar'
+  /** (extra, E34) */
+  | 'analisar_devolucoes'
+  | 'conversar_devolucoes'
+  | 'resolver_conversa'
+  | 'gerir_empresas';
 
 /**
  * Spec §6.9, com a mudança da E29 (extra, 27/11): o Operador só recebe e confere, na Bancada.
@@ -23,6 +28,10 @@ const MATRIZ: Record<Acao, readonly Perfil[]> = {
   gerir_fiscal: ['FISCAL', 'GESTOR'],
   gerir_catalogo: ['FISCAL', 'GESTOR'],
   administrar: ['GESTOR'],
+  analisar_devolucoes: ['GESTOR'],
+  conversar_devolucoes: ['OPERADOR', 'GESTOR'],
+  resolver_conversa: ['GESTOR'],
+  gerir_empresas: ['GESTOR'],
 };
 
 export function pode(perfil: Perfil, acao: Acao): boolean {

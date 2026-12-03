@@ -4,7 +4,10 @@ import type { ItemVendaML } from '../../conectores/marketplace/mercadolivre/tipo
 import { SITUACOES_CONTA, STATUS_CONTESTACAO } from '../../modules/mercado-livre/dominio';
 import type { AfetaReputacao, CondicaoTriagem, RespostaPendente, SituacaoDinheiro } from '../../modules/mercado-livre/dominio';
 import { usuarios } from './auth';
+import { contasBitbrain } from './contas-bitbrain';
 import { canalEnum, devolucoes } from './devolucoes';
+
+export { contasBitbrain };
 
 export const situacaoContaEnum = pgEnum('situacao_conta', SITUACOES_CONTA);
 export const statusContestacaoEnum = pgEnum('status_contestacao', STATUS_CONTESTACAO);
@@ -101,23 +104,6 @@ export const motivosReclamacaoMl = pgTable('motivos_reclamacao_ml', {
   id: text('id').primaryKey(),
   nome: text('nome').notNull(),
   consultadoEm: timestamp('consultado_em', { withTimezone: true }).notNull(),
-});
-
-/** Contas do ML que o Bitbrain tem (integração de 18/11, §4.3). O Gestor marca as que mandam devoluções para a bancada. */
-export const contasBitbrain = pgTable('contas_bitbrain', {
-  /** O account_key do Bitbrain (ex.: "megadino"). */
-  empresa: text('empresa').primaryKey(),
-  nome: text('nome').notNull(),
-  sellerId: text('seller_id').notNull(),
-  /** Nenhuma vem marcada (B3). */
-  recebeDevolucoes: boolean('recebe_devolucoes').notNull().default(false),
-  /** D2: false = sumiu da lista do Bitbrain (ou ele disse "empresa sem conta do ML"). Nunca é apagada. */
-  disponivel: boolean('disponivel').notNull().default(true),
-  /** Última varredura bem-sucedida desta conta: alerta "sincronização parada" por conta (spec §11). */
-  ultimaSincronizacaoEm: timestamp('ultima_sincronizacao_em', { withTimezone: true }),
-  /** Quando e por quem a marcação mudou. */
-  atualizadaEm: timestamp('atualizada_em', { withTimezone: true }).notNull().defaultNow(),
-  atualizadaPor: uuid('atualizada_por').references(() => usuarios.id, { onDelete: 'set null' }),
 });
 
 /**

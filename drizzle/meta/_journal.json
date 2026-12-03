@@ -155,6 +155,41 @@
       "when": 1796063406316,
       "tag": "0021_dividir_item",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796307263080,
+      "tag": "0022_empresas",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796307264080,
+      "tag": "0023_empresas_dados",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796307265080,
+      "tag": "0024_enums_fluxo",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796307266080,
+      "tag": "0025_analise_devolucao",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796307267080,
+      "tag": "0026_chat",
+      "breakpoints": true
     }
   ]
 }

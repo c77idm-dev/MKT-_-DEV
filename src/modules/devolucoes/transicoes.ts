@@ -11,12 +11,24 @@ type Regra = { de: StatusDevolucao | null; para: StatusDevolucao; atores: readon
 const QUEM_OPERA: readonly Ator[] = ['OPERADOR', 'GESTOR'];
 
 /** (extra, E29) As etapas depois da chegada e antes da NF, onde o Gestor desfaz a chegada. */
-const ANTES_DA_NF: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'AGUARDANDO_NF'];
+const ANTES_DA_NF: readonly StatusDevolucao[] = [
+  'AGUARDANDO_CONFERENCIA',
+  'EM_CONFERENCIA',
+  'AGUARDANDO_ANALISE',
+  'AGUARDANDO_GUARDAR',
+  'AGUARDANDO_NF',
+];
 /**
  * (extra, E29; decisão do usuário de 30/11) Onde o Gestor cancela ou extravia depois da chegada: só com a conferência
  * por terminar. Em Aguardando NF as unidades já estão no estoque: reabre-se a conferência antes de cancelar.
  */
-const CONFERENCIA_POR_TERMINAR: readonly StatusDevolucao[] = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA'];
+const CONFERENCIA_POR_TERMINAR: readonly StatusDevolucao[] = [
+  'AGUARDANDO_CONFERENCIA',
+  'EM_CONFERENCIA',
+  // (E34) No AGUARDANDO_GUARDAR o produto ainda não foi guardado: cancelar continua valendo.
+  'AGUARDANDO_ANALISE',
+  'AGUARDANDO_GUARDAR',
+];
 
 /** Tabela da spec §5.2. Qualquer mudança fora dela é recusada no servidor. */
 export const REGRAS_TRANSICAO: readonly Regra[] = [
@@ -38,6 +50,18 @@ export const REGRAS_TRANSICAO: readonly Regra[] = [
   // (extra, emenda E29) Corrigir (Gestor), só antes da NF autorizada (o serviço confere a NF):
   // - reabrir a conferência (`reabrirConferencia`);
   { de: 'AGUARDANDO_NF', para: 'AGUARDANDO_CONFERENCIA', atores: ['GESTOR'] },
+  // (extra, E34) Reabrir vale também antes de o Operador guardar.
+  { de: 'AGUARDANDO_ANALISE', para: 'AGUARDANDO_CONFERENCIA', atores: ['GESTOR'] },
+  { de: 'AGUARDANDO_GUARDAR', para: 'AGUARDANDO_CONFERENCIA', atores: ['GESTOR'] },
+  // (extra, E34) Fluxo novo: o serviço exige fluxo_versao = 2.
+  { de: 'EM_CONFERENCIA', para: 'AGUARDANDO_ANALISE', atores: QUEM_OPERA },
+  { de: 'AGUARDANDO_ANALISE', para: 'AGUARDANDO_GUARDAR', atores: ['GESTOR'] },
+  // Edição de "Ausente" depois da decisão, ou o Gestor desfaz a decisão.
+  { de: 'AGUARDANDO_GUARDAR', para: 'AGUARDANDO_ANALISE', atores: QUEM_OPERA },
+  // O "Guardei" (a resposta ao ML sai aqui).
+  { de: 'AGUARDANDO_GUARDAR', para: 'AGUARDANDO_NF', atores: QUEM_OPERA },
+  // `pedirCorrecao` (Gestor): foto ruim ou vídeo faltando volta ao Operador.
+  { de: 'AGUARDANDO_ANALISE', para: 'EM_CONFERENCIA', atores: ['GESTOR'] },
   // - desfazer a chegada (`desfazerChegada`): volta a esperar o pacote, ou à No CD quando a chegada veio de lá (E25);
   // - cancelar ou marcar como extraviada antes de a conferência terminar (`encerrarPendente`, que estende a E24).
   ...ANTES_DA_NF.flatMap((de) =>

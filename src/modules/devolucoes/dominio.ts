@@ -36,6 +36,10 @@ export const STATUS_DEVOLUCAO = [
   'CANCELADA',
   'EXTRAVIADA',
   'NO_CD_MARKETPLACE',
+  /** (extra, E34) Operador enviou as 12 fotos e os dados; o Gestor decide Bom ou Problema. Novos valores ficam no fim (ordem física do enum). */
+  'AGUARDANDO_ANALISE',
+  /** (extra, E34) O Gestor decidiu; o Operador guarda no estoque ("Guardei"). */
+  'AGUARDANDO_GUARDAR',
 ] as const;
 export type StatusDevolucao = (typeof STATUS_DEVOLUCAO)[number];
 export const ROTULO_STATUS: Record<StatusDevolucao, string> = {
@@ -47,6 +51,8 @@ export const ROTULO_STATUS: Record<StatusDevolucao, string> = {
   CANCELADA: 'Cancelada',
   EXTRAVIADA: 'Extraviada',
   NO_CD_MARKETPLACE: 'No CD do marketplace',
+  AGUARDANDO_ANALISE: 'Aguardando análise do Gestor',
+  AGUARDANDO_GUARDAR: 'Aguardando guardar',
 };
 export function ehStatus(texto: string): texto is StatusDevolucao {
   return (STATUS_DEVOLUCAO as readonly string[]).includes(texto);
@@ -84,6 +90,8 @@ export const ETAPA_DO_STATUS: Partial<Record<StatusDevolucao, number>> = {
   PENDENTE_CHEGADA: 1,
   AGUARDANDO_CONFERENCIA: 2,
   EM_CONFERENCIA: 3,
+  AGUARDANDO_ANALISE: 3,
+  AGUARDANDO_GUARDAR: 3,
   AGUARDANDO_NF: 4,
 };
 
@@ -119,3 +127,14 @@ export const ROTULO_MOTIVO: Record<MotivoItem, string> = {
   AUSENTE: 'Ausente',
   OUTRO: 'Outro',
 };
+
+/**
+ * (extra, E34) Fluxo da devolução: 1 = antigo (o Operador decide Bom/Problema na conferência); 2 = E34 (12 fotos, o Gestor
+ * decide, o Operador guarda). As anteriores à E34 ficam em 1; as novas nascem em 2. A Retirada do Full segue o fluxo antigo.
+ */
+export const FLUXO_ANTIGO = 1;
+export const FLUXO_E34 = 2;
+export type FluxoVersao = typeof FLUXO_ANTIGO | typeof FLUXO_E34;
+
+/** (extra, E34) Status em que o Gestor decide ou o Operador guarda: a etapa 3 do quadro tem três status. */
+export const STATUS_ANALISE_E_GUARDA = ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const satisfies readonly StatusDevolucao[];

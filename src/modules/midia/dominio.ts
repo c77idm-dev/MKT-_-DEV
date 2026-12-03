@@ -7,6 +7,22 @@ export const TIPOS_EVIDENCIA = [
   'FOTO_4_CODIGO_SERIAL',
   'VIDEO_PROVA',
   'EXTRA',
+  // (extra, E34) As 12 fotos por pacote e a foto do chat. Novos valores ficam no fim (ordem física do enum).
+  'PROD_FRENTE',
+  'PROD_VERSO',
+  'PROD_LADO_E',
+  'PROD_LADO_D',
+  'PROD_TOPO',
+  'PROD_BASE',
+  'PROD_EMBALAGEM',
+  'PROD_DEFEITO',
+  'ETIQ_1',
+  'ETIQ_2',
+  'ETIQ_3',
+  'CODIGO_BARRAS',
+  'CHAT',
+  /** (extra, E34) A foto do comprovante de que guardou (uma por devolução, pode ser refeita; exigida no "Guardei"). */
+  'GUARDADO',
 ] as const;
 export type TipoEvidencia = (typeof TIPOS_EVIDENCIA)[number];
 
@@ -18,6 +34,20 @@ export const ROTULO_EVIDENCIA: Record<TipoEvidencia, string> = {
   FOTO_4_CODIGO_SERIAL: 'Foto 4',
   VIDEO_PROVA: 'Vídeo de Prova',
   EXTRA: 'Extra',
+  PROD_FRENTE: 'Frente',
+  PROD_VERSO: 'Verso',
+  PROD_LADO_E: 'Lado E',
+  PROD_LADO_D: 'Lado D',
+  PROD_TOPO: 'Topo',
+  PROD_BASE: 'Base',
+  PROD_EMBALAGEM: 'Embalagem',
+  PROD_DEFEITO: 'Defeito',
+  ETIQ_1: 'Etiq. 1',
+  ETIQ_2: 'Etiq. 2',
+  ETIQ_3: 'Etiq. 3',
+  CODIGO_BARRAS: 'Código',
+  CHAT: 'Foto do chat',
+  GUARDADO: 'Foto do guardado',
 };
 
 /** O que cada evidência mostra (spec §6.3). */
@@ -28,6 +58,20 @@ export const DESCRICAO_EVIDENCIA: Record<TipoEvidencia, string> = {
   FOTO_4_CODIGO_SERIAL: 'Código de barras, nº de série (S/N) e lote/validade',
   VIDEO_PROVA: 'Vídeo contínuo do teste de funcionamento ou do defeito/avaria',
   EXTRA: 'Foto adicional',
+  PROD_FRENTE: 'Produto: frente',
+  PROD_VERSO: 'Produto: verso',
+  PROD_LADO_E: 'Produto: lado esquerdo',
+  PROD_LADO_D: 'Produto: lado direito',
+  PROD_TOPO: 'Produto: topo',
+  PROD_BASE: 'Produto: base',
+  PROD_EMBALAGEM: 'Estado da embalagem',
+  PROD_DEFEITO: 'Defeito ou avaria (opcional se não há defeito)',
+  ETIQ_1: 'Etiqueta 1',
+  ETIQ_2: 'Etiqueta 2',
+  ETIQ_3: 'Etiqueta 3',
+  CODIGO_BARRAS: 'Código de barras',
+  CHAT: 'Foto enviada na conversa com o Gestor',
+  GUARDADO: 'Comprovante: o produto guardado no estoque',
 };
 
 /** Fotos 1 e 2 e o Vídeo de Prova são do pacote; Fotos 3 e 4 são de cada unidade (spec §3, "Evidências"). */
@@ -62,3 +106,42 @@ export const DURACAO_LINK_SEGUNDOS = 600;
 
 /** Melhoria 2: fotos da avaria (EXTRA) por unidade. */
 export const LIMITE_EXTRA_POR_UNIDADE = 6;
+
+/** (extra, E34) As 12 fotos por pacote, na ordem da tela: 8 do produto, 3 da etiqueta, 1 do código de barras. */
+export const FOTOS_DO_PACOTE_V2 = [
+  'PROD_FRENTE',
+  'PROD_VERSO',
+  'PROD_LADO_E',
+  'PROD_LADO_D',
+  'PROD_TOPO',
+  'PROD_BASE',
+  'PROD_EMBALAGEM',
+  'PROD_DEFEITO',
+  'ETIQ_1',
+  'ETIQ_2',
+  'ETIQ_3',
+  'CODIGO_BARRAS',
+] as const satisfies readonly TipoEvidencia[];
+export type FotoDoPacoteV2 = (typeof FOTOS_DO_PACOTE_V2)[number];
+export const LIMITE_FOTOS_V2 = 12;
+/** Fotos de chat por devolução. */
+export const LIMITE_CHAT_FOTOS_POR_DEVOLUCAO = 30;
+
+export function ehFotoDoPacoteV2(tipo: string): tipo is FotoDoPacoteV2 {
+  return (FOTOS_DO_PACOTE_V2 as readonly string[]).includes(tipo);
+}
+
+/** Tipo de foto da conversa: não conta nas 12, no dossiê nem em "desfazer a chegada". */
+export function ehFotoDoChat(tipo: string): boolean {
+  return tipo === 'CHAT';
+}
+
+/**
+ * (extra, E34, revisão de segurança) Lista FECHADA de tipos de upload por versão do fluxo; o que não está na lista é recusado.
+ * Fluxo 1 (antigo): os tipos da spec. Fluxo 2: os do E34 mais Vídeo de Prova e a foto EXTRA da avaria por unidade.
+ * O chat tem autorizador próprio (`CHAT` só nele).
+ */
+export function tiposAceitosPorFluxo(fluxoVersao: number): readonly TipoEvidencia[] {
+  if (fluxoVersao === 2) return [...FOTOS_DO_PACOTE_V2, 'GUARDADO', 'VIDEO_PROVA', 'EXTRA'];
+  return ['FOTO_1_ETIQUETA', 'FOTO_2_EMBALAGEM', 'FOTO_3_PRODUTO', 'FOTO_4_CODIGO_SERIAL', 'VIDEO_PROVA', 'EXTRA'];
+}

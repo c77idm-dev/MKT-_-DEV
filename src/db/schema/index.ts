@@ -11,3 +11,5 @@ export * from './mercado-livre';
 export * from './notificacoes';
 export * from './acabamento';
 export * from './retiradas';
+export * from './empresas';
+export * from './chat';

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, check, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { SITUACOES_PROCESSAMENTO, TIPOS_EVIDENCIA } from '../../modules/midia/dominio';
 import { usuarios } from './auth';
 import { devolucoes, itensDevolucao } from './devolucoes';
@@ -41,16 +41,22 @@ export const evidencias = pgTable(
     enviadoPor: uuid('enviado_por').references(() => usuarios.id, { onDelete: 'set null' }),
     enviadoEm: timestamp('enviado_em', { withTimezone: true }).notNull().defaultNow(),
     processadoEm: timestamp('processado_em', { withTimezone: true }),
+    /**
+     * (extra, E34) Foto da conversa (tipo CHAT). Coluna não-enum de propósito: o predicado do índice parcial abaixo tem que ser
+     * IMMUTABLE e o cast enum para text é STABLE.
+     */
+    origemChat: boolean('origem_chat').notNull().default(false),
   },
   (t) => [
     index('evidencias_devolucao_idx').on(t.devolucaoId),
     index('evidencias_retirada_idx').on(t.retiradaId),
-    uniqueIndex('evidencias_pacote_tipo_uq').on(t.devolucaoId, t.tipo).where(sql`"item_id" is null and "tipo" <> 'EXTRA'`),
+    uniqueIndex('evidencias_pacote_tipo_uq').on(t.devolucaoId, t.tipo).where(sql`"item_id" is null and "tipo" <> 'EXTRA' and not "origem_chat"`),
     // Melhoria 2: várias fotos da avaria (EXTRA) por unidade.
     uniqueIndex('evidencias_item_tipo_uq').on(t.itemId, t.tipo).where(sql`"item_id" is not null and "tipo" <> 'EXTRA'`),
     // Melhoria 3: fotos da retirada do Full (etiqueta e uma por item).
     uniqueIndex('evidencias_retirada_tipo_uq').on(t.retiradaId, t.tipo).where(sql`"retirada_id" is not null and "item_retirada_id" is null`),
     uniqueIndex('evidencias_item_retirada_tipo_uq').on(t.itemRetiradaId, t.tipo).where(sql`"item_retirada_id" is not null`),
+    check('evidencias_origem_chat', sql`not "origem_chat" or "tipo"::text = 'CHAT'`),
     check('evidencias_dono', sql`num_nonnulls("devolucao_id", "retirada_id") = 1`),
     check('evidencias_item_retirada', sql`"item_retirada_id" is null or ("retirada_id" is not null and "item_id" is null)`),
     check(

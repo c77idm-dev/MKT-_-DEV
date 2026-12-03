@@ -48,4 +48,6 @@ export const TOM_DO_STATUS: Record<StatusDevolucao, TomSelo> = {
   CANCELADA: 'erro',
   EXTRAVIADA: 'erro',
   NO_CD_MARKETPLACE: 'atencao',
+  AGUARDANDO_ANALISE: 'destaque',
+  AGUARDANDO_GUARDAR: 'destaque',
 };

@@ -35,6 +35,8 @@ export const ROTULO_SITUACAO_PLANILHA: Record<SituacaoPlanilha, string> = {
   CANCELADA: 'Cancelada',
   EXTRAVIADA: 'Extraviada',
   NO_CD_MARKETPLACE: 'No CD do marketplace',
+  AGUARDANDO_ANALISE: 'Aguardando análise do Gestor',
+  AGUARDANDO_GUARDAR: 'Aguardando guardar',
   RF_ABERTA: 'Retirada aberta',
   RF_CONFERIDA: 'Retirada conferida',
 };
@@ -73,6 +75,8 @@ export const GRUPO_DA_SITUACAO: Record<SituacaoPlanilha, Grupo> = {
   AGUARDANDO_CONFERENCIA: 'PENDENTES',
   NO_CD_MARKETPLACE: 'PENDENTES',
   EM_CONFERENCIA: 'EM_ANDAMENTO',
+  AGUARDANDO_ANALISE: 'EM_ANDAMENTO',
+  AGUARDANDO_GUARDAR: 'EM_ANDAMENTO',
   AGUARDANDO_NF: 'EM_ANDAMENTO',
   RF_ABERTA: 'EM_ANDAMENTO',
   CONCLUIDA: 'CONCLUIDAS',
@@ -94,6 +98,8 @@ export const TOM_DA_SITUACAO: Record<SituacaoPlanilha, 'erro' | 'atencao' | 'des
   CANCELADA: 'erro',
   EXTRAVIADA: 'erro',
   NO_CD_MARKETPLACE: 'atencao',
+  AGUARDANDO_ANALISE: 'destaque',
+  AGUARDANDO_GUARDAR: 'destaque',
   RF_ABERTA: 'destaque',
   RF_CONFERIDA: 'bom',
 };

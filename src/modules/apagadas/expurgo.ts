@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { contestacoesCanal, devolucoes, eventosHistorico, evidencias, itensDevolucao, notasFiscais, notasVenda, retiradasFull } from '@/db/schema';
 import { mensagemDoErro } from '@/lib/log';
@@ -40,6 +40,8 @@ async function apagarArquivos(arquivos: Arquivo[], alvo: Record<string, string>)
 
 async function apagarEventos(tx: DbOuTx, entidade: string, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
+  // (E34) O gatilho eventos_historico_imutavel só deixa apagar histórico por aqui (ligado só nesta transação).
+  await tx.execute(sql`select set_config('app.expurgo', 'on', true)`);
   await tx.delete(eventosHistorico).where(and(eq(eventosHistorico.entidade, entidade), inArray(eventosHistorico.entidadeId, ids)));
 }
 

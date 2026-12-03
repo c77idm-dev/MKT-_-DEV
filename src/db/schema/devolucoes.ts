@@ -7,9 +7,11 @@ import {
   index,
   integer,
   pgEnum,
+  smallint,
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   type AnyPgColumn,
@@ -18,6 +20,7 @@ import { CANAIS, DESTINOS_ITEM, MOTIVOS_ITEM, ORIGENS, STATUS_DEVOLUCAO, STATUS_
 import { RESULTADOS_FORNECEDOR } from '../../modules/lotes/dominio';
 import { usuarios } from './auth';
 import { produtos } from './catalogo';
+import { empresas } from './empresas';
 import { lotes } from './lotes';
 
 export const canalEnum = pgEnum('canal', CANAIS);
@@ -78,6 +81,28 @@ export const devolucoes = pgTable(
     apagadaPor: uuid('apagada_por').references(() => usuarios.id, { onDelete: 'set null' }),
     /** (extra, E29) A tarefa dos 90 dias já apagou de vez o conteúdo; na do ML fica só a linha mínima, escondida. */
     expurgadaEm: timestamp('expurgada_em', { withTimezone: true }),
+    /**
+     * (extra, E34) A empresa dona do pacote. Nula só até a migração 0028 (empresa obrigatória, E34.1): as 0022 a 0027 são
+     * aditivas para a imagem anterior continuar funcionando. Sem `.notNull()` de propósito.
+     */
+    empresaId: uuid('empresa_id').references(() => empresas.id, { onDelete: 'restrict' }),
+    /** (extra, E34) 1 = fluxo antigo (Operador decide); 2 = E34. As existentes ficam 1 (a 0025 cria com default 1 e troca para 2). */
+    fluxoVersao: smallint('fluxo_versao').notNull().default(2),
+    enviadaAnaliseEm: timestamp('enviada_analise_em', { withTimezone: true }),
+    enviadaAnalisePor: uuid('enviada_analise_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    /** Sobe a cada envio e a cada edição do Operador: o Gestor decide sobre a versão que viu. */
+    dadosVersao: integer('dados_versao').notNull().default(0),
+    /** Sobe a cada decisão do Gestor: o "Guardei" leva a versão que o Operador viu. */
+    decisaoVersao: integer('decisao_versao').notNull().default(0),
+    analisadaEm: timestamp('analisada_em', { withTimezone: true }),
+    analisadaPor: uuid('analisada_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    analiseObservacao: text('analise_observacao'),
+    editadaAposDecisaoEm: timestamp('editada_apos_decisao_em', { withTimezone: true }),
+    guardadaEm: timestamp('guardada_em', { withTimezone: true }),
+    guardadaPor: uuid('guardada_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    /** `pedirCorrecao` (Gestor): o motivo mostrado ao Operador; zerado ao reenviar. */
+    correcaoPedidaMotivo: text('correcao_pedida_motivo'),
+    correcaoPedidaEm: timestamp('correcao_pedida_em', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('devolucoes_canal_externa_uq').on(t.canal, t.devolucaoExternaId),
@@ -86,6 +111,21 @@ export const devolucoes = pgTable(
     /** A sobreposição (&&) de codigosAtivosPorPedido roda a cada devolução criada ou linha importada. */
     index('devolucoes_pedidos_externos_gin').using('gin', t.pedidosExternos),
     check('devolucoes_canal_obrigatorio', sql`"canal" is not null or "nao_identificada"`),
+    // (extra, E34) Chave composta, alvo das FKs de conversas e mensagens (a empresa nunca diverge da devolução).
+    unique('devolucoes_id_empresa_uq').on(t.id, t.empresaId),
+    index('devolucoes_empresa_status_idx').on(t.empresaId, t.status),
+    index('devolucoes_empresa_criada_idx').on(t.empresaId, t.criadaEm.desc()),
+    index('devolucoes_enviada_analise_por_idx').on(t.enviadaAnalisePor),
+    index('devolucoes_analisada_por_idx').on(t.analisadaPor),
+    index('devolucoes_guardada_por_idx').on(t.guardadaPor),
+    // Status novos comparados como texto: o enum novo só vale depois do commit da migração (contrato §0 item 6).
+    check('devolucoes_fluxo_versao', sql`"fluxo_versao" in (1, 2)`),
+    check('devolucoes_versoes', sql`"dados_versao" >= 0 and "decisao_versao" >= 0`),
+    check('devolucoes_analise_observacao', sql`"analise_observacao" is null or char_length("analise_observacao") <= 500`),
+    check('devolucoes_correcao_motivo', sql`"correcao_pedida_motivo" is null or char_length("correcao_pedida_motivo") <= 500`),
+    check('devolucoes_fluxo_estados_v2', sql`"status"::text not in ('AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR') or "fluxo_versao" = 2`),
+    check('devolucoes_guardar_decidida', sql`"status"::text <> 'AGUARDANDO_GUARDAR' or "analisada_em" is not null`),
+    check('devolucoes_analise_enviada', sql`"status"::text not in ('AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR') or "enviada_analise_em" is not null`),
   ],
 );
 

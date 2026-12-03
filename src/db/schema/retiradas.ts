@@ -4,6 +4,7 @@ import { SITUACOES_RETIRADA } from '../../modules/retiradas/dominio';
 import { usuarios } from './auth';
 import { produtos } from './catalogo';
 import { destinoItemEnum, motivoItemEnum } from './devolucoes';
+import { empresas } from './empresas';
 
 export const situacaoRetiradaEnum = pgEnum('situacao_retirada_full', SITUACOES_RETIRADA);
 
@@ -31,8 +32,11 @@ export const retiradasFull = pgTable(
     /** (extra, emenda E29) Apagar esconde, não exclui (`retiradaVisivel`); o Gestor restaura pela lista Apagadas. */
     apagadaEm: timestamp('apagada_em', { withTimezone: true }),
     apagadaPor: uuid('apagada_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    /** (extra, E34) A empresa dona da retirada; nula só até a 0028 (E34.1). */
+    empresaId: uuid('empresa_id').references(() => empresas.id, { onDelete: 'restrict' }),
   },
   (t) => [
+    index('retiradas_full_empresa_situacao_idx').on(t.empresaId, t.situacao),
     index('retiradas_full_etiqueta_idx').on(t.codigoEtiqueta),
     check('retiradas_full_concluida', sql`("situacao" = 'CONFERIDA') = ("concluida_em" is not null)`),
   ],
