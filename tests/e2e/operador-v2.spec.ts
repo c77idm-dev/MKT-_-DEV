@@ -34,7 +34,7 @@ async function fotoGuardadoPronta(devolucaoId: string) {
 
 test('jornada: 12 fotos (com 11 não envia), envio ao Gestor, decisão, foto do guardado e "Guardei no estoque"', async ({ page }) => {
   test.setTimeout(300_000);
-  const d = await prepararDevolucaoV2({ status: 'AGUARDANDO_CONFERENCIA' });
+  const d = await prepararDevolucaoV2({ status: 'AGUARDANDO_CONFERENCIA', naFrenteDaFila: true });
   await entrarComo(page, USUARIOS_E2E.operador);
   const item = page.getByRole('region', { name: /^Esperando conferência/ }).getByRole('listitem').filter({ hasText: d.codigo });
   const conferir = item.getByRole('button', { name: `Conferir ${d.codigo}` });
@@ -153,7 +153,7 @@ test('Operador de duas empresas: as abas mostram só a empresa ativa, cada uma c
     await vincularUsuarioEmpresa(db, op.id, zeta);
     return { padrao, zeta };
   });
-  const a = await prepararDevolucaoV2({ status: 'AGUARDANDO_CONFERENCIA', empresaId: padrao });
+  const a = await prepararDevolucaoV2({ status: 'AGUARDANDO_CONFERENCIA', empresaId: padrao, naFrenteDaFila: true });
   const z = await prepararDevolucaoV2({ status: 'AGUARDANDO_CONFERENCIA', empresaId: zeta });
   await entrarComo(page, { email, senha, perfil: 'OPERADOR' });
   const abas = page.getByRole('navigation', { name: 'Empresa' });

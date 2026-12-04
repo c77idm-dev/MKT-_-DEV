@@ -8,7 +8,7 @@ const ROTULO = 'Baixar dossiê de provas (PDF)';
 
 test('dossiê de provas (extra): o botão só aparece depois da conferência e baixa um PDF', async ({ page }) => {
   test.setTimeout(180_000);
-  const d = await prepararConferencia();
+  const d = await prepararConferencia({ daChave: true });
   await entrarComo(page, USUARIOS_E2E.operador);
   await page.goto(`/fluxo/devolucoes/${d.codigo}`);
   const secao = page.getByRole('region', { name: 'Conferência' });

@@ -5,7 +5,7 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarNaoIdentificada } from '@/modules/devolucoes/recebimento';
 import { ErroTransicao } from '@/modules/devolucoes/transicoes';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste, vincularUsuarioEmpresa } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoChegada, criarDevolucaoEmConferencia } from '../../../tests/helpers/fabricas-conferencia';
 import { ErroConferencia } from './erros';
 import { desistirConferencia, iniciarConferencia, liberarTrava } from './trava';
@@ -64,8 +64,17 @@ describe('iniciarConferencia (spec §5.2: Aguardando conferência → Em confer�
   });
 
   it('pacote não identificado ou sem unidades não entra em conferência (contrato D3)', async () => {
-    const naoIdentificada = await criarNaoIdentificada(db, 'BRNI0001', operador, await empresaPadraoTeste(db));
+    // (E34) Operador da empresa do pacote, como na tela (a ação confere o acesso): no fluxo novo, iniciar também confere.
+    const empresa = await empresaPadraoTeste(db);
+    await vincularUsuarioEmpresa(db, operador.id, empresa);
+    const naoIdentificada = await criarNaoIdentificada(db, 'BRNI0001', operador, empresa);
     await expect(iniciarConferencia(db, naoIdentificada.id, operador)).rejects.toThrow(/não identificado/);
+    // A mesma recusa nos dois fluxos, qualquer que seja a chave FLUXO_DAS_NOVAS.
+    for (const fluxoVersao of [1, 2] as const) {
+      const ni = await criarNaoIdentificada(db, `BRNI000${fluxoVersao + 1}`, operador, empresa);
+      await db.update(devolucoes).set({ fluxoVersao }).where(eq(devolucoes.id, ni.id));
+      await expect(iniciarConferencia(db, ni.id, operador)).rejects.toThrow(/não identificado/);
+    }
     const vazia = await criarDevolucaoChegada(db, operador, { itens: [] });
     await expect(iniciarConferencia(db, vazia.id, operador)).rejects.toThrow('A devolução não tem unidades para conferir.');
   });

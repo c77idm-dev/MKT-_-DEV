@@ -12,7 +12,7 @@ import { criarDevolucaoTeste } from '../helpers/fabricas';
 import { criarDevolucaoNoEstoqueTeste, EMPRESA_TESTE } from '../helpers/fabricas-fiscal';
 import { xmlNotaVendaTeste } from '../helpers/xml-nfe';
 import { abrirReceberPacote, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
-import { conferirDevolucao } from './apoio-conferencia';
+import { conferirDevolucao, levarAoFluxoDaChave } from './apoio-conferencia';
 import { prepararFiscal } from './apoio-fiscal';
 import { emModoFalso, garantirContaFalsa } from './apoio-ml';
 import { USUARIOS_E2E } from './dados';
@@ -26,7 +26,10 @@ test('jornada entre as fases: recebimento → conferência → Estoque Bom e Est
   const rastreio = codigoUnico('INTR');
   const dev = await comBanco(async (db) => {
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
-    return criarDevolucaoTeste(db, operador, { rastreio, itens: [{ sku, quantidade: 2 }] });
+    const criada = await criarDevolucaoTeste(db, operador, { rastreio, itens: [{ sku, quantidade: 2 }] });
+    // (E34) No fluxo da chave: com `npm run test:e2e:v2`, a jornada passa pelas 12 fotos, a análise do Gestor e o "Guardei".
+    await levarAoFluxoDaChave(db, criada.id);
+    return criada;
   });
 
   // Etapa 2 do PDF: o Operador registra a chegada pela tela de Recebimento.

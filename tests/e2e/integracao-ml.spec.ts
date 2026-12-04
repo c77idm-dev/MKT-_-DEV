@@ -9,7 +9,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { idReclamacaoFalsa } from '../../src/conectores/marketplace/mercadolivre/falso';
 import { devolucoes, evidencias, itensDevolucao } from '../../src/db/schema';
 import { receberPorRastreio } from '../../src/modules/devolucoes/recebimento';
-import { comBanco, entrarComo, recarregar, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { comBanco, entrarComo, fluxoV2, recarregar, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { conferirDevolucao, type UnidadeE2e } from './apoio-conferencia';
 import { avisarML, emModoFalso, esperarDevolucaoNaEmpresaDosE2e, garantirContaFalsa } from './apoio-ml';
 import { USUARIOS_E2E } from './dados';
@@ -25,7 +25,12 @@ async function devolucaoDoMLRecebida(request: APIRequestContext): Promise<{ codi
   await avisarML(request, reclamacaoId);
   const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
   return comBanco(async (db) => {
-    const [d] = await db.select({ id: devolucoes.id, rastreio: devolucoes.rastreio }).from(devolucoes).where(eq(devolucoes.codigo, codigo));
+    const [d] = await db
+      .select({ id: devolucoes.id, rastreio: devolucoes.rastreio, fluxo: devolucoes.fluxoVersao })
+      .from(devolucoes)
+      .where(eq(devolucoes.codigo, codigo));
+    // (E34) O worker cria a devolução do ML no fluxo da chave FLUXO_DAS_NOVAS (`npm run test:e2e:v2`: 2).
+    expect(d.fluxo).toBe(fluxoV2() ? 2 : 1);
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
     expect(await receberPorRastreio(db, d.rastreio ?? '', operador)).toMatchObject({ tipo: 'recebidas' });
     const itens = await db.select({ id: itensDevolucao.id }).from(itensDevolucao).where(eq(itensDevolucao.devolucaoId, d.id));

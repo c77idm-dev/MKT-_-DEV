@@ -13,6 +13,10 @@ import { CANAIS, type Canal } from './dominio';
 import { identificarDevolucao } from './excecoes';
 import { criarNaoIdentificada, receberPorRastreio } from './recebimento';
 
+// (E34) Estes testes concluem pela conferência do fluxo ANTIGO: as devoluções nascem no 1 qualquer que seja a chave
+// FLUXO_DAS_NOVAS do ambiente. O fluxo novo tem os próprios testes (conferencia/fluxo-v2, bancada/fila e os e2e).
+vi.mock('@/modules/devolucoes/dominio', async (original) => ({ ...(await original<typeof import('@/modules/devolucoes/dominio')>()), FLUXO_DAS_NOVAS: 1 }));
+
 // (extra, E31) Pacote desconhecido com o marketplace escolhido pelo Operador: os mesmos passos de qualquer devolução, sem
 // chamar o Mercado Livre (só ele tem conexão automática).
 const { db, sql } = criarDbTeste();

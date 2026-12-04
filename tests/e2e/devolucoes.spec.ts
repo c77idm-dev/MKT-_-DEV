@@ -9,6 +9,7 @@ import {
   comBanco,
   ehCelular,
   entrarComo,
+  fluxoV2,
   naFrente,
   paginaNaoEncontrada,
   semRolagemLateral,
@@ -58,6 +59,9 @@ test('Gestor cadastra uma devolução à mão e acha pela Busca Avançada', asyn
   await expect(page.getByText('Devolução cadastrada')).toBeVisible();
   await expect(page.getByText(rastreio, { exact: true })).toBeVisible();
   await semRolagemLateral(page);
+  // (E34) A devolução nasce no fluxo da chave FLUXO_DAS_NOVAS do servidor (sem a chave, 1; `npm run test:e2e:v2`, 2).
+  const [{ fluxo }] = await comBanco((db) => db.select({ fluxo: devolucoes.fluxoVersao }).from(devolucoes).where(eq(devolucoes.codigo, codigo)));
+  expect(fluxo).toBe(fluxoV2() ? 2 : 1);
 
   await page.goto('/fluxo/etapa/1');
   await abrirBusca(page);
