@@ -8,7 +8,7 @@ import { listarEventos } from '@/modules/historico/eventos';
 import { listarVoltaAoArmazem, resumirVoltaAoArmazem } from '@/modules/volta-armazem/consulta';
 import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { listarItensRetirada, listarProblemasDeRetiradas, obterRetirada } from './consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from './correcoes';
@@ -30,7 +30,8 @@ let fiscal: UsuarioSessao;
 
 beforeEach(async () => {
   await limparTabelas(sql);
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (extra, E35, D18) As escritas da retirada conferem a empresa: o Operador precisa estar ligado a ela.
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
   gestor = await criarUsuarioTeste(db, 'GESTOR');
   fiscal = await criarUsuarioTeste(db, 'FISCAL');
 });

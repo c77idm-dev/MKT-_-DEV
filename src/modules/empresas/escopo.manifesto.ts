@@ -121,5 +121,4 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/midia/provas-publicas.ts': { tipo: 'PERMANENTE', motivo: 'link público assinado do dossiê (E28), sem sessão' },
   'src/modules/midia/registro-envio.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/midia/remocao.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
-  'src/modules/retiradas/retiradas.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
 };

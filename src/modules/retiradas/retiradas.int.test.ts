@@ -324,7 +324,7 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
 
   it('dois toques ao mesmo tempo: só um registra; cancelada fica bloqueada', async () => {
     const r = await criarRetirada(db, 'FULL-AMARELA-4', operador, await empresaPadraoTeste(db));
-    const outro = await criarUsuarioTeste(db, 'OPERADOR');
+    const outro = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
     const d = await devolucaoML('2000044440000004');
     const resultados = await Promise.all([
       darChegadaPelaEtiquetaAmarela(db, r.id, { devolucaoId: d.id, codigoLido: '2000044440000004' }, operador),
