@@ -4,16 +4,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eventosHistorico, evidencias, importacoes } from '@/db/schema';
 import { criarFilas, criarPgBoss, enviarPorPgBoss } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas, urlBancoTeste } from '../../../tests/helpers/db';
-import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioDaEmpresa, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoEmConferencia, criarEvidenciaTeste } from '../../../tests/helpers/fabricas-conferencia';
 import { limparTemporarios } from './limpeza';
+
+// (E35) Teste do fluxo antigo da retirada: a chave FLUXO_DAS_RETIRADAS fica em 1 mesmo com o ambiente em 2.
+vi.mock('@/modules/retiradas/dominio', async (original) => ({ ...(await original<typeof import('@/modules/retiradas/dominio')>()), FLUXO_DAS_RETIRADAS: 1 }));
 
 const { db, sql } = criarDbTeste();
 let pasta: string;
@@ -33,7 +36,8 @@ beforeEach(async () => {
   await boss.deleteAllJobs();
   await limparTabelas(sql);
   pasta = await mkdtemp(join(tmpdir(), 'limpeza-'));
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E35, D18) O Operador precisa do vínculo com a empresa para registrar a retirada.
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
 });
 afterEach(async () => {
   await rm(pasta, { recursive: true, force: true });

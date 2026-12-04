@@ -1,22 +1,26 @@
 import { Readable } from 'node:stream';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { devolucoes, eventosHistorico, evidencias } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoEmConferencia, criarEvidenciaTeste } from '../../../tests/helpers/fabricas-conferencia';
 import { obterArmazenamento } from './armazenamento';
 import type { ArmazenamentoMemoria } from './armazenamento-memoria';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
 import { removerFotoAvaria } from './remocao';
 
+// (E35) Teste do fluxo antigo da retirada: a chave FLUXO_DAS_RETIRADAS fica em 1 mesmo com o ambiente em 2.
+vi.mock('@/modules/retiradas/dominio', async (original) => ({ ...(await original<typeof import('@/modules/retiradas/dominio')>()), FLUXO_DAS_RETIRADAS: 1 }));
+
 const { db, sql } = criarDbTeste();
 let operador: UsuarioSessao;
 
 beforeEach(async () => {
   await limparTabelas(sql);
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E35, D18) O Operador precisa do vínculo com a empresa para registrar a retirada.
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
 });
 afterAll(async () => {
   await sql.end();

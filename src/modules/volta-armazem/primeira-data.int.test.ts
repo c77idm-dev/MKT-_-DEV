@@ -13,7 +13,7 @@ import { reabrirRetirada } from '@/modules/retiradas/correcoes';
 import { biparProduto, concluirRetirada, decidirDestinoItem } from '@/modules/retiradas/retiradas';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoEmConferencia, criarEvidenciasCompletas } from '../../../tests/helpers/fabricas-conferencia';
-import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { listarVoltaAoArmazem } from './consulta';
 
@@ -37,7 +37,8 @@ let gestor: UsuarioSessao;
 beforeEach(async () => {
   await limparTabelas(sql);
   definirFilaParaTestes(new FilaMemoria());
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E35, D18) O Operador precisa do vínculo com a empresa para mexer na retirada.
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
   gestor = await criarUsuarioTeste(db, 'GESTOR');
 });
 afterAll(() => sql.end());

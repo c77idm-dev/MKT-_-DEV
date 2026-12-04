@@ -6,7 +6,7 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { FLUXO_DAS_RETIRADAS } from '@/modules/retiradas/dominio';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
 import { criarDbTeste, limparTabelas } from '../../tests/helpers/db';
-import { criarEmpresaTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../tests/helpers/fabricas';
+import { criarEmpresaTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../tests/helpers/fabricas';
 import { criarRetiradaTeste, criarRetiradaV2, type EstadoRetiradaV2 } from '../../tests/helpers/fabricas-retiradas';
 
 const { db, sql } = criarDbTeste();
@@ -27,7 +27,8 @@ async function codigoDoErro(promessa: PromiseLike<unknown>): Promise<string | un
 
 beforeEach(async () => {
   await limparTabelas(sql);
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E35, D18) O Operador precisa do vínculo com a empresa para registrar a retirada.
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
 });
 afterAll(async () => {
   await sql.end();

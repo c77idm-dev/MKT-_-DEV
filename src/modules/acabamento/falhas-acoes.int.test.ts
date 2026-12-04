@@ -1,13 +1,16 @@
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { evidencias, falhasTarefas } from '@/db/schema';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarRetirada } from '@/modules/retiradas/retiradas';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarDevolucaoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { criarFalhaTeste } from '../../../tests/helpers/fabricas-acabamento';
 import { dispensarFalha, ErroFalhas, listarFalhas, reenviarFalha } from './falhas';
+
+// (E35) Teste do fluxo antigo da retirada: a chave FLUXO_DAS_RETIRADAS fica em 1 mesmo com o ambiente em 2.
+vi.mock('@/modules/retiradas/dominio', async (original) => ({ ...(await original<typeof import('@/modules/retiradas/dominio')>()), FLUXO_DAS_RETIRADAS: 1 }));
 
 const { db, sql } = criarDbTeste();
 const AGORA = new Date('2026-11-20T12:00:00Z');
@@ -82,7 +85,8 @@ describe('listarFalhas', () => {
   });
 
   it('a foto de uma retirada do Full (melhoria 3) que falhou aponta para a retirada', async () => {
-    const operador = await criarUsuarioTeste(db, 'OPERADOR');
+    // (E35, D18) O Operador precisa do vínculo com a empresa para registrar a retirada.
+    const operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
     const r = await criarRetirada(db, 'FULL-FALHA', operador, await empresaPadraoTeste(db));
     const [e] = await db
       .insert(evidencias)
