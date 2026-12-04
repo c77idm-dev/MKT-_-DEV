@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { idReclamacaoFalsa } from '../../src/conectores/marketplace/mercadolivre/falso';
 import { devolucoes, reclamacoesMl } from '../../src/db/schema';
 import { criarDevolucaoTeste } from '../helpers/fabricas';
-import { codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, recarregar, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { alvosDeToque44, avisarML, contestacaoPronta, emModoFalso, esperarDevolucaoNaEmpresaDosE2e, garantirContaFalsa, semContaML } from './apoio-ml';
 import { USUARIOS_E2E } from './dados';
 
@@ -28,7 +28,7 @@ test('gestor conecta a conta do ML (falso), vê a última sincronização e desc
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return page.getByText('Ainda não sincronizou').count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },
@@ -120,7 +120,7 @@ test('gestor revisa a contestação e envia ao ML', async ({ page }) => {
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return page.getByRole('heading', { name: 'Enviada ao ML' }).count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },
@@ -141,7 +141,7 @@ test('contestação recusada pelo ML aparece com o motivo e pode ser revisada de
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return page.getByText(/O envio falhou: O Mercado Livre recusou o envio/).count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },

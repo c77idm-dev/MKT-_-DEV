@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ehCelular, entrarComo, naFrente, semRolagemLateral } from './apoio';
+import { ehCelular, entrarComo, naFrente, recarregar, semRolagemLateral } from './apoio';
 import { devolucaoNoEstoque, prepararFiscal } from './apoio-fiscal';
 import { USUARIOS_E2E } from './dados';
 
@@ -62,7 +62,7 @@ test('o Fiscal seleciona e emite a NF de devolução; o worker autoriza e a devo
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return page.getByRole('link', { name: new RegExp(dev.codigo) }).count();
       },
       { timeout: 60_000, intervals: [3_000] },

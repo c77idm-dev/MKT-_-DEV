@@ -9,7 +9,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { idReclamacaoFalsa } from '../../src/conectores/marketplace/mercadolivre/falso';
 import { devolucoes, evidencias, itensDevolucao } from '../../src/db/schema';
 import { receberPorRastreio } from '../../src/modules/devolucoes/recebimento';
-import { comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { comBanco, entrarComo, recarregar, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { conferirDevolucao, type UnidadeE2e } from './apoio-conferencia';
 import { avisarML, emModoFalso, esperarDevolucaoNaEmpresaDosE2e, garantirContaFalsa } from './apoio-ml';
 import { USUARIOS_E2E } from './dados';
@@ -59,7 +59,7 @@ async function esperarNaTela(page: Page, texto: string | RegExp): Promise<void> 
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return page.getByText(texto).count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },
@@ -94,7 +94,7 @@ test('devolução do ML conferida pela tela com Estoque Problema: contestação 
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return cartao.count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },
@@ -111,7 +111,7 @@ test('devolução do ML conferida pela tela com Estoque Problema: contestação 
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return page.getByRole('heading', { name: 'Enviada ao ML' }).count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },
