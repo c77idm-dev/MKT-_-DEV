@@ -483,6 +483,24 @@ describe('separar, juntar e "Sem defeito" (fluxo 2)', () => {
     expect(await db.select().from(evidencias).where(eq(evidencias.id, frenteSai))).toEqual([]);
   });
 
+  it('juntar: a foto boa da linha que sai vence a que falhou na linha que fica (revisão da integração)', async () => {
+    const r = await criarRetiradaV2(db, operador, {
+      itens: [
+        { descricao: 'Fone', eanLido: '789124', quantidade: 1 },
+        { descricao: 'Fone', eanLido: '789124', quantidade: 1 },
+      ],
+    });
+    const [fica, sai] = r.itens;
+    const falhouFica = await fotoRetiradaTeste(db, { retiradaId: r.id, itemId: fica, tipo: 'PROD_FRENTE', situacao: 'FALHOU' });
+    const boaSai = await fotoRetiradaTeste(db, { retiradaId: r.id, itemId: sai, tipo: 'PROD_FRENTE' });
+    const boaFica = await fotoRetiradaTeste(db, { retiradaId: r.id, itemId: fica, tipo: 'PROD_VERSO' });
+    const falhouSai = await fotoRetiradaTeste(db, { retiradaId: r.id, itemId: sai, tipo: 'PROD_VERSO', situacao: 'FALHOU' });
+    await juntarItem(db, r.id, sai, operador);
+    expect((await fotosDoItem(fica)).map((f) => f.id).sort()).toEqual([boaSai, boaFica].sort());
+    expect(await db.select().from(evidencias).where(eq(evidencias.id, falhouFica))).toEqual([]);
+    expect(await db.select().from(evidencias).where(eq(evidencias.id, falhouSai))).toEqual([]);
+  });
+
   it('"Sem defeito": grava no item; recusa se ele já tem a foto do Defeito; desmarca', async () => {
     const r = await criarRetiradaV2(db, operador);
     await marcarSemDefeito(db, { retiradaId: r.id, itemId: r.itens[0], semDefeito: true }, operador);

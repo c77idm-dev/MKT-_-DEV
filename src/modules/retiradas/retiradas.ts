@@ -497,12 +497,25 @@ async function juntarFotosPorTipo(tx: DbOuTx, ficandoId: string, saindoId: strin
       caminho: evidencias.caminho,
       provedor: evidencias.provedor,
       temporario: evidencias.caminhoTemporario,
+      situacao: evidencias.situacaoProcessamento,
     })
     .from(evidencias)
     .where(and(inArray(evidencias.itemRetiradaId, [ficandoId, saindoId]), inArray(evidencias.tipo, [...FOTOS_DO_ITEM_JUNTAVEIS])));
-  const daQueFica = new Set(fotos.filter((f) => f.itemId === ficandoId).map((f) => f.tipo));
-  const apagar = fotos.filter((f) => f.itemId === saindoId && daQueFica.has(f.tipo));
-  const mover = fotos.filter((f) => f.itemId === saindoId && !daQueFica.has(f.tipo));
+  // (revisão da integração) Só a foto que vale (nem falhou nem foi apagada) vence: a boa da linha que sai não se perde por
+  // causa de uma que falhou na linha que fica (essa sai, e a boa é movida; uma por tipo e item, índice único).
+  const vale = (f: (typeof fotos)[number]) => f.situacao !== 'FALHOU' && f.situacao !== 'APAGADA';
+  const daQueFica = new Map(fotos.filter((f) => f.itemId === ficandoId).map((f) => [f.tipo, f]));
+  const apagar: typeof fotos = [];
+  const mover: typeof fotos = [];
+  for (const f of fotos.filter((x) => x.itemId === saindoId)) {
+    const ficando = daQueFica.get(f.tipo);
+    if (!ficando) mover.push(f);
+    else if (vale(ficando) || !vale(f)) apagar.push(f);
+    else {
+      apagar.push(ficando);
+      mover.push(f);
+    }
+  }
   if (apagar.length > 0)
     await tx.delete(evidencias).where(
       inArray(
