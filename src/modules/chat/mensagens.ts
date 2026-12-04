@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, sql } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { ehLockTimeout, ehViolacaoDeUnicidade } from '@/db/erros';
 import { conversas, devolucoes, evidencias, mensagensDevolucao, usuarios } from '@/db/schema';
@@ -9,23 +9,31 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { exigirAcessoDevolucao } from '@/modules/empresas/acesso';
 import { ErroEmpresa, MENSAGEM_DEVOLUCAO_NAO_ENCONTRADA } from '@/modules/empresas/tipos';
 import { registrarEvento } from '@/modules/historico/eventos';
-import type { SituacaoProcessamento } from '@/modules/midia/dominio';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
 import {
   ErroChat,
-  ESPERA_ENVIO_MS,
   LIMITE_MENSAGENS_POR_CONSULTA,
-  LIMITE_MENSAGENS_POR_MINUTO,
   limparTexto,
-  MENSAGEM_MUITAS_MENSAGENS,
   MENSAGEM_NAO_CONSEGUI_ENVIAR,
-  perfilDaConversa,
   reabreAConversa,
   situacaoAposMensagem,
   validarMensagem,
-  type PerfilConversa,
   type SituacaoConversa,
 } from './dominio';
+import {
+  CONVERSA_VAZIA,
+  exigirLimiteDeMensagens,
+  exigirQuemConversa,
+  fotosDasLinhas,
+  limitarEsperaDoEnvio,
+  montarConversaTela,
+  podeLerConversa,
+  relogioDoBanco,
+  type ConversaTela,
+  type LinhaMensagem,
+} from './nucleo';
+
+export { definirEsperaDoChatParaTestes, type ConversaTela, type FotoDaMensagem, type MensagemTela } from './nucleo';
 
 /**
  * (extra, E34, Frente C) Mensagens do chat interno (contrato §5, §8.4 e R7).
@@ -34,48 +42,6 @@ import {
  * envio roda com `lock_timeout` curto e, no estouro, diz "Não consegui enviar agora" (o cliente mantém o rascunho).
  * Nunca registra em log o texto das mensagens.
  */
-
-export type FotoDaMensagem = { evidenciaId: string; situacao: SituacaoProcessamento; url: string | null };
-
-export type MensagemTela = {
-  id: string;
-  autorPerfil: PerfilConversa;
-  autorNome: string | null;
-  /** Escrita por quem está vendo. */
-  minha: boolean;
-  /** Do mesmo lado de quem está vendo (o "visto" é por lado, pergunta 14). */
-  doMeuLado: boolean;
-  texto: string | null;
-  criadaEm: Date;
-  foto: FotoDaMensagem | null;
-  /** A foto existiu e saiu pelo prazo de guarda. */
-  fotoRemovida: boolean;
-  /** O outro lado já abriu a conversa depois desta mensagem. */
-  vistaPeloOutroLado: boolean;
-};
-
-export type ConversaTela = {
-  mensagens: MensagemTela[];
-  situacao: SituacaoConversa | null;
-  vistoPeloOutroLadoAte: Date | null;
-  ultimaMensagemEm: Date | null;
-  resolvidaEm: Date | null;
-  /** Há mensagens mais antigas que as devolvidas (o limite de 100). */
-  temMaisAntigas: boolean;
-};
-
-let esperaMs = ESPERA_ENVIO_MS;
-
-/** Só para testes: encurta (ou, sem argumento, restaura) a espera da linha no envio. */
-export function definirEsperaDoChatParaTestes(ms: number = ESPERA_ENVIO_MS): void {
-  esperaMs = ms;
-}
-
-/** Relógio único do banco (R7), com precisão de milissegundo (o que o navegador devolve no `depois` e na resolução). */
-async function relogioDoBanco(db: DbOuTx): Promise<Date> {
-  const [r] = await db.execute<{ agora: Date | string }>(sql`select date_trunc('milliseconds', clock_timestamp()) as agora`);
-  return new Date(r.agora);
-}
 
 function naoEncontrada(): ErroChat {
   return new ErroChat(MENSAGEM_DEVOLUCAO_NAO_ENCONTRADA, 404);
@@ -101,12 +67,6 @@ async function devolucaoDoChat(db: DbOuTx, usuario: UsuarioSessao, devolucaoId: 
   return d;
 }
 
-function exigirQuemConversa(usuario: UsuarioSessao): PerfilConversa {
-  const perfil = perfilDaConversa(usuario.perfil);
-  if (!perfil || !pode(usuario.perfil, 'conversar_devolucoes')) throw new ErroChat('Seu perfil só lê a conversa.', 403);
-  return perfil;
-}
-
 /** A foto anexada: do tipo CHAT, da mesma devolução, enviada pelo próprio autor, sem falha e ainda sem mensagem. */
 async function conferirFoto(tx: DbOuTx, devolucaoId: string, evidenciaId: string, usuario: UsuarioSessao): Promise<void> {
   const [e] = await tx
@@ -121,7 +81,8 @@ async function conferirFoto(tx: DbOuTx, devolucaoId: string, evidenciaId: string
 /**
  * Envia a mensagem (texto de 1 a 2000 caracteres e/ou uma foto CHAT já enviada pelo tus). Cria a conversa na primeira
  * mensagem; a do Operador deixa a conversa aguardando o Gestor, a do Gestor a deixa respondida; as duas reabrem a
- * resolvida (evento `conversa_reaberta`). Limite de 20 por pessoa por minuto, contado sob trava consultiva da pessoa.
+ * resolvida (evento `conversa_reaberta`). Limite de 20 por pessoa por minuto (somando as conversas das devoluções e das
+ * retiradas, E35), contado sob trava consultiva da pessoa.
  */
 export async function enviarMensagem(
   db: Db,
@@ -138,16 +99,11 @@ export async function enviarMensagem(
   try {
     return await db.transaction(async (tx) => {
       // Vale para todas as esperas desta transação (a conversa, a trava consultiva e a chave estrangeira da devolução).
-      await tx.execute(sql`select set_config('lock_timeout', ${`${esperaMs}ms`}, true)`);
+      await limitarEsperaDoEnvio(tx);
       const d = await devolucaoDoChat(tx, usuario, p.devolucaoId);
       if (!d.empresaId) throw new ErroChat('Esta devolução ainda não tem empresa. Peça ao Gestor para escolher a empresa dela.', 409);
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`chat:${usuario.id}`}))`);
       const quando = agora ?? (await relogioDoBanco(tx));
-      const [{ total }] = await tx
-        .select({ total: count() })
-        .from(mensagensDevolucao)
-        .where(and(eq(mensagensDevolucao.autorId, usuario.id), gt(mensagensDevolucao.criadaEm, new Date(quando.getTime() - 60_000))));
-      if (total >= LIMITE_MENSAGENS_POR_MINUTO) throw new ErroChat(MENSAGEM_MUITAS_MENSAGENS, 429);
+      await exigirLimiteDeMensagens(tx, usuario.id, quando);
       if (evidenciaId) await conferirFoto(tx, p.devolucaoId, evidenciaId, usuario);
 
       const [anterior] = await tx
@@ -203,9 +159,8 @@ export async function enviarMensagem(
  * chegaram depois (no máximo 100). Lê quem conversa (Operador e Gestor) e quem acompanha (o Fiscal, só leitura).
  */
 export async function listarMensagens(db: DbOuTx, usuario: UsuarioSessao, devolucaoId: string, depois?: Date): Promise<ConversaTela> {
-  if (!pode(usuario.perfil, 'conversar_devolucoes') && !pode(usuario.perfil, 'acompanhar')) throw naoEncontrada();
+  if (!podeLerConversa(usuario)) throw naoEncontrada();
   await devolucaoDoChat(db, usuario, devolucaoId);
-  const meuLado = perfilDaConversa(usuario.perfil);
   const [c] = await db
     .select({
       situacao: conversas.situacao,
@@ -216,7 +171,7 @@ export async function listarMensagens(db: DbOuTx, usuario: UsuarioSessao, devolu
     })
     .from(conversas)
     .where(eq(conversas.devolucaoId, devolucaoId));
-  if (!c) return { mensagens: [], situacao: null, vistoPeloOutroLadoAte: null, ultimaMensagemEm: null, resolvidaEm: null, temMaisAntigas: false };
+  if (!c) return { ...CONVERSA_VAZIA };
 
   const colunas = {
     id: mensagensDevolucao.id,
@@ -247,36 +202,8 @@ export async function listarMensagens(db: DbOuTx, usuario: UsuarioSessao, devolu
           .orderBy(desc(mensagensDevolucao.criadaEm), desc(mensagensDevolucao.id))
           .limit(LIMITE_MENSAGENS_POR_CONSULTA + 1)
       ).reverse();
-  const temMaisAntigas = !depois && linhas.length > LIMITE_MENSAGENS_POR_CONSULTA;
-  const visiveis = temMaisAntigas ? linhas.slice(1) : linhas;
-  const links = await linksDasEvidencias(
-    visiveis.filter((l) => l.evidenciaId).map((l) => ({ id: l.evidenciaId!, situacao: l.situacaoFoto!, caminho: l.caminho, provedor: l.provedor })),
-  );
-  const vistoAte = (lado: PerfilConversa) => (lado === 'OPERADOR' ? c.gestorVistoAte : c.operadorVistoAte);
-  return {
-    situacao: c.situacao as SituacaoConversa,
-    ultimaMensagemEm: c.ultimaMensagemEm,
-    resolvidaEm: c.resolvidaEm,
-    // O Fiscal só lê: para ele, "visto" é o do Gestor.
-    vistoPeloOutroLadoAte: vistoAte(meuLado ?? 'OPERADOR'),
-    temMaisAntigas,
-    mensagens: visiveis.map((l) => {
-      const autorPerfil = l.autorPerfil as PerfilConversa;
-      const visto = vistoAte(autorPerfil);
-      return {
-        id: l.id,
-        autorPerfil,
-        autorNome: l.autorNome,
-        minha: l.autorId === usuario.id,
-        doMeuLado: autorPerfil === meuLado,
-        texto: l.texto,
-        criadaEm: l.criadaEm,
-        foto: l.evidenciaId ? { evidenciaId: l.evidenciaId, situacao: l.situacaoFoto!, url: links.get(l.evidenciaId) ?? null } : null,
-        fotoRemovida: l.tinhaFoto && (!l.evidenciaId || l.situacaoFoto === 'APAGADA'),
-        vistaPeloOutroLado: visto !== null && visto.getTime() >= l.criadaEm.getTime(),
-      };
-    }),
-  };
+  const links = await linksDasEvidencias(fotosDasLinhas(linhas as LinhaMensagem[], depois));
+  return montarConversaTela(usuario, c, linhas as LinhaMensagem[], depois, links);
 }
 
 /** §5.1: ao abrir a conversa, o lado de quem abriu fica "visto" até a última mensagem. POST, só Operador e Gestor. */

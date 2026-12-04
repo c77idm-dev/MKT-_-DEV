@@ -1,5 +1,5 @@
 import type { PerfilConversa, SituacaoConversa } from './dominio';
-import type { ConversaTela } from './mensagens';
+import type { ConversaTela, DonoConversa } from './nucleo';
 
 /**
  * (extra, E34, Frente C) O que a rota `GET /api/conversas/[codigo]/mensagens` devolve ao navegador (datas em ISO).
@@ -19,7 +19,9 @@ export type MensagemJson = {
 };
 
 export type ConversaJson = {
-  devolucaoId: string;
+  /** O dono da conversa: a devolução (DEV-…) ou, desde a E35, a retirada do Full (RF-…). Só um dos dois vem. */
+  devolucaoId?: string;
+  retiradaId?: string;
   codigo: string;
   mensagens: MensagemJson[];
   situacao: SituacaoConversa | null;
@@ -30,7 +32,7 @@ export type ConversaJson = {
   /** O lado de quem vê (null para o Fiscal, que só lê). */
   meuLado: PerfilConversa | null;
   podeEscrever: boolean;
-  /** Nome da empresa da devolução (o rodapé do Operador: "O Gestor da Empresa X recebe…"). */
+  /** Nome da empresa do dono (o rodapé do Operador: "O Gestor da Empresa X recebe…"). */
   empresaNome: string | null;
   /** Hora do servidor da resposta: o próximo `depois` não depende do relógio do celular. */
   geradaEm: string;
@@ -40,10 +42,10 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 export function conversaParaJson(
   t: ConversaTela,
-  extras: { devolucaoId: string; codigo: string; meuLado: PerfilConversa | null; podeEscrever: boolean; empresaNome: string | null; geradaEm: Date },
+  extras: { dono: DonoConversa; codigo: string; meuLado: PerfilConversa | null; podeEscrever: boolean; empresaNome: string | null; geradaEm: Date },
 ): ConversaJson {
   return {
-    devolucaoId: extras.devolucaoId,
+    ...(extras.dono.tipo === 'retirada' ? { retiradaId: extras.dono.id } : { devolucaoId: extras.dono.id }),
     codigo: extras.codigo,
     situacao: t.situacao,
     vistoPeloOutroLadoAte: iso(t.vistoPeloOutroLadoAte),
