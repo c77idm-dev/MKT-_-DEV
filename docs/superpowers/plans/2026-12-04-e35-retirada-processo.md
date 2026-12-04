@@ -253,7 +253,7 @@ D17, D18, R5. Toda Server Action nova chama `exigirPermissao`/`pode` antes de le
 
 - **Antes da chave:** a imagem nova com a 0027 roda **igual à de hoje** para as retiradas (todas nascem v1). As devoluções não mudam em nada.
 - **Deploy (padrão da E34, roteiro passo a passo para colar):** backup `pg_dump -Fc` (chmod 600) com web e worker antigos parados; `dc() { env -u IMAGEM_TAG docker compose --env-file .env.producao -f docker-compose.prod.yml "$@"; }` (armadilha do `IMAGEM_TAG` na sessão web, andamento) e conferir com `dc config --images`; réplica 1 durante a migração; subir; conferir 28 migrações, `/api/saude`, logs; `select fluxo_versao, situacao, count(*) from retiradas_full group by 1,2` (todas 1).
-- **Ligar (sem nova imagem):** depois da bateria e2e com a chave e do teste do usuário no celular: `FLUXO_DAS_RETIRADAS=2` no `.env.producao`, `dc up -d web worker`. Volta: tirar a linha e `dc up -d web worker` (as v2 já criadas seguem v2; continuam funcionando, porque o código dos dois fluxos está na imagem).
+- **Ligar (resposta 3 do usuário, 04/12: "Já ligada"):** na própria publicação: cópia do `.env.producao` antes da mudança (como na Parte 9 da E34), `FLUXO_DAS_RETIRADAS=2` no `.env.producao` antes do `dc up -d web worker`, e a conferência pós-deploy inclui `printenv FLUXO_DAS_RETIRADAS` = 2 no web e no worker. Pré-condição: `npm run test:e2e:v2r` verde na integração. (Texto original: ligar depois, sem nova imagem, depois da bateria com a chave e do teste do usuário.) Volta: tirar a linha e `dc up -d web worker` (as v2 já criadas seguem v2; continuam funcionando, porque o código dos dois fluxos está na imagem).
 - **Voltar a imagem:** só com `count(*)` de retiradas em `AGUARDANDO_*` = 0 (bloqueante; drenar antes: o Gestor decide e o Operador guarda). Retirada v2 `ABERTA` na imagem antiga: a tela antiga a trata como v1 (decide e conclui), aceitável. A 0027 não precisa ser desfeita (aditiva).
 - **A 0028 (empresa NOT NULL, E34.1)** continua a última e fora do journal; quando for aplicada, cobre `retiradas_full.empresa_id` como já está escrita; as tabelas novas do chat já nascem `NOT NULL`.
 
@@ -413,6 +413,14 @@ A regra de nomes de `tests/helpers/db.ts` (`^devolucoes_test(_(f\d+|e\d+[a-z]?))
 TDD, padrão do projeto: unidade `*.test.ts`, integração `*.int.test.ts` no banco da frente, e2e nos projetos `computador` e `celular`. Listas por frente na §12. Transversais: teste de vazamento (R5) e de arquitetura do escopo verdes com as funções novas; retirada v1 em produção (Aberta e Conferida) continua funcionando nos três modos; a devolução não muda (os specs `jornada-v2`, `operador-v2`, `analise`, `chat`, `historico` verdes sem edição de comportamento).
 
 ## 15. Perguntas ao usuário (com o padrão adotado se não houver resposta)
+
+**Respostas do usuário (04/12):**
+1. **Item = cada produto bipado (a linha).** Padrão confirmado.
+2. **As 12 fotos são as mesmas da devolução v2** (mesma `GradeFotos12`). Padrão confirmado.
+3. **Ligar: "Já ligada".** A E35 entra **ligada no deploy**. A chave separada `FLUXO_DAS_RETIRADAS` continua existindo (é o botão de volta) e o código continua lendo "sem a linha = fluxo antigo" (R2 e D16 sem mudança no código). Muda o roteiro do deploy: **`FLUXO_DAS_RETIRADAS=2` entra no `.env.producao` na publicação** (§10). A bateria `npm run test:e2e:v2r` verde vira pré-condição da publicação.
+4. **Retenção:** as fotos das retiradas seguem o mesmo prazo de guarda das devoluções. Padrão confirmado.
+
+Texto original das perguntas, para referência:
 
 1. **"Item" = cada produto bipado (a linha, com a quantidade), não cada peça.** Uma retirada com 5 unidades do mesmo produto tira 12 fotos uma vez; se uma peça estiver avariada, o Operador separa essa peça e tira as 12 dela. **Padrão: assim.**
 2. **As 12 fotos do item são as mesmas da devolução** (8 do produto, 3 de etiqueta, 1 do código de barras). Na retirada a "etiqueta" é a do Full colada no produto, e quase sempre há só uma. **Padrão: manter as 12 iguais** (o pedido foi "12 por item"). Alternativa, se pesar no dia a dia: 10 por item (só 1 de etiqueta), um ajuste pequeno.
