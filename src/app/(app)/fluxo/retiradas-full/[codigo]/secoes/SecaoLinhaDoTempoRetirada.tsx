@@ -1,14 +1,35 @@
+import { LinhaDoTempo } from '@/components/analise/LinhaDoTempo';
+import { CARTAO } from '@/components/estilos';
+import { obterDb } from '@/db';
+import { pode } from '@/modules/auth/permissoes';
+import { usuarioAtual } from '@/modules/auth/servidor';
+import { ErroEmpresa } from '@/modules/empresas/tipos';
+import type { ItemLinhaDoTempo } from '@/modules/historico/linha-do-tempo';
+import { linhaDoTempoRetirada } from '@/modules/historico/linha-do-tempo-retirada';
+
 /**
- * (extra, E35) ESQUELETO da Frente 0; dona: Frente B (props congeladas, plano §8.2).
- *
- * "Histórico desta retirada": a linha do tempo (`linhaDoTempoRetirada`, componente `LinhaDoTempo` reaproveitado), com a visão
- * do Gestor/Fiscal (tudo) e a do Operador (só se participou, lista branca). Substitui a lista simples de eventos da página
- * da retirada. A Frente A já pode montar esta seção na página; enquanto esqueleto, não mostra nada.
+ * (extra, E35) "Histórico desta retirada": a linha do tempo (`linhaDoTempoRetirada`, componente `LinhaDoTempo` reaproveitado),
+ * com a visão do Gestor/Fiscal (tudo) e a do Operador (só se participou, lista branca). Substitui a lista simples de eventos
+ * da página da retirada; também aparece no painel da análise e no Histórico do Gestor.
  */
 export type PropsSecaoLinhaDoTempoRetirada = { retiradaId: string; codigo: string };
 
-export async function SecaoLinhaDoTempoRetirada({ retiradaId, codigo }: PropsSecaoLinhaDoTempoRetirada) {
-  void retiradaId;
-  void codigo;
-  return null;
+export async function SecaoLinhaDoTempoRetirada({ retiradaId }: PropsSecaoLinhaDoTempoRetirada) {
+  const usuario = await usuarioAtual();
+  if (!usuario) return null;
+  let itens: ItemLinhaDoTempo[];
+  try {
+    itens = await linhaDoTempoRetirada(obterDb(), usuario, retiradaId, pode(usuario.perfil, 'acompanhar') ? 'GESTOR' : 'OPERADOR');
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
+  return (
+    <section aria-labelledby={`titulo-linha-${retiradaId}`} className={CARTAO} data-testid="secao-historico-retirada">
+      <h2 id={`titulo-linha-${retiradaId}`} className="mb-3 text-base font-bold">
+        Histórico desta retirada
+      </h2>
+      <LinhaDoTempo itens={itens} />
+    </section>
+  );
 }
