@@ -175,6 +175,30 @@ export async function devolucoesDecididasNaoGuardadas(db: DbOuTx, escopo: Escopo
 }
 
 /**
+ * (extra, E35) ESQUELETO da Frente 0; dona: Frente B (assinatura congelada; já no manifesto do escopo). "Análise parada há
+ * mais de N horas" das retiradas do fluxo 2: ids das retiradas em AGUARDANDO_ANALISE enviadas há mais de
+ * `HORAS_ANALISE_PARADA` horas, da mais antiga para a mais nova, só do escopo. Esqueleto: vazia.
+ */
+export async function retiradasComAnaliseParada(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
+  void db;
+  void escopo;
+  void agora;
+  return [];
+}
+
+/**
+ * (extra, E35) ESQUELETO da Frente 0; dona: Frente B (assinatura congelada; já no manifesto do escopo). "Decidida e não
+ * guardada no dia" das retiradas: ids das retiradas em AGUARDANDO_GUARDAR com `analisada_em` de um dia anterior ao de hoje
+ * (fuso de São Paulo, a mesma SQL de `devolucoesDecididasNaoGuardadas`), só do escopo. Esqueleto: vazia.
+ */
+export async function retiradasDecididasNaoGuardadas(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
+  void db;
+  void escopo;
+  void agora;
+  return [];
+}
+
+/**
  * (extra, E34; contrato §6.4) Registros ainda sem empresa (entre o deploy 1 e a migração NOT NULL): devoluções e retiradas
  * com `empresa_id` nulo, contadas SEM escopo (é a saúde do backfill, só número).
  */

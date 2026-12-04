@@ -1,5 +1,7 @@
 import type { DbOuTx } from '@/db/client';
+import { retiradasComAnaliseParada, retiradasDecididasNaoGuardadas } from '@/modules/acabamento/alertas-devolucoes';
 import { filaDeAnalise } from '@/modules/analise/consultas';
+import { filaDeAnaliseRetiradas } from '@/modules/analise/consultas-retiradas';
 import { caixaDeEntrada, idsConversasAbertas, idsNaoVistasDoOperador } from '@/modules/chat/caixa';
 import { historicoDoGestor } from '@/modules/historico/historico-gestor';
 import { FUNCOES_ESCOPADAS_FRENTE_E } from '@/modules/devolucoes/escopo-gestor.manifesto';
@@ -37,7 +39,16 @@ export const FUNCOES_ESCOPADAS: FuncaoEscopada[] = [
   },
   { nome: 'historicoDoGestor', frente: 'B', ids: async (db, e) => (await historicoDoGestor(db, e, { pagina: 1, porPagina: 50 })).linhas.map((l) => l.id) },
   // Frente C: a caixa do Gestor e as duas contagens (as funções ids* usam o mesmo filtro das contagem*).
-  { nome: 'caixaDeEntrada', frente: 'C', ids: async (db, e) => (await caixaDeEntrada(db, e, { aba: 'TODAS', pagina: 1 })).linhas.map((l) => l.devolucaoId) },
+  // (E35) A linha da caixa da retirada (Frente C) leva `retiradaId`; a da devolução, `devolucaoId`.
+  {
+    nome: 'caixaDeEntrada',
+    frente: 'C',
+    ids: async (db, e) =>
+      (await caixaDeEntrada(db, e, { aba: 'TODAS', pagina: 1 })).linhas.map((l) => {
+        const linha = l as unknown as { devolucaoId?: string | null; retiradaId?: string | null };
+        return linha.retiradaId ?? linha.devolucaoId ?? '';
+      }),
+  },
   { nome: 'contagemAbertas', frente: 'C', ids: idsConversasAbertas },
   { nome: 'contagemNaoVistasDoOperador', frente: 'C', ids: idsNaoVistasDoOperador },
   // Frente E: as consultas do Gestor (lista própria em devolucoes/escopo-gestor.manifesto.ts).
@@ -48,9 +59,21 @@ export const FUNCOES_ESCOPADAS: FuncaoEscopada[] = [
     frente: 'A',
     ids: async (db, escopo) => {
       const f = await listarFilaBancada(db, escopo);
-      return [...f.esperando, ...f.continuar, ...f.aguardandoGestor, ...f.paraGuardar].map((c) => c.id);
+      // (E35) Os cartões de retirada da Frente A entram em aguardandoGestor e paraGuardar; as Abertas em retiradas.
+      return [...f.esperando, ...f.continuar, ...f.aguardandoGestor, ...f.paraGuardar, ...f.retiradas].map((c) => c.id);
     },
   },
+  // (extra, E35) Registradas pela Frente 0 com os esqueletos; as frentes implementam sem editar o manifesto.
+  {
+    nome: 'filaDeAnaliseRetiradas',
+    frente: 'B',
+    ids: async (db, e) => {
+      const f = await filaDeAnaliseRetiradas(db, e);
+      return [...f.paraDecidir, ...f.revisar, ...f.aguardandoGuardar].map((c) => c.id);
+    },
+  },
+  { nome: 'retiradasComAnaliseParada', frente: 'B', ids: (db, e) => retiradasComAnaliseParada(db, e, new Date()) },
+  { nome: 'retiradasDecididasNaoGuardadas', frente: 'B', ids: (db, e) => retiradasDecididasNaoGuardadas(db, e, new Date()) },
   // Frente D: a Planilha do Gestor (idsDaPlanilha usa a mesma união filtrada de consultarPlanilha e contarGrupos).
   { nome: 'consultarPlanilha', frente: 'D', ids: idsDaPlanilha },
 ];
@@ -96,7 +119,6 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/midia/limpeza.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (prazo de guarda)' },
   'src/modules/midia/processamento.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (processamento de mídia)' },
   'src/modules/midia/provas-publicas.ts': { tipo: 'PERMANENTE', motivo: 'link público assinado do dossiê (E28), sem sessão' },
-  'src/modules/midia/recepcao.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/midia/registro-envio.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/midia/remocao.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
   'src/modules/retiradas/retiradas.ts': { tipo: 'A_MIGRAR', frente: 'A', motivo: 'consulta ainda sem Escopo (contrato §3.3 e §9)' },
