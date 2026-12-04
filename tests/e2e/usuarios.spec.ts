@@ -1,6 +1,16 @@
-import { expect, test } from '@playwright/test';
-import { entrarComo, semRolagemLateral } from './apoio';
+import { expect, test, type Page } from '@playwright/test';
+import { entrar, entrarComo, semRolagemLateral } from './apoio';
 import { USUARIOS_E2E } from './dados';
+
+/**
+ * (E34) O Operador novo ainda não tem empresa (o Gestor libera depois, em Empresas do cartão): o login leva à tela
+ * "Nenhuma empresa liberada", e não à Bancada.
+ */
+async function entrarSemEmpresa(page: Page, usuario: { email: string; senha: string }) {
+  await entrar(page, usuario);
+  await expect(page).toHaveURL(/\/empresa\/sem-empresa$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Nenhuma empresa liberada' })).toBeVisible();
+}
 
 test('gestor cria, desativa, reativa e muda o perfil de um usuário; desativar encerra a sessão na hora', async ({ page, browser }, testInfo) => {
   // O banco do e2e é o mesmo para o computador e o celular: um usuário por projeto.
@@ -51,7 +61,7 @@ test('gestor cria, desativa, reativa e muda o perfil de um usuário; desativar e
 
   const contexto = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
   const paginaCarla = await contexto.newPage();
-  await entrarComo(paginaCarla, { email, senha });
+  await entrarSemEmpresa(paginaCarla, { email, senha });
 
   // Desativar pede um segundo toque (confirmação) e avisa o resultado.
   // O primeiro toque pode chegar antes da hidratação (não faz nada); repete até o botão pedir a confirmação.
@@ -70,13 +80,15 @@ test('gestor cria, desativa, reativa e muda o perfil de um usuário; desativar e
   await cartao.getByRole('button', { name: `Reativar ${nome}` }).click();
   await expect(cartao).toContainText('Operador · Ativo');
   await expect(cartao.getByRole('status')).toHaveText(`${nome} reativado.`);
-  await entrarComo(paginaCarla, { email, senha });
+  await entrarSemEmpresa(paginaCarla, { email, senha });
 
   await cartao.getByLabel(`Perfil de ${nome}`, { exact: true }).selectOption('FISCAL');
   await cartao.getByRole('button', { name: `Salvar perfil de ${nome}` }).click();
   await expect(cartao).toContainText('Fiscal · Ativo');
   await expect(cartao.getByRole('status')).toHaveText(`Perfil de ${nome} salvo.`);
-  await paginaCarla.reload();
+  // O Fiscal vê todas as empresas: o Fluxo abre.
+  await paginaCarla.goto('/fluxo');
+  await expect(paginaCarla).toHaveURL(/\/fluxo$/);
   await expect(paginaCarla.getByRole('navigation', { name: 'Seções' }).getByRole('link')).toHaveText([
     'Fluxo',
     'Lotes e Remessas',

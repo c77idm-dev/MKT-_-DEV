@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ehCelular, entrarComo, semRolagemLateral } from './apoio';
+import { ehCelular, entrarComo, recarregar, semRolagemLateral } from './apoio';
 import { esperarEnviada, fotoDeTeste, prepararConferencia } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -72,6 +72,8 @@ test('o Gestor vê quem está conferindo e libera a trava', async ({ page }, tes
 
 test('o worker processa a foto: o detalhe mostra a Foto 1 pronta, aberta por link temporário', async ({ page }, testInfo) => {
   test.skip(ehCelular(testInfo), 'o processamento é o mesmo nos dois projetos; basta o computador');
+  // A espera abaixo vai até 60 s (o worker pode estar ocupado com outra tarefa na bateria): o teste precisa caber nela.
+  test.setTimeout(90_000);
   const d = await prepararConferencia({ emConferenciaCom: 'operador' });
   await entrarComo(page, USUARIOS_E2E.operador);
   await page.goto(`/fluxo/devolucoes/${d.codigo}/conferencia`);
@@ -83,7 +85,7 @@ test('o worker processa a foto: o detalhe mostra a Foto 1 pronta, aberta por lin
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return foto.count();
       },
       { timeout: 60_000, intervals: [1000, 2000, 3000] },

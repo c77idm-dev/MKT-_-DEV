@@ -9,9 +9,9 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { idReclamacaoFalsa } from '../../src/conectores/marketplace/mercadolivre/falso';
 import { devolucoes, evidencias, itensDevolucao } from '../../src/db/schema';
 import { receberPorRastreio } from '../../src/modules/devolucoes/recebimento';
-import { comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { comBanco, entrarComo, recarregar, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { conferirDevolucao, type UnidadeE2e } from './apoio-conferencia';
-import { avisarML, emModoFalso, esperarDevolucaoDaReclamacao, garantirContaFalsa } from './apoio-ml';
+import { avisarML, emModoFalso, esperarDevolucaoNaEmpresaDosE2e, garantirContaFalsa } from './apoio-ml';
 import { USUARIOS_E2E } from './dados';
 
 test.skip(!emModoFalso(), 'O e2e do Mercado Livre roda só com ML_CONECTOR=falso.');
@@ -23,7 +23,7 @@ async function devolucaoDoMLRecebida(request: APIRequestContext): Promise<{ codi
   await garantirContaFalsa();
   const reclamacaoId = idReclamacaoFalsa(1);
   await avisarML(request, reclamacaoId);
-  const codigo = await esperarDevolucaoDaReclamacao(reclamacaoId);
+  const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
   return comBanco(async (db) => {
     const [d] = await db.select({ id: devolucoes.id, rastreio: devolucoes.rastreio }).from(devolucoes).where(eq(devolucoes.codigo, codigo));
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
@@ -59,7 +59,7 @@ async function esperarNaTela(page: Page, texto: string | RegExp): Promise<void> 
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return page.getByText(texto).count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },
@@ -94,7 +94,7 @@ test('devolução do ML conferida pela tela com Estoque Problema: contestação 
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return cartao.count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },
@@ -111,7 +111,7 @@ test('devolução do ML conferida pela tela com Estoque Problema: contestação 
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return page.getByRole('heading', { name: 'Enviada ao ML' }).count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },

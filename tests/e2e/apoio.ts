@@ -43,6 +43,17 @@ export async function paginaNaoEncontrada(page: Page, rota: string) {
   await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute('content', /noindex/);
 }
 
+/**
+ * Recarrega e espera a tela de verdade. O `page.reload()` volta no evento `load`, quando a área logada ainda pode estar no
+ * esqueleto do `loading.tsx` ("Carregando…"): o conteúdo chega logo depois, em streaming. Contar elementos logo após um
+ * reload simples dá 0 mesmo com o dado já pronto, em todas as voltas de um `expect.poll` (conferencia-detalhe "o worker
+ * processa a foto", que falhava sozinho).
+ */
+export async function recarregar(page: Page) {
+  await page.reload();
+  await expect(page.getByText('Carregando…', { exact: true })).toHaveCount(0);
+}
+
 /** O elemento está no centro da tela visível e é o mais alto ali: a barra de abas fixa não o cobre. */
 export async function naFrente(elemento: Locator) {
   await expect(elemento).toBeInViewport();
