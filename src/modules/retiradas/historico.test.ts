@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detalheDoEventoRetirada } from './historico';
+import { detalheDaLinhaDoTempoRetirada, detalheDoEventoRetirada } from './historico';
 
 const nome = (id: string) => (id === 'i1' ? 'Fone' : null);
 
@@ -23,5 +23,76 @@ describe('detalheDoEventoRetirada (E30)', () => {
   });
   it('outros eventos não têm detalhe', () => {
     expect(detalheDoEventoRetirada('retirada_full_concluida', null, nome)).toBeNull();
+  });
+});
+
+describe('detalheDaLinhaDoTempoRetirada (E35)', () => {
+  const ev = (acao: string, dados: Record<string, unknown> | null, de: string | null = null, para: string | null = null) => ({ acao, de, para, dados });
+
+  it('envio e decisão do Gestor: itens, fotos, decisão por item (mista), observação e a mudança de situação', () => {
+    expect(detalheDaLinhaDoTempoRetirada(ev('retirada_full_enviada_para_analise', { itens: 2, unidades: 3, fotos: 25 }, 'ABERTA', 'AGUARDANDO_ANALISE'), nome)).toBe(
+      '2 itens · 25 fotos · Aberta → Aguardando análise do Gestor',
+    );
+    expect(
+      detalheDaLinhaDoTempoRetirada(
+        ev(
+          'retirada_full_analise_decidida',
+          {
+            porItem: [
+              { itemId: 'i1', destino: 'BOM', motivo: null },
+              { itemId: 'i2', destino: 'PROBLEMA', motivo: 'AVARIADO' },
+            ],
+            observacao: 'Caixa rasgada',
+          },
+          'AGUARDANDO_ANALISE',
+          'AGUARDANDO_GUARDAR',
+        ),
+        nome,
+      ),
+    ).toBe('Mista: 1 Bom, 1 Problema · Aguardando análise do Gestor → Aguardando guardar · Obs.: "Caixa rasgada"');
+    expect(
+      detalheDaLinhaDoTempoRetirada(ev('retirada_full_analise_decisao_alterada', { depois: { itens: [{ destino: 'PROBLEMA', motivo: 'USADO' }], observacao: null } }), nome),
+    ).toBe('Agora: Estoque Problema (Usado)');
+  });
+
+  it('correção pedida e fotos refeitas dizem a foto e o item', () => {
+    expect(
+      detalheDaLinhaDoTempoRetirada(
+        ev(
+          'retirada_full_correcao_pedida',
+          {
+            motivo: 'Desfocada',
+            fotosRecusadas: [
+              { itemId: null, tipo: 'FOTO_1_ETIQUETA' },
+              { itemId: 'i1', tipo: 'ETIQ_2' },
+            ],
+          },
+          'AGUARDANDO_ANALISE',
+          'ABERTA',
+        ),
+        nome,
+      ),
+    ).toBe('Refazer: Etiqueta da retirada, Etiq. 2 (Fone) · Aguardando análise do Gestor → Aberta · Motivo: Desfocada');
+    expect(
+      detalheDaLinhaDoTempoRetirada(ev('retirada_full_editada_pelo_operador', { campos: ['foto:PROD_FRENTE:item i1', 'foto:FOTO_1_ETIQUETA'], aposDecisao: true }), nome),
+    ).toBe('Refez: Frente (Fone), Etiqueta da retirada · (depois da decisão)');
+    expect(detalheDaLinhaDoTempoRetirada(ev('evidencia_refeita', { tipo: 'ETIQ_1', itemId: 'i1' }), nome)).toBe('"Etiq. 1 (Fone)"');
+  });
+
+  it('o "Guardei" resume as unidades por estoque; o evento do item continua com o nome do item', () => {
+    expect(detalheDaLinhaDoTempoRetirada(ev('retirada_full_guardada', { unidadesBom: 3, unidadesProblema: 1 }, 'AGUARDANDO_GUARDAR', 'CONFERIDA'), nome)).toBe(
+      '3 no Estoque Bom, 1 no Estoque Problema · Aguardando guardar → Conferida',
+    );
+    expect(detalheDaLinhaDoTempoRetirada(ev('retirada_full_item_dividido', { itemId: 'i1', novaLinha: { quantidade: 1, destino: null } }), nome)).toBe(
+      'Fone: separado: 1 unidade numa linha nova',
+    );
+    // A troca do Gestor guarda os rótulos do destino em de/para: não repete a mudança de situação.
+    expect(
+      detalheDaLinhaDoTempoRetirada(
+        ev('retirada_destino_trocado', { itemId: 'i1', antes: { destino: 'BOM', motivo: null }, depois: { destino: 'PROBLEMA', motivo: 'USADO' } }, 'Estoque Bom', 'Estoque Problema'),
+        nome,
+      ),
+    ).toBe('Fone: de Estoque Bom para Estoque Problema (Usado)');
+    expect(detalheDaLinhaDoTempoRetirada(ev('retirada_full_criada', null), nome)).toBeNull();
   });
 });
