@@ -183,7 +183,8 @@ test('o Fiscal vê o painel da RF sem os botões de decidir', async ({ page }) =
   await expect(painel.getByText('Só o Gestor decide o estoque.')).toBeVisible();
 });
 
-test('o atalho "para decidir" do Fluxo soma a RF', async ({ page }) => {
+test('o atalho "para decidir" do Fluxo soma a RF', async ({ page }, testInfo) => {
+  test.skip(ehCelular(testInfo), 'o atalho fica na barra da planilha, que é do computador');
   const empresaId = await comBanco((db) => empresaPadraoTeste(db));
   const lerContagem = async () => {
     await page.goto(`/fluxo?empresa=${empresaId}`);

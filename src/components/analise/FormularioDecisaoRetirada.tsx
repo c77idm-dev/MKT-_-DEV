@@ -137,7 +137,8 @@ export function FormularioDecisaoRetirada(p: PropsFormularioDecisaoRetirada) {
       {p.itens.length > 1 && (
         <details className="rounded-lg border border-borda px-3">
           <summary className={RESUMO}>Ajustar por item</summary>
-          <form onSubmit={enviar} className="flex flex-col gap-3 pb-3">
+          {/* A chave refaz os rádios (não controlados) quando a decisão muda: senão ficam os de antes e o "required" trava o envio. */}
+          <form key={p.itens.map((i) => `${i.id}:${i.destino ?? ''}:${i.motivo ?? ''}`).join('|')} onSubmit={enviar} className="flex flex-col gap-3 pb-3">
             {ocultos}
             {p.itens.map((i) => (
               <fieldset key={i.id} className="flex min-w-0 flex-col gap-2 border-t border-borda pt-2">
