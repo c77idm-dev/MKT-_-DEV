@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { evidencias, itensRetiradaFull } from '@/db/schema';
+import { evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import { criarSessao } from '@/modules/auth/sessoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarUsuarioTeste, empresaPadraoTeste, vincularUsuarioEmpresa } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoEmConferencia } from '../../../tests/helpers/fabricas-conferencia';
 import { concluirRetirada, biparProduto, criarRetirada, decidirDestinoItem } from '@/modules/retiradas/retiradas';
 import { sha256DoBuffer } from './hash';
@@ -64,7 +64,12 @@ async function enviar(conteudo: Buffer, campos: Record<string, string>, comCooki
 
 describe('upload pelo tus (route handler /api/midia)', () => {
   it('retirada do Full (melhoria 3): o envio com retiradaId grava a foto na retirada; conferida, o tus recusa com 409', async () => {
-    const ret = await criarRetirada(db, 'FULL-TUS', operador, await empresaPadraoTeste(db));
+    const empresaId = await empresaPadraoTeste(db);
+    // (E35, D18) A foto da retirada confere o acesso do usuário à empresa da retirada, como a tela e as ações já conferem.
+    await vincularUsuarioEmpresa(db, operador.id, empresaId);
+    const ret = await criarRetirada(db, 'FULL-TUS', operador, empresaId);
+    // Este teste é do fluxo 1 da retirada (as retiradas antigas seguem assim), com qualquer valor de FLUXO_DAS_RETIRADAS.
+    await db.update(retiradasFull).set({ fluxoVersao: 1 }).where(eq(retiradasFull.id, ret.id));
     const idCliente = randomUUID();
     const r = await enviar(Buffer.from('etiqueta'), { idCliente, retiradaId: ret.id, tipo: 'FOTO_1_ETIQUETA', tipoConteudo: 'image/jpeg', nome: 'etiqueta.jpg' });
     expect(r.status).toBe(204);
