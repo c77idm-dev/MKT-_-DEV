@@ -40,7 +40,8 @@ export default async function PaginaProblemaRetiradas({ searchParams }: { search
       <div>
         <h1 className="text-xl font-bold">Estoque Problema das retiradas</h1>
         <p className="text-sm text-texto-2">
-          Itens que o Operador mandou para o Estoque Problema ao conferir uma retirada do Full. Ficam só marcados: não vão a lote nem a NF. (extra)
+          Itens que foram para o Estoque Problema numa retirada do Full: os que o Operador mandou ao conferir e, no processo novo, os que o Gestor
+          decidiu, depois de o Operador guardar. Ficam só marcados: não vão a lote nem a NF. (extra)
         </p>
       </div>
       {/* A chave refaz os campos quando o filtro muda (o "Limpar" é navegação do cliente: sem ela os campos guardariam o valor antigo). */}
