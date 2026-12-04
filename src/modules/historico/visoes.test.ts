@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ROTULOS_ANALISE } from './rotulos/analise';
-import { ACOES_VISIVEIS_AO_OPERADOR, detalheDoEvento, textoDaDecisao, visivelNaVisao } from './visoes';
+import { ROTULOS_RETIRADAS } from './rotulos/retiradas';
+import { ACOES_VISIVEIS_AO_OPERADOR, detalheDoEvento, textoDaDecisao, visivelNaVisao, visivelNaVisaoRetirada } from './visoes';
 
 describe('visão do Operador', () => {
   it('não vê NF, lote, ML interno nem dossiê; vê fotos, envio, decisão, guardar e correções', () => {
@@ -54,5 +55,18 @@ describe('detalheDoEvento', () => {
 
   it('não repete dado cru: chave desconhecida não aparece', () => {
     expect(detalheDoEvento({ acao: 'enviada_para_analise', de: null, para: null, dados: { segredo: 'token', fotos: 12 } })).toBe('12 fotos');
+  });
+});
+
+describe('(extra, E35) visão do Operador na retirada', () => {
+  it('vê tudo da retirada menos apagar, restaurar e mudar de empresa; o Gestor vê tudo', () => {
+    for (const acao of Object.keys(ROTULOS_RETIRADAS)) expect(visivelNaVisaoRetirada(acao, 'OPERADOR'), acao).toBe(true);
+    for (const acao of ['evidencia_enviada', 'evidencia_refeita', 'evidencia_removida', 'retirada_reaberta', 'retirada_destino_trocado', 'conversa_resolvida', 'midia_apagada_retencao']) {
+      expect(visivelNaVisaoRetirada(acao, 'OPERADOR'), acao).toBe(true);
+    }
+    for (const acao of ['retirada_apagada', 'retirada_restaurada', 'empresa_alterada', 'nf_emitida']) {
+      expect(visivelNaVisaoRetirada(acao, 'OPERADOR'), acao).toBe(false);
+      expect(visivelNaVisaoRetirada(acao, 'GESTOR'), acao).toBe(true);
+    }
   });
 });

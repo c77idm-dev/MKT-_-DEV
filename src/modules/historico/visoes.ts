@@ -7,6 +7,7 @@ import { ROTULO_RESUMO_DECISAO, resumoDaDecisao } from '@/modules/analise/domini
 import { ROTULO_DESTINO, ROTULO_MOTIVO, rotuloStatus, type DestinoItem, type MotivoItem } from '@/modules/devolucoes/dominio';
 import { ehTipoEvidencia, ROTULO_EVIDENCIA } from '@/modules/midia/dominio';
 import { complementoDoEvento } from './complementos';
+import { ROTULOS_RETIRADAS } from './rotulos/retiradas';
 
 export type VisaoLinhaDoTempo = 'OPERADOR' | 'GESTOR';
 
@@ -51,6 +52,28 @@ export const ACOES_VISIVEIS_AO_OPERADOR: ReadonlySet<string> = new Set([
 
 export function visivelNaVisao(acao: string, visao: VisaoLinhaDoTempo): boolean {
   return visao === 'GESTOR' || ACOES_VISIVEIS_AO_OPERADOR.has(acao);
+}
+
+/**
+ * (extra, E35) A lista branca da linha do tempo da retirada na visão do Operador (plano §8.2): tudo da retirada (os eventos
+ * `retirada_full_*`, as fotos, as correções do Gestor, o chat e a retenção) menos apagar, restaurar e mudar de empresa.
+ */
+export const ACOES_RETIRADA_VISIVEIS_AO_OPERADOR: ReadonlySet<string> = new Set([
+  ...Object.keys(ROTULOS_RETIRADAS),
+  'evidencia_enviada',
+  'evidencia_refeita',
+  'evidencia_removida',
+  'evidencia_falhou',
+  'evidencia_processada',
+  'retirada_reaberta',
+  'retirada_destino_trocado',
+  'conversa_resolvida',
+  'conversa_reaberta',
+  'midia_apagada_retencao',
+]);
+
+export function visivelNaVisaoRetirada(acao: string, visao: VisaoLinhaDoTempo): boolean {
+  return visao === 'GESTOR' || ACOES_RETIRADA_VISIVEIS_AO_OPERADOR.has(acao);
 }
 
 type Dados = Record<string, unknown> | null;

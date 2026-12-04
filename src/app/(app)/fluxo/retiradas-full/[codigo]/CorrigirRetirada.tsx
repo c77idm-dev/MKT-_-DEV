@@ -134,15 +134,22 @@ function SecaoTrocarDestino({ acao, itens }: { acao: Acao; itens: ItemRetiradaVi
   );
 }
 
-function FormularioReabrirRetirada({ acao }: { acao: Acao }) {
+/** (extra, E35) O texto do "Reabrir" pelo fluxo: no fluxo 2 a decisão do Gestor e o "Guardei" são desfeitos. */
+function textoDoReabrir(situacao: SituacaoRetirada, fluxoVersao: number): string {
+  if (situacao === 'CONFERIDA' && fluxoVersao !== 2) return 'Volta para Aberta, para corrigir os itens e as quantidades. Depois, conclua a retirada de novo.';
+  const desfaz = situacao === 'AGUARDANDO_ANALISE' ? 'O envio para o Gestor é desfeito' : 'O envio, a decisão do Gestor e o "Guardei" são desfeitos';
+  return `Volta para Aberta, para corrigir os itens, as quantidades e as fotos. ${desfaz}: depois, o Operador envia para o Gestor analisar de novo. (extra)`;
+}
+
+function FormularioReabrirRetirada({ acao, situacao, fluxoVersao }: { acao: Acao; situacao: SituacaoRetirada; fluxoVersao: number }) {
   const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, 'erros-reabrir-retirada');
   return (
     <form onSubmit={aoEnviar} aria-labelledby="titulo-reabrir-retirada" className="flex flex-col gap-2">
       <h3 id="titulo-reabrir-retirada" className="text-base font-bold">
         Reabrir
       </h3>
-      <p className="text-sm text-texto-2">Volta para Aberta, para corrigir os itens e as quantidades. Depois, conclua a retirada de novo.</p>
-      <p className="text-sm font-semibold text-atencao">{AVISO_PLANILHA_RETIRADA}</p>
+      <p className="text-sm text-texto-2">{textoDoReabrir(situacao, fluxoVersao)}</p>
+      {situacao === 'CONFERIDA' && <p className="text-sm font-semibold text-atencao">{AVISO_PLANILHA_RETIRADA}</p>}
       <ListaErros erros={estado.erros} id="erros-reabrir-retirada" />
       <button type="submit" disabled={pendente} className={BOTAO_SECUNDARIO}>
         {pendente ? 'Reabrindo…' : 'Reabrir a retirada'}
@@ -152,8 +159,9 @@ function FormularioReabrirRetirada({ acao }: { acao: Acao }) {
 }
 
 /**
- * Corrigir (Gestor) (extra, emenda E29, itens 7 e 8) na Retirada do Full: "Reabrir" (só a Conferida) e "Apagar", com o
- * passo de confirmação da E24. Só o Gestor; as ações do servidor exigem `administrar`.
+ * Corrigir (Gestor) (extra, emenda E29, itens 7 e 8) na Retirada do Full: "Reabrir" (a Conferida e, (extra, E35) no fluxo 2,
+ * também Aguardando análise e Aguardando guardar) e "Apagar", com o passo de confirmação da E24. Só o Gestor; as ações do
+ * servidor exigem `administrar`.
  */
 export function CorrigirRetirada({
   codigo,
@@ -161,9 +169,12 @@ export function CorrigirRetirada({
   perfil,
   itens,
   acoes,
+  fluxoVersao = 1,
 }: {
   codigo: string;
   situacao: SituacaoRetirada;
+  /** (extra, E35) 1 = fluxo antigo, 2 = o mesmo processo da devolução (muda o texto do "Reabrir"). */
+  fluxoVersao?: number;
   perfil: Perfil;
   /** (extra, E30) Os itens, para trocar o destino. */
   itens: ItemRetiradaVista[];
@@ -190,7 +201,7 @@ export function CorrigirRetirada({
       <div className="mt-3 flex flex-col gap-4 [&>*+*]:border-t [&>*+*]:border-borda [&>*+*]:pt-4">
         <p className="text-sm text-texto-2">Cada correção fica no histórico, com quem, quando e o valor de antes e de depois.</p>
         {situacao === 'CONFERIDA' && itens.length > 0 && <SecaoTrocarDestino acao={acoes.trocarDestino} itens={itens} />}
-        {situacao === 'CONFERIDA' && <FormularioReabrirRetirada acao={acoes.reabrir} />}
+        {situacao !== 'ABERTA' && <FormularioReabrirRetirada acao={acoes.reabrir} situacao={situacao} fluxoVersao={fluxoVersao} />}
         <FormularioConfirmado
           acao={acoes.apagar}
           id="apagar-retirada"

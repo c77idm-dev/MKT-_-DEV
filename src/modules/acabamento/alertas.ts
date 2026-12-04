@@ -8,9 +8,9 @@ import { contaAtrasada, contarContasIndisponiveis, listarContasBitbrain } from '
 import { sincronizacaoAtrasada } from '@/modules/mercado-livre/dominio';
 import { contarRespostasParaDarNoML } from '@/modules/mercado-livre/respostas-manuais';
 import {
-  contarRegistrosSemEmpresa, contarSemFornecedor, contestacoesComPrazoVencendo, devolucoesComAlertaLote, devolucoesComAnaliseParada,
+  codigosDasRetiradas, contarRegistrosSemEmpresa, contarSemFornecedor, contestacoesComPrazoVencendo, devolucoesComAlertaLote, devolucoesComAnaliseParada,
   devolucoesComMLEncerradoAposChegada, devolucoesComPrazoVencendo, devolucoesDecididasNaoGuardadas, devolucoesEntreguesSemLeitura,
-  lotesComAlertaNfCancelada, notasRejeitadas,
+  lotesComAlertaNfCancelada, notasRejeitadas, retiradasComAnaliseParada, retiradasDecididasNaoGuardadas,
 } from './alertas-devolucoes';
 import { operadoresComTodasAsEmpresas } from './alertas-empresas';
 import { alertasDoPerfil, DEFINICAO_ALERTA, discoQuaseCheio, percentualUso, type IdAlerta, type UsoDisco } from './alertas-regras';
@@ -39,10 +39,11 @@ async function calcular(id: IdAlerta, db: DbOuTx, escopo: Escopo, perfil: Perfil
     case 'respostas_ml':
       // D10: só no modo bitbrain, onde as respostas ao ML são dadas à mão.
       return configML().modo === 'bitbrain' ? contagem(await contarRespostasParaDarNoML(db, escopo)) : null;
+    // (extra, E35) As retiradas do fluxo 2 somam nos dois alertas da análise.
     case 'guarda_vencida':
-      return contagem((await devolucoesDecididasNaoGuardadas(db, escopo, agora)).length);
+      return contagem((await devolucoesDecididasNaoGuardadas(db, escopo, agora)).length + (await retiradasDecididasNaoGuardadas(db, escopo, agora)).length);
     case 'analise_parada':
-      return contagem((await devolucoesComAnaliseParada(db, escopo, agora)).length);
+      return contagem((await devolucoesComAnaliseParada(db, escopo, agora)).length + (await retiradasComAnaliseParada(db, escopo, agora)).length);
     case 'conta_bitbrain_indisponivel':
       return configML().modo === 'bitbrain' ? contagem(await contarContasIndisponiveis(db)) : null;
     case 'nf_rejeitada': {
@@ -108,10 +109,21 @@ async function detalhar(id: IdAlerta, db: DbOuTx, escopo: Escopo, agora: Date): 
         links: contestacoes.map((c) => ({ texto: `Contestação da ${c.devolucaoCodigo}`, href: `/contestacoes/${c.id}` })),
       };
     }
-    case 'guarda_vencida':
-      return { devolucaoIds: await devolucoesDecididasNaoGuardadas(db, escopo, agora), links: [] };
-    case 'analise_parada':
-      return { devolucaoIds: await devolucoesComAnaliseParada(db, escopo, agora), links: [] };
+    // (extra, E35) A retirada vira link pelo código: a parada abre o painel da análise; a não guardada, a página dela.
+    case 'guarda_vencida': {
+      const retiradas = await codigosDasRetiradas(db, escopo, await retiradasDecididasNaoGuardadas(db, escopo, agora));
+      return {
+        devolucaoIds: await devolucoesDecididasNaoGuardadas(db, escopo, agora),
+        links: retiradas.map((codigo) => ({ texto: codigo, href: `/fluxo/retiradas-full/${codigo}` })),
+      };
+    }
+    case 'analise_parada': {
+      const retiradas = await codigosDasRetiradas(db, escopo, await retiradasComAnaliseParada(db, escopo, agora));
+      return {
+        devolucaoIds: await devolucoesComAnaliseParada(db, escopo, agora),
+        links: retiradas.map((codigo) => ({ texto: codigo, href: `/fluxo/analise?codigo=${codigo}` })),
+      };
+    }
     case 'nf_rejeitada': {
       const n = await notasRejeitadas(db, escopo);
       return { devolucaoIds: n.devolucaoIds, links: n.lotes.map((l) => linkLote(l.codigo)) };
