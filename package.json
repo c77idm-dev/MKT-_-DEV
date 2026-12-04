@@ -18,6 +18,7 @@
     "test:e2e": "playwright test",
     "test:e2e:bitbrain": "playwright test -c playwright.bitbrain.config.ts",
     "test:e2e:v2": "node scripts/e2e-fluxo-v2.mjs",
+    "test:e2e:v2r": "node scripts/e2e-fluxo-v2.mjs --retiradas",
     "ml:autorizar": "node --env-file=.env --import tsx scripts/ml/autorizar.ts",
     "ml:trocar-codigo": "node --env-file=.env --import tsx scripts/ml/trocar-codigo.ts",
     "ml:spike": "node --env-file=.env --import tsx scripts/ml/spike.ts",
