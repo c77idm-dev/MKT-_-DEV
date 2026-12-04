@@ -30,7 +30,6 @@ import {
   podeLerConversa,
   relogioDoBanco,
   type ConversaTela,
-  type LinhaMensagem,
 } from './nucleo';
 
 export { definirEsperaDoChatParaTestes, type ConversaTela, type FotoDaMensagem, type MensagemTela } from './nucleo';
