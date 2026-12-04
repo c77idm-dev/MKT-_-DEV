@@ -187,6 +187,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       <CorrigirRetirada
       codigo={r.codigo}
       situacao={r.situacao}
+      fluxoVersao={processo.fluxoVersao}
       perfil={usuario.perfil}
       itens={r.itens}
       acoes={{
