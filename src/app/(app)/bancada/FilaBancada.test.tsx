@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRAVA_TOQUE_DUPLO_MS } from '@/components/venda/useTravaToqueDuplo';
-import type { CartaoFila, FilaBancada as Fila } from '@/modules/bancada/fila';
+import type { CartaoFila, CartaoRetiradaFila, FilaBancada as Fila } from '@/modules/bancada/fila';
 
 const mocks = vi.hoisted(() => ({ abrirConferencia: vi.fn() }));
 vi.mock('../fluxo/conferencia/acoes', () => ({ abrirConferenciaAcao: mocks.abrirConferencia }));
@@ -82,7 +82,7 @@ describe('FilaBancada (E29)', () => {
   it('"Retirada do Full aberta": cada uma com "Continuar"', () => {
     render(
       <FilaBancada
-        fila={{ ...VAZIA, retiradas: [{ id: 'r1', codigo: 'RF-000003', codigoEtiqueta: '48609944489', abertaEm: new Date('2026-11-27T13:00:00Z') }] }}
+        fila={{ ...VAZIA, retiradas: [{ id: 'r1', codigo: 'RF-000003', codigoEtiqueta: '48609944489', abertaEm: new Date('2026-11-27T13:00:00Z'), correcaoPedida: null }] }}
       />,
     );
     const secao = screen.getByRole('region', { name: 'Retirada do Full aberta' });
@@ -149,5 +149,75 @@ describe('FilaBancada: fluxo novo (E34)', () => {
     expect(itens[1].getAttribute('data-vencida')).toBeNull();
     expect(within(itens[1]).getByRole('link', { name: 'Guardar DEV-000014' }).getAttribute('href')).toBe('/fluxo/devolucoes/DEV-000014/conferencia');
     expect(document.body.textContent?.toLowerCase()).not.toContain('ruim');
+  });
+});
+
+describe('FilaBancada: retirada do Full do fluxo novo (E35, D12)', () => {
+  const retirada = (codigo: string, mudancas: Partial<CartaoRetiradaFila> = {}): CartaoRetiradaFila => ({
+    tipo: 'RETIRADA',
+    id: `id-${codigo}`,
+    codigo,
+    codigoEtiqueta: '48609944489',
+    itens: 3,
+    enviadaEm: new Date('2026-12-03T12:12:00Z'),
+    analisadaEm: null,
+    decisao: null,
+    observacao: null,
+    decisaoVersao: 0,
+    editada: false,
+    vencida: false,
+    ...mudancas,
+  });
+
+  it('"Aguardando o Gestor": o selo "Retirada do Full", o código RF, os itens e "Ver e refazer fotos"', () => {
+    render(<FilaBancada fila={{ ...VAZIA, aguardandoGestor: [retirada('RF-000020'), { ...cartao('DEV-000012'), enviadaEm: null }] }} />);
+    const itens = within(screen.getByRole('region', { name: 'Aguardando o Gestor (2)' })).getAllByRole('listitem');
+    expect(itens[0].textContent).toContain('Retirada do Full');
+    expect(itens[0].textContent).toContain('3 itens');
+    expect(itens[0].textContent).toContain('Enviada em 03/12/2026 09:12');
+    expect(within(itens[0]).getByRole('link', { name: 'RF-000020' }).getAttribute('href')).toBe('/fluxo/retiradas-full/RF-000020');
+    expect(within(itens[0]).getByRole('link', { name: 'Ver e refazer fotos RF-000020' }).getAttribute('href')).toBe('/fluxo/retiradas-full/RF-000020');
+    expect(within(itens[0]).queryByRole('link', { name: /^Guardar/ })).toBeNull();
+    expect(itens[1].textContent).not.toContain('Retirada do Full');
+  });
+
+  it('"Para guardar": a decisão (Bom, Problema ou mista), o vermelho de quem passou do dia e "Guardar"', () => {
+    const decidida = { analisadaEm: new Date('2026-12-02T13:00:00Z'), decisaoVersao: 1 };
+    render(
+      <FilaBancada
+        fila={{
+          ...VAZIA,
+          paraGuardar: [
+            retirada('RF-000021', { ...decidida, decisao: 'MISTA', vencida: true, observacao: 'Uma com caixa amassada' }),
+            retirada('RF-000022', { ...decidida, decisao: 'BOM', itens: 1, editada: true }),
+          ],
+        }}
+      />,
+    );
+    const itens = within(screen.getByRole('region', { name: 'Para guardar (2)' })).getAllByRole('listitem');
+    expect(itens[0].textContent).toContain('Mista (Bom e Problema)');
+    expect(itens[0].textContent).toContain('Guardar hoje: passou do dia da decisão');
+    expect(itens[0].textContent).toContain('Obs. do Gestor: Uma com caixa amassada');
+    expect(itens[0].getAttribute('data-vencida')).toBe('sim');
+    expect(itens[0].className).toContain('border-erro');
+    expect(itens[1].textContent).toContain('1 item');
+    expect(itens[1].textContent).toContain('Estoque Bom');
+    expect(itens[1].textContent).toContain('Editada: aguarde o Gestor');
+    expect(within(itens[1]).getByRole('link', { name: 'Guardar RF-000022' }).getAttribute('href')).toBe('/fluxo/retiradas-full/RF-000022');
+    expect(within(itens[1]).getByRole('link', { name: 'Ver e refazer fotos RF-000022' })).toBeTruthy();
+  });
+
+  it('"Retirada do Full aberta" com a correção pedida pelo Gestor', () => {
+    render(
+      <FilaBancada
+        fila={{
+          ...VAZIA,
+          retiradas: [{ id: 'r1', codigo: 'RF-000023', codigoEtiqueta: '1', abertaEm: new Date('2026-12-03T13:00:00Z'), correcaoPedida: 'Falta a foto do código' }],
+        }}
+      />,
+    );
+    const item = within(screen.getByRole('region', { name: 'Retirada do Full aberta' })).getByRole('listitem');
+    expect(item.textContent).toContain('O Gestor pediu: Falta a foto do código');
+    expect(item.className).toContain('border-atencao');
   });
 });

@@ -44,6 +44,10 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
 
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const codigo = page.url().split('/').pop()!;
+  // (extra, E35) Este teste cobre o fluxo antigo: com a chave FLUXO_DAS_RETIRADAS=2 (npm run test:e2e:v2r) a retirada nasce no
+  // fluxo novo, então volta ao antigo aqui (como as retiradas abertas antes do deploy). O fluxo novo: retirada-v2-operador.
+  await comBanco((db) => db.update(retiradasFull).set({ fluxoVersao: 1 }).where(eq(retiradasFull.codigo, codigo)));
+  await page.reload();
   await expect(page.getByText('Isto não é devolução. Confira os itens e guarde no estoque.')).toBeVisible();
   await page.waitForLoadState('networkidle');
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   codigoConferido,
+  codigoDoAviso,
+  destinoDepoisDaRetiradaV2,
   destinoDepoisDaConferencia,
   destinoDepoisDeDesistir,
   destinoDepoisDoFluxoNovo,
@@ -74,5 +76,20 @@ describe('(E34) destinos e avisos do fluxo novo', () => {
     expect(destinoDepoisDoFluxoNovo('GESTOR', 'DEV-000007', 'guardada', 'e1')).toBe('/fluxo/devolucoes/DEV-000007');
     expect(mensagemEnviada('DEV-000007')).toBe('DEV-000007 enviada para o Gestor analisar.');
     expect(mensagemGuardada('DEV-000007')).toBe('DEV-000007 guardada no estoque.');
+  });
+});
+
+describe('(E35) avisos da retirada do Full', () => {
+  it('codigoDoAviso aceita DEV e RF, e recusa outro texto', () => {
+    expect(codigoDoAviso(' rf-000012 ')).toBe('RF-000012');
+    expect(codigoDoAviso('DEV-000001')).toBe('DEV-000001');
+    expect(codigoDoAviso('<b>RF-1</b>')).toBeNull();
+    expect(codigoDoAviso('LOT-000001')).toBeNull();
+  });
+
+  it('destinoDepoisDaRetiradaV2: o Operador volta à Bancada da empresa; quem acompanha, ao detalhe da retirada', () => {
+    expect(destinoDepoisDaRetiradaV2('OPERADOR', 'RF-000003', 'enviada', 'e1')).toBe('/bancada?enviada=RF-000003&empresa=e1');
+    expect(destinoDepoisDaRetiradaV2('OPERADOR', 'RF-000003', 'guardada', null)).toBe('/bancada?guardada=RF-000003');
+    expect(destinoDepoisDaRetiradaV2('GESTOR', 'RF-000003', 'guardada', 'e1')).toBe('/fluxo/retiradas-full/RF-000003');
   });
 });

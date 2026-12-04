@@ -8,7 +8,7 @@ import { obterDb } from '@/db';
 import { primeiroValor, type ParametrosBusca } from '@/lib/parametros';
 import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
-import { codigoConferido, mensagemConferida, mensagemEnviada, mensagemGuardada } from '@/modules/bancada/dominio';
+import { codigoConferido, codigoDoAviso, mensagemConferida, mensagemEnviada, mensagemGuardada } from '@/modules/bancada/dominio';
 import { contagemDaBancada, listarFilaBancada } from '@/modules/bancada/fila';
 import { escopoDe } from '@/modules/empresas/escopo';
 import { CAMINHO_SEM_EMPRESA, empresasEAtiva } from '@/modules/empresas/escopo-servidor';
@@ -41,8 +41,8 @@ export default async function PaginaBancada({ searchParams }: { searchParams: Pr
     abas.length > 1 ? contagemDaBancada(db, usuario, abas) : Promise.resolve({}),
   ]);
   const conferida = codigoConferido(primeiroValor(params.conferida));
-  const enviada = codigoConferido(primeiroValor(params.enviada));
-  const guardada = codigoConferido(primeiroValor(params.guardada));
+  const enviada = codigoDoAviso(primeiroValor(params.enviada));
+  const guardada = codigoDoAviso(primeiroValor(params.guardada));
   const aviso = conferida ? mensagemConferida(conferida) : enviada ? mensagemEnviada(enviada) : guardada ? mensagemGuardada(guardada) : null;
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-4">

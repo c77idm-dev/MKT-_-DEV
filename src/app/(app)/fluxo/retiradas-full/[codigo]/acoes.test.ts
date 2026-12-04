@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   decidir: vi.fn(),
   dividir: vi.fn(),
   juntar: vi.fn(),
+  separar: vi.fn(),
+  semDefeito: vi.fn(),
+  enviar: vi.fn(),
+  guardar: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
@@ -23,14 +27,34 @@ vi.mock('@/modules/retiradas/retiradas', () => ({
   decidirDestinoItem: mocks.decidir,
   dividirItem: mocks.dividir,
   juntarItem: mocks.juntar,
+  itensSemDefeito: vi.fn(async () => []),
+  separarItem: mocks.separar,
+  marcarSemDefeito: mocks.semDefeito,
+  processoDaRetirada: vi.fn(async () => ({ empresaId: 'e1' })),
 }));
+vi.mock('@/modules/retiradas/enviar-analise', async (original) => ({
+  ...(await original<typeof import('@/modules/retiradas/enviar-analise')>()),
+  enviarRetiradaParaAnalise: mocks.enviar,
+}));
+vi.mock('@/modules/retiradas/guardar', () => ({ guardarRetirada: mocks.guardar }));
 vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: vi.fn(async () => []) }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: mocks.fichas }));
 vi.mock('@/modules/empresas/acesso', () => ({ exigirAcessoRetirada: vi.fn(async () => ({ empresaId: 'e1' })) }));
 
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { ErroRetirada } from '@/modules/retiradas/erros';
-import { darChegadaEtiquetaAmarelaAcao, destinoAcao, dividirAcao, juntarAcao, procurarEtiquetaAmarelaAcao } from './acoes';
+import { ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
+import {
+  darChegadaEtiquetaAmarelaAcao,
+  destinoAcao,
+  dividirAcao,
+  enviarParaAnaliseAcao,
+  guardarAcao,
+  juntarAcao,
+  procurarEtiquetaAmarelaAcao,
+  semDefeitoAcao,
+  separarAcao,
+} from './acoes';
 
 const PEDIDO = '2000018992531744';
 
@@ -99,7 +123,7 @@ describe('etiqueta amarela na Retirada do Full (extra, E27)', () => {
 
 describe('destino do item da retirada (extra, E30)', () => {
   it('passa a escolha ao serviço e devolve a lista atualizada; a recusa vira mensagem', async () => {
-    expect(await destinoAcao('r1', 'i1', { destino: 'PROBLEMA', motivo: 'USADO', observacao: 'sem caixa' })).toEqual({ ok: true, itens: [] });
+    expect(await destinoAcao('r1', 'i1', { destino: 'PROBLEMA', motivo: 'USADO', observacao: 'sem caixa' })).toEqual({ ok: true, itens: [], semDefeito: [] });
     expect(mocks.decidir).toHaveBeenCalledWith({ db: true }, 'r1', 'i1', { destino: 'PROBLEMA', motivo: 'USADO', observacao: 'sem caixa' }, { id: 'u1', perfil: 'OPERADOR' });
     mocks.decidir.mockRejectedValue(new ErroRetirada('Escolha o motivo do Estoque Problema.'));
     expect(await destinoAcao('r1', 'i1', { destino: 'PROBLEMA', motivo: null, observacao: '' })).toEqual({ ok: false, mensagem: 'Escolha o motivo do Estoque Problema.' });
@@ -108,14 +132,39 @@ describe('destino do item da retirada (extra, E30)', () => {
 
 describe('dividir e juntar o item da retirada (extra, E30)', () => {
   it('passa a divisão ao serviço e devolve a lista; a recusa vira mensagem', async () => {
-    expect(await dividirAcao('r1', 'i1', { quantidade: 1, motivo: 'USADO', observacao: 'x' })).toEqual({ ok: true, itens: [] });
+    expect(await dividirAcao('r1', 'i1', { quantidade: 1, motivo: 'USADO', observacao: 'x' })).toEqual({ ok: true, itens: [], semDefeito: [] });
     expect(mocks.dividir).toHaveBeenCalledWith({ db: true }, 'r1', 'i1', { quantidade: 1, motivo: 'USADO', observacao: 'x' }, { id: 'u1', perfil: 'OPERADOR' });
     mocks.dividir.mockRejectedValue(new ErroRetirada('Só dá para dividir um item com 2 ou mais unidades.'));
     expect(await dividirAcao('r1', 'i1', { quantidade: 1, motivo: null, observacao: '' })).toEqual({ ok: false, mensagem: 'Só dá para dividir um item com 2 ou mais unidades.' });
   });
 
   it('juntar chama o serviço com a linha', async () => {
-    expect(await juntarAcao('r1', 'i2')).toEqual({ ok: true, itens: [] });
+    expect(await juntarAcao('r1', 'i2')).toEqual({ ok: true, itens: [], semDefeito: [] });
     expect(mocks.juntar).toHaveBeenCalledWith({ db: true }, 'r1', 'i2', { id: 'u1', perfil: 'OPERADOR' });
+  });
+});
+
+describe('fluxo novo da retirada (extra, E35)', () => {
+  it('separar e "Sem defeito" passam ao serviço e devolvem a lista com os itens "Sem defeito"', async () => {
+    expect(await separarAcao('r1', 'i1', 2)).toEqual({ ok: true, itens: [], semDefeito: [] });
+    expect(mocks.separar).toHaveBeenCalledWith({ db: true }, 'r1', 'i1', { quantidade: 2 }, { id: 'u1', perfil: 'OPERADOR' });
+    expect(await semDefeitoAcao('r1', 'i1', true)).toEqual({ ok: true, itens: [], semDefeito: [] });
+    expect(mocks.semDefeito).toHaveBeenCalledWith({ db: true }, { retiradaId: 'r1', itemId: 'i1', semDefeito: true }, { id: 'u1', perfil: 'OPERADOR' });
+  });
+
+  it('enviar: o Operador volta à Bancada da empresa com o aviso; o que falta vira a lista de erros', async () => {
+    mocks.enviar.mockResolvedValueOnce({ dadosVersao: 1 });
+    expect(await enviarParaAnaliseAcao('r1', 'RF-000001')).toEqual({ ok: true, destino: '/bancada?enviada=RF-000001&empresa=e1' });
+    mocks.enviar.mockRejectedValueOnce(new ErroPendenciasRetirada(['Etiqueta da retirada', 'Item 1 (SKU 9): falta 1 foto']));
+    expect(await enviarParaAnaliseAcao('r1', 'RF-000001')).toEqual({ ok: false, erros: ['Falta: Etiqueta da retirada.', 'Falta: Item 1 (SKU 9): falta 1 foto.'] });
+    expect(await enviarParaAnaliseAcao('r1', 'DEV-000001')).toEqual({ ok: false, erros: ['Retirada não encontrada.'] });
+  });
+
+  it('"Guardei": passa as versões e volta à Bancada; a recusa vira erro', async () => {
+    mocks.guardar.mockResolvedValueOnce({ situacao: 'CONFERIDA' });
+    expect(await guardarAcao('r1', 'RF-000001', { dadosVersao: 1, decisaoVersao: 2 })).toEqual({ ok: true, destino: '/bancada?guardada=RF-000001&empresa=e1' });
+    expect(mocks.guardar).toHaveBeenCalledWith({ db: true }, { retiradaId: 'r1', dadosVersao: 1, decisaoVersao: 2 }, { id: 'u1', perfil: 'OPERADOR' });
+    mocks.guardar.mockRejectedValueOnce(new ErroRetirada('A decisão mudou. Confira e guarde de novo.'));
+    expect(await guardarAcao('r1', 'RF-000001', { dadosVersao: 1, decisaoVersao: 1 })).toEqual({ ok: false, erros: ['A decisão mudou. Confira e guarde de novo.'] });
   });
 });
