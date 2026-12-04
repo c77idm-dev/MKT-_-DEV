@@ -6,6 +6,7 @@ import { AbrirPorAncora } from '@/components/AbrirPorAncora';
 import type { EvidenciaServidor } from '@/components/conferencia/estadoSlot';
 import { ALERTA_ATENCAO, CARTAO, LINK_VOLTAR, ROTULO } from '@/components/estilos';
 import { MensagemSucesso } from '@/components/MensagemSucesso';
+import { ConversaRetirada } from '@/components/chat/ConversaRetirada';
 import { RegistrarServiceWorker } from '@/components/pwa/RegistrarServiceWorker';
 import { Selo } from '@/components/Selo';
 import { obterDb } from '@/db';
@@ -18,26 +19,36 @@ import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { listarEventos, rotuloDaAcao } from '@/modules/historico/eventos';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
-import { ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
+import { guardaVencida, ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
+import { FOTOS_DO_PACOTE_V2, ROTULO_EVIDENCIA } from '@/modules/midia/dominio';
 import { obterRetirada } from '@/modules/retiradas/consultas';
 import { detalheDoEventoRetirada } from '@/modules/retiradas/historico';
-import { ehCodigoRetirada, ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
+import { ehCodigoRetirada, FLUXO_RETIRADA_E35, ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
+import { processoDaRetirada } from '@/modules/retiradas/retiradas';
+import { rotuloDoItemRetirada } from '@/components/retiradas/rotuloItem';
 import {
   apagarRetiradaAcao,
   biparAcao,
   concluirAcao,
   destinoAcao,
   dividirAcao,
+  enviarParaAnaliseAcao,
+  guardarAcao,
   juntarAcao,
   darChegadaEtiquetaAmarelaAcao,
   procurarEtiquetaAmarelaAcao,
   quantidadeAcao,
   reabrirRetiradaAcao,
   removerAcao,
+  semDefeitoAcao,
+  separarAcao,
   trocarDestinoRetiradaAcao,
 } from './acoes';
 import { CorrigirRetirada } from './CorrigirRetirada';
+import { SecaoAnaliseRetirada } from './secoes/SecaoAnaliseRetirada';
+import { SecaoLinhaDoTempoRetirada } from './secoes/SecaoLinhaDoTempoRetirada';
 import { TelaRetirada } from './TelaRetirada';
+import { TelaRetiradaV2, type ModoRetiradaV2 } from './TelaRetiradaV2';
 
 type Props = { params: Promise<{ codigo: string }>; searchParams: Promise<{ ok?: string | string[] }> };
 
@@ -85,7 +96,35 @@ function Foto({ url, alt }: { url: string | undefined; alt: string }) {
   );
 }
 
-/** Retirada do Full (melhoria 3). Aberta + quem opera: a tela de conferência. Senão (Conferida ou Fiscal): só leitura. */
+/** (extra, E35) As fotos de um item (ou da retirada) no só leitura: miniaturas que abrem a foto. */
+function Fotos({ fotos, links, rotulo }: { fotos: { id: string; tipo: keyof typeof ROTULO_EVIDENCIA }[]; links: Map<string, string>; rotulo: string }) {
+  if (fotos.length === 0) return <p className="text-sm text-texto-2">Sem fotos.</p>;
+  return (
+    <ul aria-label={`Fotos ${rotulo}`} className="grid grid-cols-4 gap-2">
+      {fotos.map((f) => (
+        <li key={f.id} className="flex flex-col gap-0.5">
+          <Foto url={links.get(f.id)} alt={`${ROTULO_EVIDENCIA[f.tipo]} ${rotulo}`} />
+          <span className="text-[11px] text-texto-2">{ROTULO_EVIDENCIA[f.tipo]}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** (extra, E35) Qual tela do Operador mostrar na retirada do fluxo novo (nenhuma: só leitura). */
+function modoDoOperador(situacao: string): ModoRetiradaV2 | null {
+  if (situacao === 'ABERTA') return 'aberta';
+  if (situacao === 'AGUARDANDO_ANALISE') return 'aguardando';
+  if (situacao === 'AGUARDANDO_GUARDAR') return 'guardar';
+  return null;
+}
+
+/**
+ * Retirada do Full (melhoria 3). Aberta + quem opera: a tela de conferência. Senão (Conferida ou Fiscal): só leitura.
+ * (extra, E35) No fluxo novo (`fluxo_versao` 2), quem opera tem a tela de fotos e envio (Aberta), a de aguardar o Gestor e a
+ * de guardar; o só leitura mostra a decisão por item, as fotos, a análise do Gestor, a linha do tempo e a conversa. O fluxo
+ * antigo continua igual.
+ */
 export default async function PaginaRetirada({ params, searchParams }: Props) {
   const usuario = await exigirPermissao('ver_listas');
   const { codigo } = await params;
@@ -103,16 +142,23 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   // (E36, decisão do usuário 03/12) Conferir a retirada é do Operador: o Gestor abre a aberta só para ver e corrigir.
   const mostraOperar = mostraOperacao(usuario.perfil);
   const aberta = r.situacao === 'ABERTA' && !apagada;
+  // (extra, E35) O fluxo da retirada vem gravado nela: a antiga segue a tela de hoje.
+  const processo = await processoDaRetirada(db, usuario, r.id);
+  if (!processo) notFound();
+  const v2 = processo.fluxoVersao === FLUXO_RETIRADA_E35;
+  const modo = v2 && mostraOperar && !apagada ? modoDoOperador(r.situacao) : null;
+  const voltaParaBancada = mostraOperar && (v2 ? modo !== null : aberta);
 
   const cabecalho = (
     <div className="flex flex-col gap-1">
       {/* (E29) Aberta, quem recebe pacotes volta para a Bancada. */}
-      <Link href={mostraOperar && aberta ? '/bancada' : '/fluxo/retiradas-full'} className={LINK_VOLTAR}>
-        ← {mostraOperar && aberta ? 'Bancada' : 'Retiradas do Full'}
+      <Link href={voltaParaBancada ? '/bancada' : '/fluxo/retiradas-full'} className={LINK_VOLTAR}>
+        ← {voltaParaBancada ? 'Bancada' : 'Retiradas do Full'}
       </Link>
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="font-mono text-xl font-bold">{r.codigo}</h1>
-        <Selo texto={ROTULO_SITUACAO_RETIRADA[r.situacao]} tom={r.situacao === 'ABERTA' ? 'atencao' : 'bom'} />
+        {/* (extra, E35) As duas situações novas também em atenção: só a Conferida é verde. */}
+        <Selo texto={ROTULO_SITUACAO_RETIRADA[r.situacao]} tom={r.situacao === 'CONFERIDA' ? 'bom' : 'atencao'} />
         {apagada && <Selo texto="Apagada" tom="erro" />}
       </div>
       <p className="break-all text-sm text-texto-2">
@@ -152,15 +198,144 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     </>
   );
 
+  const evidencias: EvidenciaServidor[] = r.evidencias.map((e) => ({
+    id: e.id,
+    tipo: e.tipo,
+    itemId: e.itemId,
+    situacao: e.situacao,
+    erro: e.erro,
+    url: links.get(e.id) ?? null,
+  }));
+  // (extra, E35) A conversa da retirada: quem opera e o Gestor escrevem; o Fiscal só lê (o componente decide).
+  const conversa = v2 && !apagada && (
+    <ConversaRetirada retiradaId={r.id} codigo={r.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+  );
+
+  if (modo) {
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+        <RegistrarServiceWorker />
+        {cabecalho}
+        <TelaRetiradaV2
+          modo={modo}
+          retirada={{
+            id: r.id,
+            codigo: r.codigo,
+            codigoEtiqueta: r.codigoEtiqueta,
+            dadosVersao: processo.dadosVersao,
+            decisaoVersao: processo.decisaoVersao,
+            enviadaAnaliseEm: processo.enviadaAnaliseEm,
+            analisadaEm: processo.analisadaEm,
+            analisadaPorNome: processo.analisadaPorNome,
+            analiseObservacao: processo.analiseObservacao,
+            editadaAposDecisaoEm: processo.editadaAposDecisaoEm,
+            correcaoPedidaMotivo: processo.correcaoPedidaMotivo,
+            vencida: modo === 'guardar' && guardaVencida(processo.analisadaEm, new Date()),
+          }}
+          itensIniciais={r.itens}
+          semDefeitoInicial={processo.semDefeito}
+          chegadasEtiquetaAmarelaIniciais={r.chegadasEtiquetaAmarela}
+          evidencias={evidencias}
+          acoes={{
+            bipar: biparAcao,
+            quantidade: quantidadeAcao,
+            remover: removerAcao,
+            separar: separarAcao,
+            juntar: juntarAcao,
+            semDefeito: semDefeitoAcao,
+            concluir: concluirAcao,
+            enviar: enviarParaAnaliseAcao,
+            guardar: guardarAcao,
+            etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao },
+          }}
+        />
+        {modo !== 'aberta' && <SecaoLinhaDoTempoRetirada retiradaId={r.id} codigo={r.codigo} />}
+        {conversa}
+        {corrigir}
+      </div>
+    );
+  }
+
+  if (v2) {
+    const semDefeito = new Set(processo.semDefeito);
+    const valida = (e: (typeof r.evidencias)[number]) => e.situacao !== 'FALHOU' && e.situacao !== 'APAGADA' && e.tipo !== 'CHAT';
+    const fotoEtiqueta = r.evidencias.find((e) => e.tipo === 'FOTO_1_ETIQUETA' && e.itemId === null && valida(e));
+    const fotoGuardado = r.evidencias.find((e) => e.tipo === 'GUARDADO' && valida(e));
+    const unidades = r.itens.reduce((n, i) => n + i.quantidade, 0);
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+        {cabecalho}
+        <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">Isto não é devolução: é mercadoria da empresa voltando do Full.</p>
+        <section aria-labelledby="titulo-dados" className={CARTAO}>
+          <h2 id="titulo-dados" className="sr-only">
+            Dados da retirada
+          </h2>
+          <dl className="flex flex-col gap-3">
+            <Dado rotulo="Recebida em">{formatarDataHora(r.recebidaEm)}</Dado>
+            <Dado rotulo="Recebida por">{r.recebidaPorNome ?? 'usuário removido'}</Dado>
+            {processo.enviadaAnaliseEm && <Dado rotulo="Enviada ao Gestor em">{formatarDataHora(processo.enviadaAnaliseEm)}</Dado>}
+            {processo.analisadaEm && (
+              <Dado rotulo="Decidida">{`${formatarDataHora(processo.analisadaEm)}${processo.analisadaPorNome ? ` por ${processo.analisadaPorNome}` : ''}`}</Dado>
+            )}
+            {processo.analiseObservacao && <Dado rotulo="Observação do Gestor">{processo.analiseObservacao}</Dado>}
+            {processo.guardadaEm && (
+              <Dado rotulo="Guardada">{`${formatarDataHora(processo.guardadaEm)}${processo.guardadaPorNome ? ` por ${processo.guardadaPorNome}` : ''}`}</Dado>
+            )}
+            {!processo.guardadaEm && r.concluidaEm && <Dado rotulo="Conferida em">{formatarDataHora(r.concluidaEm)}</Dado>}
+            <Dado rotulo="Foto da etiqueta">
+              {fotoEtiqueta ? <Foto url={links.get(fotoEtiqueta.id)} alt={`Foto da etiqueta ${r.codigoEtiqueta}`} /> : 'Sem foto'}
+            </Dado>
+            {fotoGuardado && (
+              <Dado rotulo={ROTULO_EVIDENCIA.GUARDADO}>
+                <Foto url={links.get(fotoGuardado.id)} alt={`${ROTULO_EVIDENCIA.GUARDADO} ${r.codigo}`} />
+              </Dado>
+            )}
+          </dl>
+        </section>
+        {mostraOperar ? (
+          <section aria-labelledby="titulo-itens" className="flex flex-col gap-3">
+            <h2 id="titulo-itens" className="text-base font-bold">
+              Itens ({unidades})
+            </h2>
+            {r.itens.length === 0 && <p className="text-sm text-texto-2">Nenhum produto bipado.</p>}
+            {r.itens.map((item, n) => {
+              const rotulo = rotuloDoItemRetirada(n + 1, { sku: item.sku, descricao: item.descricao });
+              const fotos = r.evidencias.filter((e) => e.itemId === item.id && valida(e) && (FOTOS_DO_PACOTE_V2 as readonly string[]).includes(e.tipo));
+              return (
+                <article key={item.id} aria-labelledby={`item-${item.id}`} className={`${CARTAO} flex flex-col gap-2`}>
+                  <p className="text-[13px] font-semibold text-texto-2">{rotulo}</p>
+                  <h3 id={`item-${item.id}`} className="min-w-0 break-words text-base font-bold">
+                    {item.descricao}
+                  </h3>
+                  <p className="break-all font-mono text-[13px] text-texto-2">
+                    {item.sku ? `${item.sku} · ` : ''}EAN {item.eanLido ?? '—'}
+                  </p>
+                  <p className="text-[15px]">
+                    Quantidade: <span className="font-bold">{item.quantidade}</span>
+                    {semDefeito.has(item.id) && <span className="text-texto-2"> · sem defeito</span>}
+                  </p>
+                  <div className="flex flex-col gap-1" data-testid={`destino-${item.id}`}>
+                    <span className="w-fit">
+                      {item.destino ? <SeloDestino destino={item.destino} /> : <Selo texto="Aguardando a decisão do Gestor" tom="atencao" />}
+                    </span>
+                    {item.destino === 'PROBLEMA' && item.motivo && <p className="text-sm">Motivo: {ROTULO_MOTIVO[item.motivo]}</p>}
+                  </div>
+                  <Fotos fotos={fotos} links={links} rotulo={`do ${rotulo.charAt(0).toLowerCase()}${rotulo.slice(1)}`} />
+                </article>
+              );
+            })}
+          </section>
+        ) : (
+          <SecaoAnaliseRetirada retiradaId={r.id} codigo={r.codigo} />
+        )}
+        <SecaoLinhaDoTempoRetirada retiradaId={r.id} codigo={r.codigo} />
+        {conversa}
+        {corrigir}
+      </div>
+    );
+  }
+
   if (aberta && mostraOperar) {
-    const evidencias: EvidenciaServidor[] = r.evidencias.map((e) => ({
-      id: e.id,
-      tipo: e.tipo,
-      itemId: e.itemId,
-      situacao: e.situacao,
-      erro: e.erro,
-      url: links.get(e.id) ?? null,
-    }));
     return (
       <div className="mx-auto flex w-full max-w-md flex-col gap-3">
         <RegistrarServiceWorker />

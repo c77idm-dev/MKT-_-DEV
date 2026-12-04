@@ -2,10 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import type { RespostaAcao } from '@/components/conferencia/tipos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { destinoDepoisDaRetiradaV2 } from '@/modules/bancada/dominio';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { rotuloStatus } from '@/modules/devolucoes/dominio';
@@ -15,22 +17,29 @@ import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/fi
 import { listarItensRetirada, type ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from '@/modules/retiradas/correcoes';
 import { ehCodigoRetirada } from '@/modules/retiradas/dominio';
+import { enviarRetiradaParaAnalise, ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
 import { ErroRetirada } from '@/modules/retiradas/erros';
+import { guardarRetirada } from '@/modules/retiradas/guardar';
 import {
   alterarQuantidade,
   biparProduto,
   concluirRetirada,
   decidirDestinoItem,
   dividirItem,
+  itensSemDefeito,
   juntarItem,
   darChegadaPelaEtiquetaAmarela,
+  marcarSemDefeito,
   procurarPelaEtiquetaAmarela,
+  processoDaRetirada,
   removerItem,
+  separarItem,
 } from '@/modules/retiradas/retiradas';
 import { textoDoForm } from '@/lib/formulario';
 import { mensagemChegada } from '../../recebimento/mensagens';
 
-export type ResultadoAcaoRetirada = { ok: true; itens: ItemRetiradaVista[]; pedirDescricao?: string } | { ok: false; mensagem: string };
+/** `semDefeito` (extra, E35): os itens marcados "Sem defeito" (fluxo novo; no antigo, sempre vazio). */
+export type ResultadoAcaoRetirada = { ok: true; itens: ItemRetiradaVista[]; semDefeito?: string[]; pedirDescricao?: string } | { ok: false; mensagem: string };
 
 /**
  * (extra, E27) Etiqueta amarela: a devolução do ML que vem no meio da retirada. `escolher`: a ficha da venda (ou a lista)
@@ -135,8 +144,8 @@ async function executar(
   try {
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     const pedirDescricao = await fazer(db);
-    const itens = await listarItensRetirada(db, String(retiradaId));
-    return pedirDescricao ? { ok: true, itens, pedirDescricao } : { ok: true, itens };
+    const [itens, semDefeito] = await Promise.all([listarItensRetirada(db, String(retiradaId)), itensSemDefeito(db, String(retiradaId))]);
+    return pedirDescricao ? { ok: true, itens, semDefeito, pedirDescricao } : { ok: true, itens, semDefeito };
   } catch (erro) {
     if (erro instanceof ErroRetirada) return { ok: false, mensagem: erro.message };
     throw erro;
@@ -202,6 +211,70 @@ export async function concluirAcao(retiradaId: string): Promise<ResultadoAcaoRet
   const r = await executar(retiradaId, usuario, (db) => concluirRetirada(db, String(retiradaId), usuario));
   if (r.ok) revalidatePath('/fluxo/retiradas-full', 'layout');
   return r;
+}
+
+// --- Fluxo novo da retirada (extra, E35, Frente A): separar, "Sem defeito", enviar ao Gestor e "Guardei". ---
+
+/** (extra, E35, §3.3) "Separar unidades": a linha nova nasce sem destino e sem fotos (o Gestor decide cada linha). */
+export async function separarAcao(retiradaId: string, itemId: string, quantidade: number): Promise<ResultadoAcaoRetirada> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  return executar(retiradaId, usuario, async (db) => {
+    await separarItem(db, String(retiradaId), String(itemId), { quantidade: Number(quantidade) }, usuario);
+  });
+}
+
+/** (extra, E35, §3.1) "Sem defeito" do item: dispensa a foto do Defeito daquele item. */
+export async function semDefeitoAcao(retiradaId: string, itemId: string, semDefeito: boolean): Promise<ResultadoAcaoRetirada> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  return executar(retiradaId, usuario, (db) =>
+    marcarSemDefeito(db, { retiradaId: String(retiradaId), itemId: String(itemId), semDefeito: semDefeito === true }, usuario),
+  );
+}
+
+async function empresaDaRetirada(retiradaId: string, usuario: UsuarioSessao): Promise<string | null> {
+  return (await processoDaRetirada(obterDb(), usuario, String(retiradaId)))?.empresaId ?? null;
+}
+
+function respostaDoErro(erro: unknown): { ok: false; erros: string[] } {
+  if (erro instanceof ErroPendenciasRetirada) return { ok: false, erros: erro.pendencias.map((p) => `Falta: ${p}.`) };
+  if (erro instanceof ErroRetirada) return { ok: false, erros: [erro.message] };
+  throw erro;
+}
+
+/** (extra, E35, §2) "Enviar para o Gestor analisar": o Operador volta à Bancada com o aviso. */
+export async function enviarParaAnaliseAcao(retiradaId: string, codigo: string): Promise<RespostaAcao<{ destino: string }>> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  if (!ehCodigoRetirada(String(codigo))) return { ok: false, erros: ['Retirada não encontrada.'] };
+  try {
+    await enviarRetiradaParaAnalise(obterDb(), String(retiradaId), usuario);
+  } catch (erro) {
+    return respostaDoErro(erro);
+  }
+  revalidatePath('/fluxo', 'layout');
+  revalidatePath('/bancada');
+  return { ok: true, destino: destinoDepoisDaRetiradaV2(usuario.perfil, codigo, 'enviada', await empresaDaRetirada(retiradaId, usuario)) };
+}
+
+/** (extra, E35, §6) "Guardei no estoque" com as versões que a tela mostrou. */
+export async function guardarAcao(
+  retiradaId: string,
+  codigo: string,
+  versoes: { dadosVersao: number; decisaoVersao: number },
+): Promise<RespostaAcao<{ destino: string }>> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  if (!ehCodigoRetirada(String(codigo))) return { ok: false, erros: ['Retirada não encontrada.'] };
+  try {
+    await guardarRetirada(
+      obterDb(),
+      { retiradaId: String(retiradaId), dadosVersao: Number(versoes?.dadosVersao), decisaoVersao: Number(versoes?.decisaoVersao) },
+      usuario,
+    );
+  } catch (erro) {
+    return respostaDoErro(erro);
+  }
+  revalidatePath('/fluxo', 'layout');
+  revalidatePath('/bancada');
+  return { ok: true, destino: destinoDepoisDaRetiradaV2(usuario.perfil, codigo, 'guardada', await empresaDaRetirada(retiradaId, usuario)) };
 }
 
 // --- Corrigir (Gestor) (extra, emenda E29, itens 7 e 8). As regras ficam em retiradas/correcoes.ts. ---
