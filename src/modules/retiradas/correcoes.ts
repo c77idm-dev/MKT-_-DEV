@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
-import { itensRetiradaFull, retiradasFull } from '@/db/schema';
+import { evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
@@ -9,6 +9,8 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { empresasPorId, exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { registrarEvento } from '@/modules/historico/eventos';
+import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
+import { apagarTemporario } from '@/modules/midia/temporarios';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import { validarDecisaoItem, type SituacaoRetirada } from './dominio';
 import { ErroRetirada } from './erros';
@@ -26,12 +28,6 @@ function exigirGestor(usuario: UsuarioSessao, mensagem: string): void {
 /** (extra, E34) Fora do acesso à empresa da retirada: "não encontrada", como a que não existe. */
 async function travar(tx: DbOuTx, retiradaId: string, usuario: UsuarioSessao, opcoes: { incluirApagada?: boolean } = {}) {
   if (!ehUuid(retiradaId)) throw new ErroRetirada('Retirada não encontrada.');
-  try {
-    await exigirAcessoRetirada(tx, usuario, retiradaId);
-  } catch (erro) {
-    if (erro instanceof ErroEmpresa) throw new ErroRetirada('Retirada não encontrada.');
-    throw erro;
-  }
   const [r] = await tx
     .select({
       id: retiradasFull.id,
@@ -45,6 +41,13 @@ async function travar(tx: DbOuTx, retiradaId: string, usuario: UsuarioSessao, op
     .where(and(eq(retiradasFull.id, retiradaId), opcoes.incluirApagada ? undefined : retiradaVisivel))
     .for('update');
   if (!r) throw new ErroRetirada('Retirada não encontrada.');
+  // (R4 da E35) A empresa é conferida com a retirada já travada: um "Mudar de empresa" no meio não passa.
+  try {
+    await exigirAcessoRetirada(tx, usuario, retiradaId);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) throw new ErroRetirada('Retirada não encontrada.');
+    throw erro;
+  }
   return r;
 }
 
@@ -59,7 +62,7 @@ const iso = (d: Date | null) => d?.toISOString() ?? null;
  */
 export async function reabrirRetirada(db: Db, retiradaId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirGestor(usuario, 'Só o Gestor reabre retiradas.');
-  await db.transaction(async (tx) => {
+  const apagar = await db.transaction(async (tx): Promise<(typeof evidencias.$inferSelect)[]> => {
     const r = await travar(tx, retiradaId, usuario);
     if (r.situacao === 'ABERTA') throw new ErroRetirada('Esta retirada já está Aberta.');
     const de: SituacaoRetirada = r.situacao;
@@ -93,7 +96,7 @@ export async function reabrirRetirada(db: Db, retiradaId: string, usuario: Usuar
         em: agora,
         dados: { antes: { situacao: de, concluidaEm: iso(r.concluidaEm) }, depois: { situacao: 'ABERTA', concluidaEm: null } },
       });
-      return;
+      return [];
     }
 
     const itens = await tx
@@ -120,6 +123,22 @@ export async function reabrirRetirada(db: Db, retiradaId: string, usuario: Usuar
       })
       .where(eq(retiradasFull.id, r.id));
     await tx.update(itensRetiradaFull).set({ destino: null, motivo: null }).where(eq(itensRetiradaFull.retiradaId, r.id));
+    // (revisão da integração) A foto do guardado era do "Guardei" que a reabertura desfaz: sai (linha agora, arquivo depois
+    // do commit), para o próximo "Guardei" pedir uma foto nova. O histórico guarda os hashes (`evidencia_removida`).
+    const removidas = await tx
+      .delete(evidencias)
+      .where(and(eq(evidencias.retiradaId, r.id), eq(evidencias.tipo, 'GUARDADO'), eq(evidencias.origemChat, false)))
+      .returning();
+    for (const e of removidas) {
+      await registrarEvento(tx, {
+        entidade: 'retirada_full',
+        entidadeId: r.id,
+        acao: 'evidencia_removida',
+        usuarioId: usuario.id,
+        em: agora,
+        dados: { evidenciaId: e.id, tipo: e.tipo, itemId: e.itemRetiradaId, sha256_original: e.sha256Original, sha256_final: e.sha256Final, reaberta: true },
+      });
+    }
     await registrarEvento(tx, {
       entidade: 'retirada_full',
       entidadeId: r.id,
@@ -147,7 +166,12 @@ export async function reabrirRetirada(db: Db, retiradaId: string, usuario: Usuar
         depois: { situacao: 'ABERTA' },
       },
     });
+    return removidas;
   });
+  for (const e of apagar) {
+    if (e.caminho && e.provedor) await armazenamentoDoProvedor(e.provedor).apagar(e.caminho).catch(() => undefined);
+    if (e.caminhoTemporario) await apagarTemporario(e.caminhoTemporario);
+  }
 }
 
 /**

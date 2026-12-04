@@ -137,7 +137,7 @@ function SecaoTrocarDestino({ acao, itens }: { acao: Acao; itens: ItemRetiradaVi
 /** (extra, E35) O texto do "Reabrir" pelo fluxo: no fluxo 2 a decisão do Gestor e o "Guardei" são desfeitos. */
 function textoDoReabrir(situacao: SituacaoRetirada, fluxoVersao: number): string {
   if (situacao === 'CONFERIDA' && fluxoVersao !== 2) return 'Volta para Aberta, para corrigir os itens e as quantidades. Depois, conclua a retirada de novo.';
-  const desfaz = situacao === 'AGUARDANDO_ANALISE' ? 'O envio para o Gestor é desfeito' : 'O envio, a decisão do Gestor e o "Guardei" são desfeitos';
+  const desfaz = situacao === 'AGUARDANDO_ANALISE' ? 'O envio para o Gestor é desfeito' : 'O envio, a decisão do Gestor e o "Guardei" são desfeitos (a foto do guardado sai)';
   return `Volta para Aberta, para corrigir os itens, as quantidades e as fotos. ${desfaz}: depois, o Operador envia para o Gestor analisar de novo. (extra)`;
 }
 

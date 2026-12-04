@@ -110,7 +110,7 @@ describe('(E35) CorrigirRetirada no fluxo 2', () => {
 
   it('Conferida do fluxo 2: texto do fluxo 2 e o aviso da planilha; fluxo 1 mantém o texto de hoje', () => {
     const { unmount } = montar('CONFERIDA', 'GESTOR', [], 2);
-    expect(screen.getByText(/O envio, a decisão do Gestor e o "Guardei" são desfeitos/)).toBeTruthy();
+    expect(screen.getByText(/O envio, a decisão do Gestor e o "Guardei" são desfeitos \(a foto do guardado sai\)/)).toBeTruthy();
     expect(screen.getByText(/A data da primeira conclusão fica na planilha/)).toBeTruthy();
     unmount();
     montar('CONFERIDA');
