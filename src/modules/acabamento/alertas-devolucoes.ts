@@ -2,7 +2,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql, type SQL } f
 import type { DbOuTx } from '@/db/client';
 import { contestacoesCanal, devolucoes, eventosHistorico, itensDevolucao, lotes, notasFiscais, retiradasFull } from '@/db/schema';
 import { devolucaoIdVisivel } from '@/modules/apagadas/filtro';
-import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
+import { devolucaoNoEscopo, retiradaNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
 import { STATUS_ML_CANCELAMENTO, STATUS_ML_EXTRAVIO } from '@/modules/mercado-livre/status';
 import { diasUteisDepois, HORAS_ANALISE_PARADA, JANELA_ALERTA_EVENTO_MS, prazoVencendo } from './alertas-regras';
@@ -175,27 +175,53 @@ export async function devolucoesDecididasNaoGuardadas(db: DbOuTx, escopo: Escopo
 }
 
 /**
- * (extra, E35) ESQUELETO da Frente 0; dona: Frente B (assinatura congelada; já no manifesto do escopo). "Análise parada há
- * mais de N horas" das retiradas do fluxo 2: ids das retiradas em AGUARDANDO_ANALISE enviadas há mais de
- * `HORAS_ANALISE_PARADA` horas, da mais antiga para a mais nova, só do escopo. Esqueleto: vazia.
+ * (extra, E35) "Análise parada há mais de N horas" das retiradas do fluxo 2: ids das retiradas em AGUARDANDO_ANALISE enviadas
+ * há mais de `HORAS_ANALISE_PARADA` horas, da mais antiga para a mais nova, só do escopo (não apagadas).
  */
 export async function retiradasComAnaliseParada(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
-  void db;
-  void escopo;
-  void agora;
-  return [];
+  const limite = new Date(agora.getTime() - HORAS_ANALISE_PARADA * 60 * 60 * 1000);
+  const linhas = await db
+    .select({ id: retiradasFull.id })
+    .from(retiradasFull)
+    .where(and(eq(retiradasFull.situacao, 'AGUARDANDO_ANALISE'), lt(retiradasFull.enviadaAnaliseEm, limite), retiradaNoEscopo(escopo)))
+    .orderBy(asc(retiradasFull.enviadaAnaliseEm));
+  return linhas.map((l) => l.id);
 }
 
 /**
- * (extra, E35) ESQUELETO da Frente 0; dona: Frente B (assinatura congelada; já no manifesto do escopo). "Decidida e não
- * guardada no dia" das retiradas: ids das retiradas em AGUARDANDO_GUARDAR com `analisada_em` de um dia anterior ao de hoje
- * (fuso de São Paulo, a mesma SQL de `devolucoesDecididasNaoGuardadas`), só do escopo. Esqueleto: vazia.
+ * (extra, E35) "Decidida e não guardada no dia" das retiradas: ids das retiradas em AGUARDANDO_GUARDAR com `analisada_em` de
+ * um dia anterior ao de hoje (fuso de São Paulo, a mesma SQL de `devolucoesDecididasNaoGuardadas`), só do escopo.
  */
 export async function retiradasDecididasNaoGuardadas(db: DbOuTx, escopo: Escopo, agora: Date): Promise<string[]> {
-  void db;
-  void escopo;
-  void agora;
-  return [];
+  const linhas = await db
+    .select({ id: retiradasFull.id })
+    .from(retiradasFull)
+    .where(
+      and(
+        eq(retiradasFull.situacao, 'AGUARDANDO_GUARDAR'),
+        sql`(${retiradasFull.analisadaEm} at time zone 'America/Sao_Paulo')::date < (${agora.toISOString()}::timestamptz at time zone 'America/Sao_Paulo')::date`,
+        retiradaNoEscopo(escopo),
+      ),
+    )
+    .orderBy(asc(retiradasFull.analisadaEm));
+  return linhas.map((l) => l.id);
+}
+
+/**
+ * (extra, E35) Os códigos RF-… das retiradas pelos ids, na ordem pedida, para os links do detalhe dos alertas. Os ids já
+ * vêm das consultas escopadas acima; o filtro do escopo se repete para nenhum id de fora virar link.
+ */
+export async function codigosDasRetiradas(db: DbOuTx, escopo: Escopo, ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const linhas = await db
+    .select({ id: retiradasFull.id, codigo: retiradasFull.codigo })
+    .from(retiradasFull)
+    .where(and(inArray(retiradasFull.id, ids), retiradaNoEscopo(escopo)));
+  const porId = new Map(linhas.map((l) => [l.id, l.codigo]));
+  return ids.flatMap((id) => {
+    const codigo = porId.get(id);
+    return codigo ? [codigo] : [];
+  });
 }
 
 /**
