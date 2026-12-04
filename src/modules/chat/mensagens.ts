@@ -202,8 +202,8 @@ export async function listarMensagens(db: DbOuTx, usuario: UsuarioSessao, devolu
           .orderBy(desc(mensagensDevolucao.criadaEm), desc(mensagensDevolucao.id))
           .limit(LIMITE_MENSAGENS_POR_CONSULTA + 1)
       ).reverse();
-  const links = await linksDasEvidencias(fotosDasLinhas(linhas as LinhaMensagem[], depois));
-  return montarConversaTela(usuario, c, linhas as LinhaMensagem[], depois, links);
+  const links = await linksDasEvidencias(fotosDasLinhas(linhas, depois));
+  return montarConversaTela(usuario, c, linhas, depois, links);
 }
 
 /** §5.1: ao abrir a conversa, o lado de quem abriu fica "visto" até a última mensagem. POST, só Operador e Gestor. */

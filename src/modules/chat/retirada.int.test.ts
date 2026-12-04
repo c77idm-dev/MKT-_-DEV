@@ -50,18 +50,18 @@ afterAll(async () => {
   await sql.end();
 });
 
-async function fotoDoChat(retiradaId: string, autor: UsuarioSessao, tipo: 'CHAT' | 'FOTO_1_ETIQUETA' = 'CHAT'): Promise<string> {
+async function fotoDoChat(retiradaId: string, autor: UsuarioSessao): Promise<string> {
   const [e] = await db
     .insert(evidencias)
     .values({
       retiradaId,
-      tipo,
+      tipo: 'CHAT',
       tipoConteudo: 'image/jpeg',
       tamanhoOriginal: 1000,
       sha256Original: 'a'.repeat(64),
       idCliente: randomUUID(),
       enviadoPor: autor.id,
-      origemChat: tipo === 'CHAT',
+      origemChat: true,
     })
     .returning({ id: evidencias.id });
   return e.id;
@@ -153,16 +153,16 @@ describe('empresas e acesso', () => {
       expect(e.message).toBe('Retirada não encontrada.');
       expect(e.status).toBe(404);
     }
-    for (const p of [
-      listarMensagensRetirada(db, opB, retA.id),
-      listarMensagensRetirada(db, opA, 'nao-e-uuid'),
-      listarMensagensRetirada(db, gestor, retB.id),
-      marcarVistoRetirada(db, opB, retA.id),
-      resolverConversaRetirada(db, { retiradaId: retB.id, ultimaMensagemEm: null }, gestor),
-      retiradaDoChatPorCodigo(db, opB, retA.codigo),
-      retiradaDoChatPorCodigo(db, opA, 'RF-999999'),
+    for (const chamar of [
+      () => listarMensagensRetirada(db, opB, retA.id),
+      () => listarMensagensRetirada(db, opA, 'nao-e-uuid'),
+      () => listarMensagensRetirada(db, gestor, retB.id),
+      () => marcarVistoRetirada(db, opB, retA.id),
+      () => resolverConversaRetirada(db, { retiradaId: retB.id, ultimaMensagemEm: null }, gestor),
+      () => retiradaDoChatPorCodigo(db, opB, retA.codigo),
+      () => retiradaDoChatPorCodigo(db, opA, 'RF-999999'),
     ]) {
-      const e = await erroDe(p);
+      const e = await erroDe(chamar());
       expect(e.message).toBe('Retirada não encontrada.');
       expect(e.status).toBe(404);
     }
@@ -223,7 +223,12 @@ describe('texto, foto e limites', () => {
     expect(m).toMatchObject({ evidenciaId: minha, tinhaFoto: true, texto: null });
 
     const doColega = await fotoDoChat(retA.id, opA2);
-    const etiqueta = await fotoDoChat(retA.id, opA, 'FOTO_1_ETIQUETA');
+    // A etiqueta da retirada (da fábrica), passada para o nome do Operador: é dele, mas não é foto de conversa.
+    const [{ id: etiqueta }] = await db
+      .update(evidencias)
+      .set({ enviadoPor: opA.id })
+      .where(and(eq(evidencias.retiradaId, retA.id), eq(evidencias.tipo, 'FOTO_1_ETIQUETA')))
+      .returning({ id: evidencias.id });
     const deOutraRetirada = await fotoDoChat(retB.id, gestor);
     const dev = await criarDevolucaoTeste(db, gestor, {}, A);
     const [daDevolucao] = await db

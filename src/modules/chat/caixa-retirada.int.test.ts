@@ -86,8 +86,9 @@ describe('caixa com devoluções e retiradas', () => {
     await resolverConversaRetirada(db, { retiradaId: retRespondida.id, ultimaMensagemEm: seg(4) }, gestor, seg(5));
     const todas = await caixaDeEntrada(db, e, { aba: 'TODAS', pagina: 1 });
     expect(todas.total).toBe(3);
-    expect(todas.linhas.map((l) => l.codigo)).toEqual([ret.codigo, dev.codigo, retRespondida.codigo]);
-    expect(todas.linhas[2].situacao).toBe('RESOLVIDA');
+    // Resolver não muda a última mensagem: a respondida (às 4 s) continua a mais recente.
+    expect(todas.linhas.map((l) => l.codigo)).toEqual([retRespondida.codigo, ret.codigo, dev.codigo]);
+    expect(todas.linhas[0].situacao).toBe('RESOLVIDA');
   });
 
   it('a empresa A não vê a conversa da retirada da B; a apagada some da caixa e das contagens', async () => {
