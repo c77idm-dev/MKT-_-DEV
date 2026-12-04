@@ -206,8 +206,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     erro: e.erro,
     url: links.get(e.id) ?? null,
   }));
-  // (extra, E35) A conversa da retirada: quem opera e o Gestor escrevem; o Fiscal só lê (o componente decide).
-  const conversa = v2 && !apagada && (
+  // (extra, E35) A conversa da retirada, nos dois fluxos e em qualquer situação: quem opera e o Gestor escrevem; o Fiscal só lê
+  // (o componente decide). A apagada não tem conversa (volta por Apagadas).
+  const conversa = !apagada && (
     <ConversaRetirada retiradaId={r.id} codigo={r.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
   );
 
@@ -356,6 +357,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao },
           }}
         />
+        {conversa}
         {corrigir}
       </div>
     );
@@ -441,6 +443,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
           ))}
         </ol>
       </section>
+      {conversa}
       {corrigir}
     </div>
   );

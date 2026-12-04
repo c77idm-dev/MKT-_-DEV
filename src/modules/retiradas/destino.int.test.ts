@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarEventos } from '@/modules/historico/eventos';
@@ -13,6 +13,10 @@ import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
 import { listarItensRetirada, listarProblemasDeRetiradas, obterRetirada } from './consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from './correcoes';
 import { biparProduto, concluirRetirada, criarRetirada, decidirDestinoItem, dividirItem, juntarItem } from './retiradas';
+
+// (E35, §17.4) Testes do fluxo 1 (decidir o destino e concluir): a retirada criada pelo serviço nasce no 1 qualquer que seja a
+// chave FLUXO_DAS_RETIRADAS do ambiente. O fluxo novo: processo-v2.int.test.ts.
+vi.mock('@/modules/retiradas/dominio', async (original) => ({ ...(await original<typeof import('@/modules/retiradas/dominio')>()), FLUXO_DAS_RETIRADAS: 1 }));
 
 /**
  * (extra, E30) O Operador decide Estoque Bom ou Estoque Problema para cada item da retirada do Full; só o Bom entra na
