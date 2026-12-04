@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { devolucoes, eventosHistorico, itensDevolucao } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarFilaBancada } from '@/modules/bancada/fila';
@@ -19,6 +19,10 @@ import { criarNaoIdentificada, devolucaoPeloCodigo } from './recebimento';
 import { validarProdutosInformados } from './produtos-informados';
 
 import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
+
+// (E34) Estes testes concluem pela conferência do fluxo ANTIGO: as devoluções nascem no 1 qualquer que seja a chave
+// FLUXO_DAS_NOVAS do ambiente. O fluxo novo tem os próprios testes (conferencia/fluxo-v2, bancada/fila e os e2e).
+vi.mock('@/modules/devolucoes/dominio', async (original) => ({ ...(await original<typeof import('@/modules/devolucoes/dominio')>()), FLUXO_DAS_NOVAS: 1 }));
 // (extra, E32) O Operador recebe sozinho o pacote desconhecido de outro marketplace: informa os produtos (EAN e quantidade),
 // o sistema cria as unidades e a conferência segue sem o Gestor.
 const { db, sql } = criarDbTeste();

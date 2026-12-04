@@ -6,7 +6,7 @@
  * (Fase 2; contrato §7.3, E11), mas a gravação direta não depende da trava.
  */
 import { eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchFalsoML, idReclamacaoFalsa } from '@/conectores/marketplace/mercadolivre/falso';
 import { definirConectorParaTestes } from '@/conectores/marketplace/registro';
 import { contestacoesCanal, devolucoes, itensDevolucao } from '@/db/schema';
@@ -21,6 +21,11 @@ import { configMLTeste, contaMLTeste, fotoTeste } from '../../../tests/helpers/f
 import { revisarEEnviar } from './contestacoes';
 import { criarConectorMLDaConta } from './fabrica-conector';
 import { sincronizarReclamacao } from './tarefas';
+
+// (E34) A conferência daqui é a do fluxo ANTIGO (concluir → resultado ao ML): a devolução do ML nasce no 1 qualquer que seja
+// a chave FLUXO_DAS_NOVAS do ambiente. No fluxo novo a resposta vai no "Guardei" (conferencia/fluxo-v2.int.test.ts e o e2e
+// integracao-ml com `npm run test:e2e:v2`).
+vi.mock('@/modules/devolucoes/dominio', async (original) => ({ ...(await original<typeof import('@/modules/devolucoes/dominio')>()), FLUXO_DAS_NOVAS: 1 }));
 
 const { db, sql } = criarDbTeste();
 let fila: FilaMemoria;
