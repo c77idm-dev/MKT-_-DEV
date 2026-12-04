@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { devolucoes, retiradasFull } from '../../src/db/schema';
 import { criarDevolucaoTeste } from '../helpers/fabricas';
@@ -52,6 +52,20 @@ async function abrirPlanilha(page: Page, caminho: string) {
 }
 
 const linhas = (page: Page) => page.locator('tbody tr');
+
+/**
+ * Abre o menu ⋮ só com a hidratação de fato terminada. O `__reactProps` que o `aguardarHidratacao` procura é gravado já na
+ * renderização da hidratação, antes do commit: se o React ainda não terminou o trecho (um pedaço do JavaScript chegando,
+ * máquina carregada), o clique se perde e o menu não abre (planilha:236 na bateria de 03/12). O `aria-expanded="true"` só
+ * aparece depois do commit; até lá, toca de novo.
+ */
+async function abrirMenuLinha(menu: Locator) {
+  await aguardarHidratacao(menu);
+  await expect(async () => {
+    if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click({ timeout: 2_000 });
+    await expect(menu).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+}
 
 test.describe('Planilha do Gestor (computador)', () => {
   test.skip(({ isMobile }) => isMobile, 'a planilha é só do computador; o celular tem o teste da última seção');
@@ -251,8 +265,7 @@ test.describe('Planilha do Gestor (computador)', () => {
     const menu = linhas(page)
       .first()
       .getByRole('button', { name: `Ações de ${d.devolucoes[0].codigo}` });
-    await aguardarHidratacao(menu);
-    await menu.click();
+    await abrirMenuLinha(menu);
     await expect(page.getByRole('menuitem')).toHaveText(['Abrir', 'Corrigir', 'Apagar']);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
@@ -267,8 +280,7 @@ test.describe('Planilha do Gestor (computador)', () => {
     await entrarComo(page, USUARIOS_E2E.fiscal);
     await abrirPlanilha(page, `/fluxo?q=${d.marca}-A`);
     const menu = page.getByRole('button', { name: `Ações de ${d.devolucoes[0].codigo}` });
-    await aguardarHidratacao(menu);
-    await menu.click();
+    await abrirMenuLinha(menu);
     await expect(page.getByRole('menuitem')).toHaveText(['Abrir']);
   });
 
