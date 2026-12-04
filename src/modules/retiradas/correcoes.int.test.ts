@@ -1,17 +1,20 @@
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { devolucoes, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarEventos } from '@/modules/historico/eventos';
 import { listarVoltaAoArmazem } from '@/modules/volta-armazem/consulta';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
-import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
 import { listarRetiradas } from './consultas';
 import { apagarRetirada, reabrirRetirada, restaurarRetirada } from './correcoes';
 import { biparProduto, concluirRetirada, darChegadaPelaEtiquetaAmarela } from './retiradas';
 
 import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
+// (E35, §17.4) Testes do fluxo 1 da retirada: a retirada segue o fluxo 1 qualquer que seja a chave FLUXO_DAS_RETIRADAS.
+vi.mock('@/modules/retiradas/dominio', async (original) => ({ ...(await original<typeof import('@/modules/retiradas/dominio')>()), FLUXO_DAS_RETIRADAS: 1 }));
+
 const { db, sql } = criarDbTeste();
 const AGORA = new Date('2026-11-27T15:00:00Z');
 const HOJE = { de: '2026-11-27', ate: '2026-11-27' };
@@ -21,7 +24,8 @@ let gestor: UsuarioSessao;
 
 beforeEach(async () => {
   await limparTabelas(sql);
-  operador = await criarUsuarioTeste(db, 'OPERADOR');
+  // (E35, D18) O Operador que opera a retirada é da empresa dela (a empresa padrão das fábricas).
+  operador = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
   fiscal = await criarUsuarioTeste(db, 'FISCAL');
   gestor = await criarUsuarioTeste(db, 'GESTOR');
 });
