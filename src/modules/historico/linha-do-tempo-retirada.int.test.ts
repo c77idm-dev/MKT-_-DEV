@@ -97,6 +97,18 @@ describe('linhaDoTempoRetirada (E35)', () => {
     expect(itens[0]).toMatchObject({ acao: 'evidencia_refeita', rotulo: 'Foto refeita', doUsuario: true });
   });
 
+  it('o chat resolvido e reaberto (Frente C, entidade retirada_full) entra nas duas visões', async () => {
+    const r = await decidida();
+    await registrarEvento(db, { entidade: 'retirada_full', entidadeId: r.id, acao: 'conversa_resolvida', usuarioId: gestor.id });
+    await registrarEvento(db, { entidade: 'retirada_full', entidadeId: r.id, acao: 'conversa_reaberta', usuarioId: opA.id });
+    for (const quem of [gestor, opA]) {
+      const acoes = (await linhaDoTempoRetirada(db, quem, r.id, 'OPERADOR')).map((i) => i.acao);
+      expect(acoes.slice(0, 2)).toEqual(['conversa_reaberta', 'conversa_resolvida']);
+    }
+    const [reaberta] = await linhaDoTempoRetirada(db, opA, r.id, 'OPERADOR');
+    expect(reaberta.rotulo).not.toBe('conversa_reaberta');
+  });
+
   it('Operador de outra empresa: "Retirada não encontrada."', async () => {
     const r = await decidida();
     await expect(linhaDoTempoRetirada(db, opB, r.id, 'OPERADOR')).rejects.toThrow('Retirada não encontrada.');
