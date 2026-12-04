@@ -10,8 +10,9 @@ import { empresasPorId, exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modu
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
-import { validarDecisaoItem } from './dominio';
+import { validarDecisaoItem, type SituacaoRetirada } from './dominio';
 import { ErroRetirada } from './erros';
+import { exigirTransicaoRetirada } from './transicoes';
 
 /**
  * Corrigir (Gestor) na Retirada do Full (extra, emenda E29, itens 7 e 8). Como na devolução: só o Gestor
@@ -47,22 +48,104 @@ async function travar(tx: DbOuTx, retiradaId: string, usuario: UsuarioSessao, op
   return r;
 }
 
-/** Item 7: Conferida → Aberta, limpando `concluida_em` (CHECK retiradas_full_concluida), para corrigir itens e quantidades. */
+const iso = (d: Date | null) => d?.toISOString() ?? null;
+
+/**
+ * Item 7: Conferida → Aberta, limpando `concluida_em` (CHECK retiradas_full_concluida), para corrigir itens e quantidades.
+ * (extra, E35) Na retirada do fluxo 2 também de Aguardando análise e Aguardando guardar: zera o envio, a análise, a edição
+ * depois da decisão, o "Guardei", a conclusão, a correção pedida e os destinos e motivos dos itens (o Gestor decide de novo
+ * depois do próximo envio). Mantém a 1.ª data da planilha (`entrou_na_planilha_em`, regra da E29) e as versões, que só
+ * sobem. O evento `retirada_reaberta` leva o retrato do que foi zerado. No fluxo 1 nada muda (os destinos ficam).
+ */
 export async function reabrirRetirada(db: Db, retiradaId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirGestor(usuario, 'Só o Gestor reabre retiradas.');
   await db.transaction(async (tx) => {
     const r = await travar(tx, retiradaId, usuario);
-    if (r.situacao !== 'CONFERIDA') throw new ErroRetirada('Esta retirada já está Aberta.');
-    await tx.update(retiradasFull).set({ situacao: 'ABERTA', concluidaEm: null }).where(eq(retiradasFull.id, r.id));
+    if (r.situacao === 'ABERTA') throw new ErroRetirada('Esta retirada já está Aberta.');
+    const de: SituacaoRetirada = r.situacao;
+    exigirTransicaoRetirada({ de, para: 'ABERTA', ator: usuario.perfil }, 'Só o Gestor reabre retiradas.');
+    const [v] = await tx
+      .select({
+        fluxoVersao: retiradasFull.fluxoVersao,
+        enviadaAnaliseEm: retiradasFull.enviadaAnaliseEm,
+        enviadaAnalisePor: retiradasFull.enviadaAnalisePor,
+        analisadaEm: retiradasFull.analisadaEm,
+        analisadaPor: retiradasFull.analisadaPor,
+        analiseObservacao: retiradasFull.analiseObservacao,
+        editadaAposDecisaoEm: retiradasFull.editadaAposDecisaoEm,
+        guardadaEm: retiradasFull.guardadaEm,
+        guardadaPor: retiradasFull.guardadaPor,
+        correcaoPedidaMotivo: retiradasFull.correcaoPedidaMotivo,
+        correcaoPedidaEm: retiradasFull.correcaoPedidaEm,
+      })
+      .from(retiradasFull)
+      .where(eq(retiradasFull.id, r.id));
+
+    if (v.fluxoVersao !== 2) {
+      await tx.update(retiradasFull).set({ situacao: 'ABERTA', concluidaEm: null }).where(eq(retiradasFull.id, r.id));
+      await registrarEvento(tx, {
+        entidade: 'retirada_full',
+        entidadeId: r.id,
+        acao: 'retirada_reaberta',
+        de,
+        para: 'ABERTA',
+        usuarioId: usuario.id,
+        em: agora,
+        dados: { antes: { situacao: de, concluidaEm: iso(r.concluidaEm) }, depois: { situacao: 'ABERTA', concluidaEm: null } },
+      });
+      return;
+    }
+
+    const itens = await tx
+      .select({ id: itensRetiradaFull.id, destino: itensRetiradaFull.destino, motivo: itensRetiradaFull.motivo })
+      .from(itensRetiradaFull)
+      .where(eq(itensRetiradaFull.retiradaId, r.id))
+      .orderBy(itensRetiradaFull.criadoEm, itensRetiradaFull.id)
+      .for('update');
+    await tx
+      .update(retiradasFull)
+      .set({
+        situacao: 'ABERTA',
+        concluidaEm: null,
+        enviadaAnaliseEm: null,
+        enviadaAnalisePor: null,
+        analisadaEm: null,
+        analisadaPor: null,
+        analiseObservacao: null,
+        editadaAposDecisaoEm: null,
+        guardadaEm: null,
+        guardadaPor: null,
+        correcaoPedidaMotivo: null,
+        correcaoPedidaEm: null,
+      })
+      .where(eq(retiradasFull.id, r.id));
+    await tx.update(itensRetiradaFull).set({ destino: null, motivo: null }).where(eq(itensRetiradaFull.retiradaId, r.id));
     await registrarEvento(tx, {
       entidade: 'retirada_full',
       entidadeId: r.id,
       acao: 'retirada_reaberta',
-      de: 'CONFERIDA',
+      de,
       para: 'ABERTA',
       usuarioId: usuario.id,
       em: agora,
-      dados: { antes: { situacao: 'CONFERIDA', concluidaEm: r.concluidaEm?.toISOString() ?? null }, depois: { situacao: 'ABERTA', concluidaEm: null } },
+      dados: {
+        antes: {
+          situacao: de,
+          concluidaEm: iso(r.concluidaEm),
+          enviadaAnaliseEm: iso(v.enviadaAnaliseEm),
+          enviadaAnalisePor: v.enviadaAnalisePor,
+          analisadaEm: iso(v.analisadaEm),
+          analisadaPor: v.analisadaPor,
+          analiseObservacao: v.analiseObservacao,
+          editadaAposDecisaoEm: iso(v.editadaAposDecisaoEm),
+          guardadaEm: iso(v.guardadaEm),
+          guardadaPor: v.guardadaPor,
+          correcaoPedidaMotivo: v.correcaoPedidaMotivo,
+          correcaoPedidaEm: iso(v.correcaoPedidaEm),
+          itens: itens.map((i) => ({ itemId: i.id, destino: i.destino, motivo: i.motivo })),
+        },
+        depois: { situacao: 'ABERTA' },
+      },
     });
   });
 }
