@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ConversaDevolucao } from '@/components/chat/ConversaDevolucao';
+import { ConversaRetirada } from '@/components/chat/ConversaRetirada';
 import { quandoNaLista } from '@/components/chat/apresentacao';
 import { Paginacao } from '@/components/Paginacao';
 import { Selo } from '@/components/Selo';
@@ -10,8 +11,16 @@ import { lerPagina, primeiroValor, type ParametrosBusca } from '@/lib/parametros
 import { pode } from '@/modules/auth/permissoes';
 import { exigirOuBancada } from '@/modules/auth/servidor';
 import { caixaDeEntrada, contagemAbertas, type LinhaCaixa } from '@/modules/chat/caixa';
-import { cabecalhoDaConversa, type CabecalhoConversa } from '@/modules/chat/cabecalho';
-import { ABAS_CAIXA, ehAbaCaixa, LINHAS_POR_PAGINA_CAIXA, normalizarCodigoConversa, ROTULO_ABA_CAIXA, type AbaCaixa } from '@/modules/chat/dominio';
+import { cabecalhoDaConversa, rotuloSituacaoRetirada, type CabecalhoConversa } from '@/modules/chat/cabecalho';
+import {
+  ABAS_CAIXA,
+  ehAbaCaixa,
+  LINHAS_POR_PAGINA_CAIXA,
+  normalizarCodigoConversa,
+  ROTULO_ABA_CAIXA,
+  tipoDoCodigoConversa,
+  type AbaCaixa,
+} from '@/modules/chat/dominio';
 import { ROTULO_CANAL } from '@/modules/devolucoes/dominio';
 import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 
@@ -33,7 +42,8 @@ function hrefDaCaixa(f: Filtro, mudancas: Partial<Filtro> = {}): string {
 }
 
 function LinhaDaCaixa({ l, f, aberta, agora }: { l: LinhaCaixa; f: Filtro; aberta: boolean; agora: Date }) {
-  const canal = l.canal ? ROTULO_CANAL[l.canal] : 'A identificar';
+  // (E35) A conversa da retirada leva o selo "Retirada do Full" no lugar do canal.
+  const canal = l.tipo === 'RETIRADA' ? null : l.canal ? ROTULO_CANAL[l.canal] : 'A identificar';
   const rodape =
     l.situacao === 'AGUARDANDO_GESTOR' ? `Operador · ${l.produto ?? 'sem produto'}` : l.situacao === 'RESPONDIDA' ? 'Aguardando o Operador' : (l.produto ?? '');
   return (
@@ -49,7 +59,8 @@ function LinhaDaCaixa({ l, f, aberta, agora }: { l: LinhaCaixa; f: Filtro; abert
             {l.naoVistaPeloGestor && (
               <span className="inline-block size-2 shrink-0 rounded-full bg-destaque" aria-label="Não lida" role="img" />
             )}
-            <span className="font-mono">{l.codigo}</span> · {canal}
+            <span className="font-mono">{l.codigo}</span>
+            {canal ? ` · ${canal}` : <Selo texto="Retirada do Full" tom="neutro" />}
           </b>
           <span className="shrink-0 text-xs text-texto-2">{quandoNaLista(l.ultimaMensagemEm.toISOString(), agora)}</span>
         </span>
@@ -66,10 +77,18 @@ function LinhaDaCaixa({ l, f, aberta, agora }: { l: LinhaCaixa; f: Filtro; abert
   );
 }
 
+/** O texto curto abaixo do código: empresa, canal (ou situação da retirada), quantidade e quem recebeu. */
+function detalhesDoTopo(c: CabecalhoConversa): string {
+  const partes =
+    c.tipo === 'RETIRADA'
+      ? [c.empresaNome, rotuloSituacaoRetirada(c.situacao), `${c.itens} ${c.itens === 1 ? 'item' : 'itens'}`, `${c.unidades} un.`]
+      : [c.empresaNome, c.canal ? ROTULO_CANAL[c.canal] : null, `${c.unidades} un.`];
+  return [...partes, c.recebidaPorNome ? `recebido por ${c.recebidaPorNome}` : null].filter(Boolean).join(' · ');
+}
+
 function TopoDaConversa({ c, voltar, outraEmpresa }: { c: CabecalhoConversa; voltar: string; outraEmpresa: boolean }) {
-  const detalhes = [c.empresaNome, c.canal ? ROTULO_CANAL[c.canal] : null, `${c.unidades} un.`, c.recebidaPorNome ? `recebido por ${c.recebidaPorNome}` : null]
-    .filter(Boolean)
-    .join(' · ');
+  const retirada = c.tipo === 'RETIRADA';
+  const detalhes = detalhesDoTopo(c);
   return (
     <div className="flex flex-col gap-2 border-b border-borda pb-3">
       <Link href={voltar} className={`${LINK_VOLTAR} lg:hidden`}>
@@ -81,20 +100,26 @@ function TopoDaConversa({ c, voltar, outraEmpresa }: { c: CabecalhoConversa; vol
             <span className="font-mono">{c.codigo}</span>
             {c.produto ? ` · ${c.produto}` : ''}
           </h2>
+          {retirada && <Selo texto="Retirada do Full" tom="neutro" />}
           <p className="text-xs text-texto-2">{detalhes}</p>
         </div>
-        <Link href={`/fluxo/devolucoes/${c.codigo}`} className={BOTAO_SECUNDARIO}>
-          Abrir devolução
+        <Link href={retirada ? `/fluxo/retiradas-full/${c.codigo}` : `/fluxo/devolucoes/${c.codigo}`} className={BOTAO_SECUNDARIO}>
+          {retirada ? 'Abrir retirada' : 'Abrir devolução'}
         </Link>
       </div>
-      {outraEmpresa && c.empresaNome && <p className={ALERTA_ATENCAO}>Esta devolução é da empresa {c.empresaNome}.</p>}
+      {outraEmpresa && c.empresaNome && (
+        <p className={ALERTA_ATENCAO}>
+          {retirada ? 'Esta retirada' : 'Esta devolução'} é da empresa {c.empresaNome}.
+        </p>
+      )}
     </div>
   );
 }
 
 /**
  * (extra, E34, Frente C) Caixa de conversas do Gestor (contrato §5.1): por empresa ativa, abas Abertas (o Operador falou
- * por último), Respondidas e Todas, busca por devolução ou texto. No computador, a lista e a conversa lado a lado; no
+ * por último), Respondidas e Todas, busca por devolução, retirada ou texto. (extra, E35) As conversas das retiradas do Full
+ * entram na mesma lista, com o selo "Retirada do Full" e o link para a retirada. No computador, a lista e a conversa lado a lado; no
  * celular, a lista e, ao tocar, a conversa (com "← Conversas"). Ver: `acompanhar`; escrever e resolver: só o Gestor.
  */
 export default async function PaginaMensagens({ searchParams }: { searchParams: Promise<ParametrosBusca> }) {
@@ -152,9 +177,9 @@ export default async function PaginaMensagens({ searchParams }: { searchParams: 
             {filtro.aba !== 'ABERTAS' && <input type="hidden" name="aba" value={filtro.aba} />}
             {filtro.empresa && <input type="hidden" name="empresa" value={filtro.empresa} />}
             <label htmlFor="busca-conversas" className="sr-only">
-              Buscar por devolução ou texto
+              Buscar por devolução, retirada ou texto
             </label>
-            <input id="busca-conversas" name="q" type="search" defaultValue={filtro.q} placeholder="Buscar por devolução ou texto…" maxLength={100} className={CAMPO} />
+            <input id="busca-conversas" name="q" type="search" defaultValue={filtro.q} placeholder="Buscar por devolução, retirada ou texto…" maxLength={100} className={CAMPO} />
             <button type="submit" className={BOTAO_SECUNDARIO}>
               Buscar
             </button>
@@ -166,7 +191,7 @@ export default async function PaginaMensagens({ searchParams }: { searchParams: 
           ) : (
             <ul aria-label="Conversas">
               {linhas.map((l) => (
-                <LinhaDaCaixa key={l.devolucaoId} l={l} f={comFiltro} aberta={l.codigo === aberta?.codigo} agora={agora} />
+                <LinhaDaCaixa key={l.codigo} l={l} f={comFiltro} aberta={l.codigo === aberta?.codigo} agora={agora} />
               ))}
             </ul>
           )}
@@ -179,10 +204,14 @@ export default async function PaginaMensagens({ searchParams }: { searchParams: 
           {aberta ? (
             <>
               <TopoDaConversa c={aberta} voltar={hrefDaCaixa(comFiltro, { conversa: null })} outraEmpresa={aberta.empresaId !== escopo.empresaId} />
-              <ConversaDevolucao key={aberta.devolucaoId} devolucaoId={aberta.devolucaoId} codigo={aberta.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+              {aberta.tipo === 'RETIRADA' ? (
+                <ConversaRetirada key={aberta.retiradaId} retiradaId={aberta.retiradaId} codigo={aberta.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+              ) : (
+                <ConversaDevolucao key={aberta.devolucaoId} devolucaoId={aberta.devolucaoId} codigo={aberta.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+              )}
             </>
           ) : codigoAberto ? (
-            <p className={VAZIO}>Devolução não encontrada.</p>
+            <p className={VAZIO}>{tipoDoCodigoConversa(codigoAberto) === 'retirada' ? 'Retirada não encontrada.' : 'Devolução não encontrada.'}</p>
           ) : (
             <p className="py-10 text-center text-sm text-texto-2">Escolha uma conversa na lista.</p>
           )}
