@@ -208,6 +208,25 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
     });
   }
 
+  /** "Sem defeito" marca na hora (a caixa responde ao toque); se o servidor recusar, volta como estava. */
+  function mudarSemDefeito(itemId: string, marcado: boolean) {
+    const antes = semDefeito;
+    const novo = new Set(antes);
+    if (marcado) novo.add(itemId);
+    else novo.delete(itemId);
+    setSemDefeito(novo);
+    setErros([]);
+    setAviso('');
+    iniciar(async () => {
+      try {
+        if (!aplicar(await acoes.semDefeito(retirada.id, itemId, marcado))) setSemDefeito(antes);
+      } catch {
+        setSemDefeito(antes);
+        setErros([SEM_REDE]);
+      }
+    });
+  }
+
   function bipar(lido: string, texto: string | null) {
     if (!lido.trim()) return;
     mudar(
@@ -510,7 +529,7 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
           baixaResolucao={new Set(FOTOS_DO_PACOTE_V2.filter((t) => baixaResolucao.has(`${itemDoPainel.id}:${t}`)))}
           semDefeito={
             aberta && !vagaTirada(slot('PROD_DEFEITO', itemDoPainel.id))
-              ? { marcado: semDefeito.has(itemDoPainel.id), aoMudar: (marcado) => mudar(() => acoes.semDefeito(retirada.id, itemDoPainel.id, marcado)) }
+              ? { marcado: semDefeito.has(itemDoPainel.id), aoMudar: (marcado) => mudarSemDefeito(itemDoPainel.id, marcado) }
               : null
           }
           aviso={avisoEdicao}
