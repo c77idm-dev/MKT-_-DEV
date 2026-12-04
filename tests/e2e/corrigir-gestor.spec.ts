@@ -18,14 +18,18 @@ const NOME_BLOCO = 'Corrigir (Gestor) (extra)';
 /** E24: o "Sim" só vale depois de a pergunta ficar 0,7 s na tela (useTravaToqueDuplo). */
 const TRAVA_MS = 700;
 
-/** Abre o "Corrigir (Gestor) (extra)" (recolhido) depois da hidratação e devolve o bloco. */
+/**
+ * Abre o "Corrigir (Gestor) (extra)" (recolhido) depois da hidratação e devolve o bloco. Se ele já está aberto, não toca:
+ * desde a E36 o Gestor vê a retirada reaberta na mesma tela de leitura, e o React mantém o bloco aberto depois do "Reabrir"
+ * (tocar de novo o fecharia).
+ */
 async function abrirCorrigir(page: Page): Promise<Locator> {
   const bloco = page.locator('details', { hasText: NOME_BLOCO });
   const resumo = bloco.locator('summary');
   await expect(resumo).toBeVisible();
   expect((await resumo.boundingBox())?.height ?? 0, 'o resumo é um alvo de toque de 44 px').toBeGreaterThanOrEqual(44);
   await aguardarHidratacao(resumo);
-  await resumo.click();
+  if ((await bloco.getAttribute('open')) === null) await resumo.click();
   await expect(bloco).toHaveAttribute('open', '');
   return bloco;
 }
