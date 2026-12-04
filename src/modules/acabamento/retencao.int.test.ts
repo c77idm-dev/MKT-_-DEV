@@ -53,7 +53,7 @@ async function situacoes(devolucaoId: string) {
 describe('midia.retencao (spec §9)', () => {
   it('apaga as mídias de devolução CONCLUIDA há mais de 12 meses e guarda os hashes', async () => {
     const { dev, caminhos } = await concluidaComMidias(HA_13_MESES);
-    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 1, evidencias: 2 });
+    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 1, retiradas: 0, evidencias: 2 });
     for (const c of caminhos) expect(await armazenamento.existe(c)).toBe(false);
     const linhas = await db.select().from(evidencias).where(eq(evidencias.devolucaoId, dev.id));
     expect(linhas.map((l) => [l.situacaoProcessamento, l.caminho, l.sha256Original])).toEqual([
@@ -96,7 +96,7 @@ describe('midia.retencao (spec §9)', () => {
       .where(eq(itensDevolucao.id, terminada.dev.itens[0].id));
     await criarContestacaoTeste(db, terminada.dev.id, { status: 'ENVIADA', prazo: null });
 
-    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 1, evidencias: 2 });
+    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 1, retiradas: 0, evidencias: 2 });
     for (const d of [noLoteAberto, semFornecedor, aguardandoGestor, falhou, problemaSemLote]) expect(await situacoes(d.dev.id)).toEqual(['PRONTA', 'PRONTA']);
     expect(await situacoes(terminada.dev.id)).toEqual(['APAGADA', 'APAGADA']);
   });
@@ -113,7 +113,7 @@ describe('midia.retencao (spec §9)', () => {
     const { dev, caminhos } = await concluidaComMidias(HA_13_MESES);
     await armazenamento.apagar(caminhos[0]);
     expect((await aplicarRetencao(db, { agora: AGORA })).evidencias).toBe(2);
-    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 0, evidencias: 0 });
+    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 0, retiradas: 0, evidencias: 0 });
     expect(await situacoes(dev.id)).toEqual(['APAGADA', 'APAGADA']);
   });
 
@@ -163,11 +163,11 @@ describe('midia.retencao (spec §9)', () => {
     await armazenamento.salvar(caminhoProc, Readable.from(Buffer.from('x')));
     await criarEvidenciaTeste(db, { devolucaoId: dev.id, tipo: 'FOTO_2_EMBALAGEM', situacao: 'PROCESSANDO', caminho: caminhoProc, provedor: 'memoria' });
     await criarEvidenciaTeste(db, { devolucaoId: dev.id, tipo: 'FOTO_3_PRODUTO', itemId: dev.itens[0].id, situacao: 'RECEBIDA' });
-    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 1, evidencias: 2 });
+    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 1, retiradas: 0, evidencias: 2 });
     for (const c of caminhos) expect(await armazenamento.existe(c)).toBe(false);
     expect(await armazenamento.existe(caminhoProc)).toBe(true);
     expect((await situacoes(dev.id)).sort()).toEqual(['APAGADA', 'APAGADA', 'PROCESSANDO', 'RECEBIDA']);
-    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 0, evidencias: 0 });
+    expect(await aplicarRetencao(db, { agora: AGORA })).toEqual({ devolucoes: 0, retiradas: 0, evidencias: 0 });
   });
 });
 
