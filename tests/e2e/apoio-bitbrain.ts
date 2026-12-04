@@ -13,10 +13,13 @@ export function configBitbrainE2E(): ConfigML {
   return configML({ ...process.env, ...ambienteE2E('bitbrain') });
 }
 
-/** Começa sem contas: a tela recria a lista pelo /empresas do Bitbrain falso, todas desmarcadas. */
+/** Começa sem contas: a tela recria a lista pelo /empresas do Bitbrain falso, todas desmarcadas.
+ * (E34) A empresa aponta para a conta (`on delete restrict`) e a conta com empresa não pode sumir: ela volta ao estado de
+ * conta nova (desmarcada, disponível, sem sincronização); só as contas sem empresa são apagadas. */
 export async function semContasBitbrain(): Promise<void> {
   await comBanco(async (db) => {
-    await db.delete(contasBitbrain);
+    await db.delete(contasBitbrain).where(sql`not exists (select 1 from empresas e where e.conta_bitbrain = ${contasBitbrain.empresa})`);
+    await db.update(contasBitbrain).set({ recebeDevolucoes: false, disponivel: true, ultimaSincronizacaoEm: null, atualizadaPor: null });
   });
 }
 

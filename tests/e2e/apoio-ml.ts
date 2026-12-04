@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Locator } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { idReclamacaoFalsa, idsDaReclamacaoFalsa, vendedorFalso } from '../../src/conectores/marketplace/mercadolivre/falso';
-import { contasMarketplace, contestacoesCanal, devolucoes, empresas } from '../../src/db/schema';
+import { contasMarketplace, contestacoesCanal, devolucoes } from '../../src/db/schema';
 import type { MotivoItem } from '../../src/modules/devolucoes/dominio';
 import { mudarEmpresaDaDevolucao } from '../../src/modules/devolucoes/mudar-empresa';
 import { configML } from '../../src/modules/mercado-livre/config';
@@ -80,20 +80,20 @@ export async function esperarDevolucaoDaReclamacao(reclamacaoId: string): Promis
 /**
  * (E34, contrato R2) Espera a devolução da reclamação e a leva para a empresa dos e2e. No modo falso a reclamação chega sem
  * conta do cadastro (`contas_bitbrain`), então a devolução nasce no balde "A classificar": o Operador não o vê e ele não é a
- * empresa ativa do Gestor. Como na produção, o Gestor a tira do balde pelo "Mudar de empresa" do Corrigir. Se outro teste
- * já a tirou (o mesmo cenário falso serve a vários testes), nada muda.
+ * empresa ativa do Gestor. Como na produção, o Gestor a tira do balde pelo "Mudar de empresa" do Corrigir. No modo bitbrain
+ * a devolução nasce na empresa da conta (ex.: "Loja Falsa 1"), que também não é a empresa ativa do Gestor dos e2e: vai
+ * para a empresa dos e2e do mesmo jeito. Se outro teste já a levou (o mesmo cenário falso serve a vários testes), nada muda.
  */
 export async function esperarDevolucaoNaEmpresaDosE2e(reclamacaoId: string): Promise<string> {
   const codigo = await esperarDevolucaoDaReclamacao(reclamacaoId);
   await comBanco(async (db) => {
     const [d] = await db
-      .select({ id: devolucoes.id, noBalde: empresas.aClassificar })
+      .select({ id: devolucoes.id, empresaId: devolucoes.empresaId })
       .from(devolucoes)
-      .innerJoin(empresas, eq(empresas.id, devolucoes.empresaId))
       .where(eq(devolucoes.codigo, codigo));
-    if (!d?.noBalde) return;
-    const gestor = await usuarioPorEmail(db, USUARIOS_E2E.gestor.email);
     const empresaId = await empresaPadraoTeste(db);
+    if (!d || d.empresaId === empresaId) return;
+    const gestor = await usuarioPorEmail(db, USUARIOS_E2E.gestor.email);
     await mudarEmpresaDaDevolucao(db, { devolucaoId: d.id, empresaId, motivo: 'Tirada do balde pelo e2e' }, gestor);
   });
   return codigo;
