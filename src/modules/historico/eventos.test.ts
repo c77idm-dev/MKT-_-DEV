@@ -89,6 +89,16 @@ describe('rótulos do histórico (contrato §4.7)', () => {
     }
   });
 
+  it('(extra, E35) todas as ações novas da retirada no processo da devolução têm rótulo próprio', () => {
+    for (const acao of [
+      'retirada_full_enviada_para_analise', 'retirada_full_analise_decidida', 'retirada_full_analise_decisao_alterada',
+      'retirada_full_analise_decisao_confirmada', 'retirada_full_editada_pelo_operador', 'retirada_full_correcao_pedida',
+      'retirada_full_guardada',
+    ]) {
+      expect(ROTULOS_RETIRADAS[acao], acao).toBeTruthy();
+    }
+  });
+
   it('nenhuma chave se repete entre os arquivos', () => {
     const total = Object.values(ARQUIVOS).reduce((n, r) => n + Object.keys(r).length, 0);
     expect(Object.keys(ROTULO_ACAO)).toHaveLength(total);

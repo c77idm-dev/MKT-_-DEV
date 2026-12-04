@@ -10,4 +10,12 @@ export const ROTULOS_RETIRADAS: Record<string, string> = {
   // (extra, E30) Dividir o item em duas linhas (uma por destino) e juntar de volta.
   retirada_full_item_dividido: 'Item da retirada dividido',
   retirada_full_itens_juntados: 'Linhas do item da retirada juntadas',
+  // (extra, E35) A retirada no mesmo processo da devolução (fluxo 2): envio, análise do Gestor, edição do Operador, guardar.
+  retirada_full_enviada_para_analise: 'Retirada enviada para o Gestor analisar',
+  retirada_full_analise_decidida: 'Gestor decidiu o estoque dos itens da retirada',
+  retirada_full_analise_decisao_alterada: 'Gestor mudou a decisão da retirada',
+  retirada_full_analise_decisao_confirmada: 'Gestor manteve a decisão da retirada depois da edição',
+  retirada_full_editada_pelo_operador: 'Operador refez fotos da retirada',
+  retirada_full_correcao_pedida: 'Gestor pediu correção da retirada ao Operador',
+  retirada_full_guardada: 'Operador guardou a retirada no estoque',
 };
