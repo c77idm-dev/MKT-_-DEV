@@ -146,3 +146,15 @@ export function tiposAceitosPorFluxo(fluxoVersao: number): readonly TipoEvidenci
   if (fluxoVersao === 1) return ['FOTO_1_ETIQUETA', 'FOTO_2_EMBALAGEM', 'FOTO_3_PRODUTO', 'FOTO_4_CODIGO_SERIAL', 'VIDEO_PROVA', 'EXTRA'];
   return [];
 }
+
+/**
+ * (extra, E35, R3) Lista FECHADA de tipos de upload da retirada do Full, por `fluxo_versao` da retirada; o que não está aqui é
+ * recusado (deny por padrão: vídeo, EXTRA e as Fotos 2 e 4 nunca). `semItem` = da retirada; `comItem` = de uma linha
+ * (`item_retirada_id`). Fluxo 1: a etiqueta e a foto opcional do item. Fluxo 2: a etiqueta, o comprovante do "Guardei" e as
+ * 12 por item. A foto `CHAT` só passa pelo autorizador do chat.
+ */
+export function tiposAceitosRetiradaPorFluxo(fluxo: number): { semItem: readonly TipoEvidencia[]; comItem: readonly TipoEvidencia[] } {
+  if (fluxo === 1) return { semItem: ['FOTO_1_ETIQUETA'], comItem: ['FOTO_3_PRODUTO'] };
+  if (fluxo === 2) return { semItem: ['FOTO_1_ETIQUETA', 'GUARDADO'], comItem: [...FOTOS_DO_PACOTE_V2] };
+  return { semItem: [], comItem: [] };
+}
