@@ -6,6 +6,7 @@ import { criarDbTeste } from '../helpers/db';
 import type { Perfil } from '../../src/modules/auth/perfis';
 import { paginaInicial } from '../../src/modules/auth/permissoes';
 import type { UsuarioSessao } from '../../src/modules/auth/usuarios';
+import { FLUXO_E34, lerFluxoDasNovas } from '../../src/modules/devolucoes/dominio';
 
 /** Espera a hidratação (o login é client component) e repete se o dev server recarregar a página. */
 export async function entrar(page: Page, usuario: { email: string; senha: string }) {
@@ -16,6 +17,15 @@ export async function entrar(page: Page, usuario: { email: string; senha: string
   await page.getByLabel('E-mail').fill(usuario.email);
   await page.getByLabel('Senha').fill(usuario.senha);
   await botao.click();
+}
+
+/**
+ * (extra, E34) A bateria roda com a chave do fluxo novo ligada (`npm run test:e2e:v2`, que passa `FLUXO_DAS_NOVAS=2` ao
+ * servidor, ao worker e às fábricas): as devoluções criadas pelo servidor ou pelo worker (Nova devolução, Bancada, ML,
+ * planilha) nascem no fluxo 2. A fábrica `criarDevolucaoTeste` continua no fluxo 1 (como as anteriores à chave).
+ */
+export function fluxoV2(): boolean {
+  return lerFluxoDasNovas(process.env.FLUXO_DAS_NOVAS) === FLUXO_E34;
 }
 
 export function ehCelular(testInfo: TestInfo): boolean {

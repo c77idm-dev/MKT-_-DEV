@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from '@playwright/test';
 import { devolucoes, evidencias } from '../../src/db/schema';
-import { abrirReceberPacote, codigoUnico, comBanco, entrarComo, semRolagemLateral } from './apoio';
+import { abrirReceberPacote, codigoUnico, comBanco, entrarComo, fluxoV2, semRolagemLateral } from './apoio';
 import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -26,9 +26,12 @@ test('pacote não identificado: registra e já tira a Foto 1 e a Foto 2 (spec §
   await page.getByLabel('Tirar Foto 2', { exact: true }).setInputFiles(await fotoDeTeste('embalagem.jpg'));
   await esperarEnviada(page, 'Foto 1');
   await esperarEnviada(page, 'Foto 2');
-  const tipos = await comBanco(async (db) => {
-    const [d] = await db.select({ id: devolucoes.id }).from(devolucoes).where(eq(devolucoes.rastreio, rastreio));
-    return (await db.select({ tipo: evidencias.tipo }).from(evidencias).where(eq(evidencias.devolucaoId, d.id))).map((e) => e.tipo).sort();
+  const { tipos, fluxo } = await comBanco(async (db) => {
+    const [d] = await db.select({ id: devolucoes.id, fluxo: devolucoes.fluxoVersao }).from(devolucoes).where(eq(devolucoes.rastreio, rastreio));
+    const tipos = (await db.select({ tipo: evidencias.tipo }).from(evidencias).where(eq(evidencias.devolucaoId, d.id))).map((e) => e.tipo).sort();
+    return { tipos, fluxo: d.fluxo };
   });
   expect(tipos).toEqual(['FOTO_1_ETIQUETA', 'FOTO_2_EMBALAGEM']);
+  // (E34) O pacote não identificado nasce no fluxo da chave FLUXO_DAS_NOVAS; no 2, as Fotos 1 e 2 valem só neste recebimento.
+  expect(fluxo).toBe(fluxoV2() ? 2 : 1);
 });
