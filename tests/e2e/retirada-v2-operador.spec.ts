@@ -115,7 +115,9 @@ test('jornada com a chave: bipar, etiqueta e 12 fotos por item (com 11 não envi
   // As fotos precisam ficar prontas no servidor (o worker processa; a tela pede os dados de novo sozinha).
   await expect(enviar).toBeEnabled({ timeout: 90_000 });
   await enviar.click();
-  await expect(page).toHaveURL(new RegExp(`/bancada\\?enviada=${codigo}`));
+  // O aviso vem pela URL e sai dela logo depois de mostrado (TirarConferidaDaUrl): confere a tela.
+  await expect(page).toHaveURL(/\/bancada/);
+  await expect(page.getByText(`${codigo} enviada para o Gestor analisar.`)).toBeVisible();
   const aguardando = page.getByRole('region', { name: /^Aguardando o Gestor/ }).getByRole('listitem').filter({ hasText: codigo });
   await expect(aguardando).toContainText('Retirada do Full');
   await expect(aguardando).toContainText('2 itens');
@@ -158,7 +160,9 @@ test('decidida: a Bancada mostra em "Para guardar"; foto do guardado e "Guardei 
   await expect(guardei).toBeEnabled();
   expect((await guardei.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await guardei.click();
-  await expect(page).toHaveURL(new RegExp(`/bancada\\?guardada=${r.codigo}`));
+  // O aviso vem pela URL e sai dela logo depois de mostrado (TirarConferidaDaUrl): confere a tela.
+  await expect(page).toHaveURL(/\/bancada/);
+  await expect(page.getByText(`${r.codigo} guardada no estoque.`)).toBeVisible();
   await expect(page.getByRole('region', { name: /^Para guardar/ }).getByRole('listitem').filter({ hasText: r.codigo })).toHaveCount(0);
 
   const salvo = await comBanco(async (db) => {
