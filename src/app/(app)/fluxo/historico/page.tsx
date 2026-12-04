@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { SELO_RETIRADA } from '@/components/analise/FilaAnalise';
 import { Paginacao } from '@/components/Paginacao';
 import { Selo } from '@/components/Selo';
 import { BOTAO_SECUNDARIO, CAMPO, LINK_VOLTAR, ROTULO, VAZIO } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
 import { lerPagina, primeiroValor, type ParametrosBusca } from '@/lib/parametros';
+import { retiradaPorCodigoComAcesso } from '@/modules/analise/consultas-retiradas';
 import { ROTULO_RESUMO_DECISAO, textoDoTempo, type ResumoDecisao } from '@/modules/analise/dominio';
 import { exigirOuBancada } from '@/modules/auth/servidor';
 import { exigirAcessoDevolucaoPorCodigo } from '@/modules/empresas/acesso';
@@ -13,12 +15,15 @@ import { obterEscopo } from '@/modules/empresas/escopo-servidor';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { historicoDoGestor, quemDecidiu, type FiltroHistorico, type LinhaHistorico } from '@/modules/historico/historico-gestor';
 import { SecaoHistorico } from '../devolucoes/[codigo]/secoes/SecaoHistorico';
+import { SecaoLinhaDoTempoRetirada } from '../retiradas-full/[codigo]/secoes/SecaoLinhaDoTempoRetirada';
 
 export const metadata: Metadata = { title: 'Histórico · Gestão de Devoluções' };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 const CODIGO = /^DEV-\d{6,12}$/;
+/** (extra, E35) A retirada do Full também abre a linha do tempo aqui. */
+const CODIGO_RETIRADA = /^RF-\d{6,12}$/;
 const POR_PAGINA = [15, 30, 50] as const;
 const TOM: Record<ResumoDecisao, 'bom' | 'erro' | 'atencao'> = { BOM: 'bom', PROBLEMA: 'erro', MISTA: 'atencao' };
 
@@ -34,9 +39,15 @@ function Decisao({ l }: { l: LinhaHistorico }) {
   return l.decisao ? <Selo texto={ROTULO_RESUMO_DECISAO[l.decisao]} tom={TOM[l.decisao]} /> : <span className="text-texto-2">—</span>;
 }
 
+/** (extra, E35) O selo que separa a retirada do Full da devolução na lista. */
+function SeloRetirada({ l }: { l: LinhaHistorico }) {
+  return l.tipo === 'RETIRADA' ? <Selo texto={SELO_RETIRADA} tom="destaque" /> : null;
+}
+
 /**
  * (extra, E34) Histórico do Gestor: o que foi finalizado na empresa ativa (decididas, concluídas, canceladas e retiradas do
- * Full conferidas), com filtros por período, decisão e quem decidiu. A linha abre a linha do tempo da devolução aqui mesmo.
+ * Full conferidas ou, (extra, E35) no fluxo 2, decididas pelo Gestor), com filtros por período, decisão e quem decidiu. A linha
+ * abre a linha do tempo aqui mesmo (da devolução ou, (extra, E35) da retirada, com o selo "Retirada do Full").
  */
 export default async function PaginaHistorico({ searchParams }: { searchParams: Promise<ParametrosBusca> }) {
   const usuario = await exigirOuBancada('acompanhar');
@@ -73,15 +84,14 @@ export default async function PaginaHistorico({ searchParams }: { searchParams: 
   const url = (extra: Record<string, string>) => `/fluxo/historico?${new URLSearchParams({ ...base, ...extra }).toString()}`;
 
   const linha = primeiroValor(p.linha).trim().toUpperCase();
-  let aberta: { id: string; codigo: string } | null = null;
-  if (CODIGO.test(linha)) {
-    try {
-      aberta = { id: (await exigirAcessoDevolucaoPorCodigo(db, usuario, linha)).devolucaoId, codigo: linha };
-    } catch (erro) {
-      if (!(erro instanceof ErroEmpresa)) throw erro;
-    }
+  let aberta: { tipo: LinhaHistorico['tipo']; id: string; codigo: string } | null = null;
+  try {
+    if (CODIGO.test(linha)) aberta = { tipo: 'DEVOLUCAO', id: (await exigirAcessoDevolucaoPorCodigo(db, usuario, linha)).devolucaoId, codigo: linha };
+    else if (CODIGO_RETIRADA.test(linha)) aberta = { tipo: 'RETIRADA', id: (await retiradaPorCodigoComAcesso(db, usuario, linha)).retiradaId, codigo: linha };
+  } catch (erro) {
+    if (!(erro instanceof ErroEmpresa)) throw erro;
   }
-  const destino = (l: LinhaHistorico) => (l.tipo === 'RETIRADA' ? `/fluxo/retiradas-full/${l.codigo}` : url({ linha: l.codigo, pagina: String(filtro.pagina) }));
+  const destino = (l: LinhaHistorico) => url({ linha: l.codigo, pagina: String(filtro.pagina) });
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -151,14 +161,24 @@ export default async function PaginaHistorico({ searchParams }: { searchParams: 
       {aberta && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Link href={`/fluxo/devolucoes/${aberta.codigo}`} className="font-mono text-lg font-bold text-destaque">
-              {aberta.codigo}
-            </Link>
+            <span className="flex flex-wrap items-center gap-2">
+              <Link
+                href={aberta.tipo === 'RETIRADA' ? `/fluxo/retiradas-full/${aberta.codigo}` : `/fluxo/devolucoes/${aberta.codigo}`}
+                className="font-mono text-lg font-bold text-destaque"
+              >
+                {aberta.codigo}
+              </Link>
+              {aberta.tipo === 'RETIRADA' && <Selo texto={SELO_RETIRADA} tom="destaque" />}
+            </span>
             <Link href={url({ pagina: String(filtro.pagina) })} className={LINK_VOLTAR}>
               Fechar a linha do tempo
             </Link>
           </div>
-          <SecaoHistorico devolucaoId={aberta.id} codigo={aberta.codigo} />
+          {aberta.tipo === 'RETIRADA' ? (
+            <SecaoLinhaDoTempoRetirada retiradaId={aberta.id} codigo={aberta.codigo} />
+          ) : (
+            <SecaoHistorico devolucaoId={aberta.id} codigo={aberta.codigo} />
+          )}
         </div>
       )}
 
@@ -184,9 +204,12 @@ export default async function PaginaHistorico({ searchParams }: { searchParams: 
                 {linhas.map((l) => (
                   <tr key={`${l.tipo}-${l.id}`} className={aberta?.codigo === l.codigo ? 'bg-destaque-suave' : ''}>
                     <td className="border-b border-borda px-3 py-2">
-                      <Link href={destino(l)} className="inline-flex min-h-11 items-center font-mono font-bold text-destaque">
-                        {l.codigo}
-                      </Link>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <Link href={destino(l)} className="inline-flex min-h-11 items-center font-mono font-bold text-destaque">
+                          {l.codigo}
+                        </Link>
+                        <SeloRetirada l={l} />
+                      </span>
                     </td>
                     <td className="border-b border-borda px-3 py-2 whitespace-nowrap">{l.decididaEm ? formatarDataHora(l.decididaEm) : '—'}</td>
                     <td className="border-b border-borda px-3 py-2">
@@ -205,7 +228,10 @@ export default async function PaginaHistorico({ searchParams }: { searchParams: 
               <li key={`${l.tipo}-${l.id}`}>
                 <Link href={destino(l)} className="flex min-h-11 flex-col gap-1 rounded-xl border border-borda bg-superficie p-3 hover:border-destaque">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-sm font-bold">{l.codigo}</span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm font-bold">{l.codigo}</span>
+                      <SeloRetirada l={l} />
+                    </span>
                     <Decisao l={l} />
                   </span>
                   <span className="text-xs text-texto-2">

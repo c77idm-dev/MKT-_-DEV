@@ -36,9 +36,9 @@ afterAll(async () => {
 /** Uma retirada da empresa A, recebida e enviada pelo opA, decidida pelo Gestor (mista), com eventos que o Operador não vê. */
 async function decidida() {
   const r = await criarRetiradaV2(db, opA, { situacao: 'AGUARDANDO_ANALISE', empresaId: A, operador: opA });
-  const ev = (acao: string, usuarioId: string | null, dados: Record<string, unknown> | null = null, minutos = 0, de: string | null = null, para: string | null = null) =>
+  const ev = (acao: string, usuarioId: string | null, dados: Record<string, unknown> | undefined = undefined, minutos = 0, de: string | null = null, para: string | null = null) =>
     registrarEvento(db, { entidade: 'retirada_full', entidadeId: r.id, acao, usuarioId, dados, de, para, em: new Date(AGORA.getTime() - 60_000 * (10 - minutos)) });
-  await ev('retirada_full_criada', opA.id, null, 0);
+  await ev('retirada_full_criada', opA.id, undefined, 0);
   await ev('evidencia_enviada', opA.id, { tipo: 'ETIQ_1', itemId: r.itens[0] }, 1);
   await ev('retirada_full_enviada_para_analise', opA.id, { itens: 2, unidades: 3, fotos: 25 }, 2, 'ABERTA', 'AGUARDANDO_ANALISE');
   await ev('empresa_alterada', gestor.id, { de: 'B', para: 'A' }, 3);
