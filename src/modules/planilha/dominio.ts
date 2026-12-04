@@ -39,6 +39,9 @@ export const ROTULO_SITUACAO_PLANILHA: Record<SituacaoPlanilha, string> = {
   AGUARDANDO_GUARDAR: 'Aguardando guardar',
   RF_ABERTA: 'Retirada aberta',
   RF_CONFERIDA: 'Retirada conferida',
+  // (extra, E35) Fluxo 2 da retirada: o Gestor decide, o Operador guarda.
+  RF_AGUARDANDO_ANALISE: 'Retirada aguardando o Gestor',
+  RF_AGUARDANDO_GUARDAR: 'Retirada para guardar',
 };
 
 export function ehSituacaoPlanilha(texto: string): texto is SituacaoPlanilha {
@@ -66,7 +69,7 @@ export const GRUPO_NA_URL: Record<Grupo, string> = {
 };
 export const DICA_GRUPO: Record<Grupo, string> = {
   PENDENTES: 'Pendente de chegada, aguardando conferência e no CD do marketplace',
-  EM_ANDAMENTO: 'Em conferência, aguardando NF e retiradas abertas',
+  EM_ANDAMENTO: 'Em conferência, aguardando NF e retiradas abertas, aguardando o Gestor ou para guardar',
   CONCLUIDAS: 'Concluídas, canceladas, extraviadas e retiradas conferidas',
 };
 
@@ -79,6 +82,8 @@ export const GRUPO_DA_SITUACAO: Record<SituacaoPlanilha, Grupo> = {
   AGUARDANDO_GUARDAR: 'EM_ANDAMENTO',
   AGUARDANDO_NF: 'EM_ANDAMENTO',
   RF_ABERTA: 'EM_ANDAMENTO',
+  RF_AGUARDANDO_ANALISE: 'EM_ANDAMENTO',
+  RF_AGUARDANDO_GUARDAR: 'EM_ANDAMENTO',
   CONCLUIDA: 'CONCLUIDAS',
   CANCELADA: 'CONCLUIDAS',
   EXTRAVIADA: 'CONCLUIDAS',
@@ -102,6 +107,8 @@ export const TOM_DA_SITUACAO: Record<SituacaoPlanilha, 'erro' | 'atencao' | 'des
   AGUARDANDO_GUARDAR: 'destaque',
   RF_ABERTA: 'destaque',
   RF_CONFERIDA: 'bom',
+  RF_AGUARDANDO_ANALISE: 'destaque',
+  RF_AGUARDANDO_GUARDAR: 'destaque',
 };
 
 export const POR_PAGINA_OPCOES = [15, 30, 50] as const;

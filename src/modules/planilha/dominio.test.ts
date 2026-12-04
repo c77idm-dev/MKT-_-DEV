@@ -12,7 +12,7 @@ import {
 
 describe('grupos dos cartões (E33)', () => {
   it('toda situação (status da devolução e da retirada) cai em exatamente um grupo, com rótulo e tom', () => {
-    expect(SITUACOES_PLANILHA).toHaveLength(STATUS_DEVOLUCAO.length + 2);
+    expect(SITUACOES_PLANILHA).toHaveLength(STATUS_DEVOLUCAO.length + 4);
     for (const s of SITUACOES_PLANILHA) {
       expect(GRUPOS).toContain(GRUPO_DA_SITUACAO[s]);
       expect(ROTULO_SITUACAO_PLANILHA[s]).toBeTruthy();
@@ -24,8 +24,15 @@ describe('grupos dos cartões (E33)', () => {
 
   it('mapeia como documentado', () => {
     expect(situacoesDoGrupo('PENDENTES')).toEqual(['PENDENTE_CHEGADA', 'AGUARDANDO_CONFERENCIA', 'NO_CD_MARKETPLACE']);
-    expect(situacoesDoGrupo('EM_ANDAMENTO')).toEqual(['EM_CONFERENCIA', 'AGUARDANDO_NF', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'RF_ABERTA']);
+    expect(situacoesDoGrupo('EM_ANDAMENTO')).toEqual(['EM_CONFERENCIA', 'AGUARDANDO_NF', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'RF_ABERTA', 'RF_AGUARDANDO_ANALISE', 'RF_AGUARDANDO_GUARDAR']);
     expect(situacoesDoGrupo('CONCLUIDAS')).toEqual(['CONCLUIDA', 'CANCELADA', 'EXTRAVIADA', 'RF_CONFERIDA']);
+  });
+
+  it('(extra, E35) as situações novas da retirada: rótulo próprio, grupo "Em andamento"', () => {
+    expect(ROTULO_SITUACAO_PLANILHA.RF_AGUARDANDO_ANALISE).toBe('Retirada aguardando o Gestor');
+    expect(ROTULO_SITUACAO_PLANILHA.RF_AGUARDANDO_GUARDAR).toBe('Retirada para guardar');
+    expect(GRUPO_DA_SITUACAO.RF_AGUARDANDO_ANALISE).toBe('EM_ANDAMENTO');
+    expect(GRUPO_DA_SITUACAO.RF_AGUARDANDO_GUARDAR).toBe('EM_ANDAMENTO');
   });
 
   it('reconhece só situações conhecidas', () => {

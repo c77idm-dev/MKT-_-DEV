@@ -10,6 +10,11 @@ import {
   validarDivisao,
   ROTULO_SITUACAO_RETIRADA,
   validarDescricao,
+  FLUXO_DAS_RETIRADAS,
+  FLUXO_RETIRADA_ANTIGO,
+  FLUXO_RETIRADA_E35,
+  lerFluxoDasRetiradas,
+  SITUACOES_RETIRADA,
 } from './dominio';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -66,7 +71,12 @@ describe('retirada do Full: regras puras', () => {
     expect(ehCodigoRetirada('RF-12')).toBe(false);
     expect(normalizarEan(' 789 100 0000014 ')).toBe('7891000000014');
     expect(normalizarEan('abc')).toBe('ABC');
-    expect(ROTULO_SITUACAO_RETIRADA).toEqual({ ABERTA: 'Aberta', CONFERIDA: 'Conferida' });
+    expect(ROTULO_SITUACAO_RETIRADA).toEqual({
+      ABERTA: 'Aberta',
+      CONFERIDA: 'Conferida',
+      AGUARDANDO_ANALISE: 'Aguardando análise do Gestor',
+      AGUARDANDO_GUARDAR: 'Aguardando guardar',
+    });
   });
 
   it('(extra, E30) concluir exige o destino de todos os itens', () => {
@@ -99,5 +109,27 @@ describe('retirada do Full: regras puras', () => {
     expect(decidirLeitura([l('a', 'PROBLEMA'), l('b', 'BOM')], '1', P1)).toEqual({ tipo: 'somar', itemId: 'b' });
     expect(decidirLeitura([l('a', 'BOM'), l('b', 'PROBLEMA')], '1', P1)).toEqual({ tipo: 'somar', itemId: 'a' });
     expect(decidirLeitura([l('a', 'PROBLEMA'), l('b', 'PROBLEMA')], '1', P1)).toEqual({ tipo: 'somar', itemId: 'a' });
+  });
+});
+
+describe('(extra, E35) situações e chave do fluxo da retirada', () => {
+  it('as duas situações novas entram no fim (ordem física do enum)', () => {
+    expect(SITUACOES_RETIRADA).toEqual(['ABERTA', 'CONFERIDA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR']);
+  });
+
+  it('lerFluxoDasRetiradas: só o texto "2" liga; ausente, vazio ou outro valor = fluxo antigo', () => {
+    expect(FLUXO_RETIRADA_ANTIGO).toBe(1);
+    expect(FLUXO_RETIRADA_E35).toBe(2);
+    expect(lerFluxoDasRetiradas('2')).toBe(2);
+    expect(lerFluxoDasRetiradas(' 2 ')).toBe(2);
+    expect(lerFluxoDasRetiradas(undefined)).toBe(1);
+    expect(lerFluxoDasRetiradas('')).toBe(1);
+    expect(lerFluxoDasRetiradas('1')).toBe(1);
+    expect(lerFluxoDasRetiradas('x')).toBe(1);
+    expect(lerFluxoDasRetiradas('22')).toBe(1);
+  });
+
+  it('FLUXO_DAS_RETIRADAS vem do ambiente do processo', () => {
+    expect(FLUXO_DAS_RETIRADAS).toBe(lerFluxoDasRetiradas(process.env.FLUXO_DAS_RETIRADAS));
   });
 });
