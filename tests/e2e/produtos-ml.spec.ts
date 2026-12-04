@@ -78,22 +78,30 @@ test('foto que não carrega: o ícone neutro no lugar, nunca uma imagem quebrada
 
 test('a unidade da conferência mostra a foto do anúncio (64 px) para comparar com o produto na mão', async ({ page, request }) => {
   const { codigo } = await devolucaoDoML(request);
-  await comBanco(async (db) => {
-    const [d] = await db.select({ id: devolucoes.id, rastreio: devolucoes.rastreio }).from(devolucoes).where(eq(devolucoes.codigo, codigo));
+  const fluxo = await comBanco(async (db) => {
+    const [d] = await db
+      .select({ id: devolucoes.id, rastreio: devolucoes.rastreio, fluxo: devolucoes.fluxoVersao })
+      .from(devolucoes)
+      .where(eq(devolucoes.codigo, codigo));
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
     expect(await receberPorRastreio(db, d.rastreio ?? '', operador)).toMatchObject({ tipo: 'recebidas' });
     await iniciarConferencia(db, d.id, operador);
+    return d.fluxo;
   });
   await responderFotosML(page);
   await entrarComo(page, USUARIOS_E2E.operador);
   await page.goto(`/fluxo/devolucoes/${codigo}/conferencia`);
   // Espera a hidratação: sem isso o setInputFiles pode disparar antes de o onChange existir.
   await page.waitForLoadState('networkidle');
-  await page.getByLabel('Tirar Foto 1', { exact: true }).setInputFiles(await fotoDeTeste('foto-1.jpg'));
-  await page.getByLabel('Tirar Foto 2', { exact: true }).setInputFiles(await fotoDeTeste('foto-2.jpg'));
-  await esperarEnviada(page, 'Foto 1');
-  await esperarEnviada(page, 'Foto 2');
-  await page.getByRole('button', { name: 'Continuar' }).click();
+  // (E34) No fluxo novo (a devolução do ML nasce nele com FLUXO_DAS_NOVAS=2) as unidades ficam na mesma tela das 12 fotos;
+  // no antigo, vêm depois do passo das Fotos 1 e 2.
+  if (fluxo === 1) {
+    await page.getByLabel('Tirar Foto 1', { exact: true }).setInputFiles(await fotoDeTeste('foto-1.jpg'));
+    await page.getByLabel('Tirar Foto 2', { exact: true }).setInputFiles(await fotoDeTeste('foto-2.jpg'));
+    await esperarEnviada(page, 'Foto 1');
+    await esperarEnviada(page, 'Foto 2');
+    await page.getByRole('button', { name: 'Continuar' }).click();
+  }
   await expect(page.getByRole('heading', { name: 'Unidade 1' })).toBeVisible();
   const foto = page.getByRole('img', { name: TITULO_FONE_FALSO });
   await fotoCarregada(foto);

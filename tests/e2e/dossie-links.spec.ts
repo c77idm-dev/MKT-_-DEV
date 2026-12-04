@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { evidencias } from '../../src/db/schema';
 import { linksDoPdf, textoDoPdf } from '../helpers/pdf';
-import { comBanco, entrarComo, semRolagemLateral } from './apoio';
+import { comBanco, entrarComo, fluxoV2, semRolagemLateral } from './apoio';
 import { conferirDevolucao, prepararConferencia, temFfmpegE2e } from './apoio-conferencia';
 import { URL_E2E, USUARIOS_E2E } from './dados';
 
@@ -13,9 +13,12 @@ import { URL_E2E, USUARIOS_E2E } from './dados';
 test('dossiê (E28): a foto e o vídeo abrem pelos links do PDF, sem login; o vídeo toca sem baixar', async ({ page }) => {
   test.skip(!temFfmpegE2e(), 'precisa do ffmpeg: o worker converte o vídeo de verdade');
   test.setTimeout(240_000);
-  const d = await prepararConferencia();
+  const d = await prepararConferencia({ daChave: true });
   await entrarComo(page, USUARIOS_E2E.operador);
   await conferirDevolucao(page, d.codigo, ['BOM']);
+  // Fotos do dossiê: no fluxo 1, as 4 da conferência (1 e 2 do pacote, 3 e 4 da unidade); no 2 (E34), as 12 do pacote e a do
+  // guardado. Mais o Vídeo de Prova em cada um.
+  const totalFotos = fluxoV2() ? 13 : 4;
   // O worker carimba as fotos e converte o vídeo: os links só vão para as provas prontas.
   await expect
     .poll(
@@ -27,18 +30,18 @@ test('dossiê (E28): a foto e o vídeo abrem pelos links do PDF, sem login; o v�
         ),
       { timeout: 120_000, intervals: [1_000] },
     )
-    .toEqual(['PRONTA', 'PRONTA', 'PRONTA', 'PRONTA', 'PRONTA']);
+    .toEqual(Array.from({ length: totalFotos + 1 }, () => 'PRONTA'));
 
   const resposta = await page.request.get(`/api/devolucoes/${d.codigo}/dossie`);
   expect(resposta.status()).toBe(200);
   const pdf = new Uint8Array(await resposta.body());
   expect(await textoDoPdf(pdf)).toContain('Assistir ao vídeo');
   const links = await linksDoPdf(pdf);
-  // 4 fotos (1 e 2 do pacote, 3 e 4 da unidade) + o quadro do vídeo + o "Assistir ao vídeo".
-  expect(links).toHaveLength(6);
+  // As fotos + o quadro do vídeo + o "Assistir ao vídeo".
+  expect(links).toHaveLength(totalFotos + 2);
   const fotos = [...new Set(links.filter((l) => l.uri.startsWith(`${URL_E2E}/api/provas/arquivo?`)).map((l) => l.uri))];
   const videos = [...new Set(links.filter((l) => l.uri.startsWith(`${URL_E2E}/api/provas/video?`)).map((l) => l.uri))];
-  expect(fotos).toHaveLength(4);
+  expect(fotos).toHaveLength(totalFotos);
   expect(videos).toHaveLength(1);
 
   // Sem sessão: o analista do ML não tem login no sistema.

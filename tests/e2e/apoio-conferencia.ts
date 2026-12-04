@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { expect, type Page } from '@playwright/test';
-import { eq } from 'drizzle-orm';
+import { expect, test, type Page } from '@playwright/test';
+import { asc, eq } from 'drizzle-orm';
 import sharp from 'sharp';
+import type { Db } from '../../src/db/client';
 import { devolucoes, itensDevolucao } from '../../src/db/schema';
+import { decidirAnalise } from '../../src/modules/analise/decidir';
 import { iniciarConferencia } from '../../src/modules/conferencia/trava';
-import type { Canal, MotivoItem } from '../../src/modules/devolucoes/dominio';
+import { FLUXO_DAS_NOVAS, FLUXO_E34, type Canal, type MotivoItem } from '../../src/modules/devolucoes/dominio';
 import { receberPorRastreio } from '../../src/modules/devolucoes/recebimento';
 import { FOTOS_DO_PACOTE_V2 } from '../../src/modules/midia/dominio';
 import { criarEvidenciaTeste } from '../helpers/fabricas-conferencia';
@@ -53,14 +55,29 @@ export function videoDeTeste(): ArquivoTeste {
   return { name: 'prova.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(64 * 1024, 7) };
 }
 
-/** Devolução que chegou (Aguardando conferência), com `unidades` do mesmo produto; opcionalmente já em conferência. */
-export async function prepararConferencia(p: { unidades?: number; canal?: Canal; emConferenciaCom?: keyof typeof USUARIOS_E2E } = {}) {
+/**
+ * (extra, E34) Leva a devolução pendente da fábrica (sempre no fluxo 1) ao fluxo da chave FLUXO_DAS_NOVAS do e2e, como uma
+ * devolução nova na produção: sem a chave fica no 1; com `npm run test:e2e:v2`, vai ao 2. Para as jornadas que atravessam
+ * as fases (fiscal, lotes, dossiê) rodarem nos dois fluxos.
+ */
+export async function levarAoFluxoDaChave(db: Db, devolucaoId: string): Promise<void> {
+  await db.update(devolucoes).set({ fluxoVersao: FLUXO_DAS_NOVAS }).where(eq(devolucoes.id, devolucaoId));
+}
+
+/**
+ * Devolução que chegou (Aguardando conferência), com `unidades` do mesmo produto; opcionalmente já em conferência.
+ * `daChave`: no fluxo da chave FLUXO_DAS_NOVAS (ver `levarAoFluxoDaChave`); sem ele, no fluxo 1 (as anteriores à chave).
+ */
+export async function prepararConferencia(
+  p: { unidades?: number; canal?: Canal; emConferenciaCom?: keyof typeof USUARIOS_E2E; daChave?: boolean } = {},
+) {
   return comBanco(async (db) => {
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
     const sku = codigoUnico('SKU');
     await criarProdutoTeste(db, { sku, ean: EAN_TESTE, descricao: 'Fone Bluetooth de teste' });
     const rastreio = codigoUnico('CF');
     const criada = await criarDevolucaoTeste(db, operador, { rastreio, ...(p.canal ? { canal: p.canal } : {}), itens: [{ sku, quantidade: p.unidades ?? 1 }] });
+    if (p.daChave) await levarAoFluxoDaChave(db, criada.id);
     await receberPorRastreio(db, rastreio, operador);
     if (p.emConferenciaCom) await iniciarConferencia(db, criada.id, await usuarioPorEmail(db, USUARIOS_E2E[p.emConferenciaCom].email));
     return { id: criada.id, codigo: criada.codigo, rastreio, sku };
@@ -82,6 +99,8 @@ export type UnidadeE2e = 'BOM' | 'AUSENTE' | { problema: Exclude<MotivoItem, 'AU
  * O Vídeo de Prova é sempre enviado (padrão SEMPRE). (E29) No fim, o Operador volta à Bancada com o aviso "DEV-…
  * conferida."; depois a função abre o detalhe da devolução, onde quem chamou continua.
  * `aoConferirUnidade` (melhoria 2): roda no passo de cada unidade presente, depois das Fotos 3 e 4.
+ * (extra, E34) A devolução do fluxo novo (nascida com `FLUXO_DAS_NOVAS=2` pelo servidor ou pelo worker) segue o caminho
+ * novo, com o mesmo destino por unidade: ver `conferirDevolucaoV2`.
  */
 export async function conferirDevolucao(
   page: Page,
@@ -89,10 +108,15 @@ export async function conferirDevolucao(
   unidades: UnidadeE2e[],
   opcoes: { aoConferirUnidade?: (page: Page, indice: number) => Promise<void> } = {},
 ): Promise<void> {
-  await comBanco(async (db) => {
-    const [d] = await db.select({ id: devolucoes.id, status: devolucoes.status }).from(devolucoes).where(eq(devolucoes.codigo, codigo));
+  const fluxo = await comBanco(async (db) => {
+    const [d] = await db.select({ id: devolucoes.id, status: devolucoes.status, fluxo: devolucoes.fluxoVersao }).from(devolucoes).where(eq(devolucoes.codigo, codigo));
     if (d.status === 'AGUARDANDO_CONFERENCIA') await iniciarConferencia(db, d.id, await usuarioPorEmail(db, USUARIOS_E2E.operador.email));
+    return d.fluxo;
   });
+  if (fluxo === FLUXO_E34) {
+    if (opcoes.aoConferirUnidade) throw new Error('aoConferirUnidade (fotos da avaria) é do fluxo antigo; no novo, a vaga "Defeito" faz esse papel.');
+    return conferirDevolucaoV2(page, codigo, unidades);
+  }
   await page.goto(`/fluxo/devolucoes/${codigo}/conferencia`);
   // Espera a hidratação: sem isso o setInputFiles pode disparar antes de o onChange existir.
   await page.waitForLoadState('networkidle');
@@ -138,6 +162,66 @@ export async function conferirDevolucao(
 
 // --- (extra, E34) Fluxo novo: 12 fotos, envio para o Gestor e "Guardei". ---
 
+/** Os rótulos das 12 vagas do pacote, na ordem da tela. */
+export const ROTULOS_DAS_12_FOTOS = ['Frente', 'Verso', 'Lado E', 'Lado D', 'Topo', 'Base', 'Embalagem', 'Defeito', 'Etiq. 1', 'Etiq. 2', 'Etiq. 3', 'Código'] as const;
+
+/**
+ * `conferirDevolucao` no fluxo novo. Pela tela, o Operador tira as 12 fotos, marca as ausentes, envia o Vídeo de Prova e
+ * envia ao Gestor; o Gestor decide pelo serviço da análise (`decidirAnalise`, com as mesmas checagens da tela dele, que tem
+ * os próprios e2e: `analise` e `jornada-v2`), com o destino pedido para cada unidade; pela tela, o Operador tira a foto do
+ * guardado e toca em "Guardei no estoque" (é aqui que a resposta vai ao ML). No fim, abre o detalhe, como a v1.
+ * A trava já está com o Operador (`conferirDevolucao` inicia a conferência).
+ */
+async function conferirDevolucaoV2(page: Page, codigo: string, unidades: UnidadeE2e[]): Promise<void> {
+  // 12 fotos, cada uma processada pelo worker antes do envio: mais tempo que os 30 s padrão do teste.
+  test.setTimeout(Math.max(test.info().timeout, 240_000));
+  await page.goto(`/fluxo/devolucoes/${codigo}/conferencia`);
+  await page.waitForLoadState('networkidle'); // hidratação: o onChange das vagas precisa existir
+  for (const rotulo of ROTULOS_DAS_12_FOTOS) await tirarFotoV2(page, rotulo);
+  for (const [i, u] of unidades.entries()) {
+    if (u !== 'AUSENTE') continue;
+    const unidade = page.getByRole('region', { name: `Unidade ${i + 1}`, exact: true });
+    await unidade.getByRole('button', { name: 'Não veio no pacote (ausente)' }).click();
+    await expect(unidade.getByText('Unidade marcada como ausente')).toBeVisible();
+  }
+  await page.getByLabel('Escolher arquivo de vídeo').setInputFiles(videoDeTeste());
+  await esperarEnviada(page, 'Vídeo de Prova');
+  const enviar = page.getByRole('button', { name: 'Enviar para o Gestor analisar' });
+  // O envio só vai com as 12 fotos processadas pelo worker do e2e (a tela pede os dados de novo).
+  await expect(enviar).toBeEnabled({ timeout: 120_000 });
+  await enviar.click();
+  await expect(page).toHaveURL(/\/bancada/);
+  await expect(page.getByRole('status').filter({ hasText: `${codigo} enviada para o Gestor analisar.` })).toBeVisible();
+
+  await comBanco(async (db) => {
+    const gestor = await usuarioPorEmail(db, USUARIOS_E2E.gestor.email);
+    const [d] = await db.select({ id: devolucoes.id, dadosVersao: devolucoes.dadosVersao }).from(devolucoes).where(eq(devolucoes.codigo, codigo));
+    const itens = await db.select({ id: itensDevolucao.id }).from(itensDevolucao).where(eq(itensDevolucao.devolucaoId, d.id)).orderBy(asc(itensDevolucao.unidade));
+    const porUnidade = itens.flatMap((item, i) => {
+      const u = unidades[i];
+      if (u === undefined || u === 'AUSENTE') return [];
+      return [u === 'BOM' ? { itemId: item.id, destino: 'BOM' as const, motivo: null } : { itemId: item.id, destino: 'PROBLEMA' as const, motivo: u.problema }];
+    });
+    await decidirAnalise(db, { devolucaoId: d.id, dadosVersao: d.dadosVersao, geral: null, porUnidade, observacao: null }, gestor);
+  });
+
+  await page.goto(`/fluxo/devolucoes/${codigo}/conferencia`);
+  await expect(page.getByRole('region', { name: 'O Gestor decidiu' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Tirar Foto do guardado', { exact: true }).setInputFiles(await fotoDeTeste('guardado.jpg'));
+  await esperarEnviada(page, 'Foto do guardado');
+  const guardei = page.getByRole('button', { name: 'Guardei no estoque' });
+  await expect(guardei).toBeEnabled();
+  await guardei.click();
+  await expect(page).toHaveURL(/\/bancada/);
+  await expect(page.getByRole('status').filter({ hasText: `${codigo} guardada no estoque.` })).toBeVisible();
+  await page.goto(`/fluxo/devolucoes/${codigo}`);
+  await expect(page.getByRole('heading', { level: 1, name: codigo })).toBeVisible();
+}
+
+/** Chegada antiga (`naFrenteDaFila`): antes de todas as que a bateria registra. */
+const CHEGADA_ANTIGA = new Date('2020-01-01T12:00:00Z');
+
 /** Os estados do fluxo novo que os e2e da Frente A preparam direto no banco. */
 export type EstadoV2E2e = 'AGUARDANDO_CONFERENCIA' | 'EM_CONFERENCIA' | 'AGUARDANDO_ANALISE' | 'AGUARDANDO_GUARDAR';
 
@@ -145,9 +229,13 @@ export type EstadoV2E2e = 'AGUARDANDO_CONFERENCIA' | 'EM_CONFERENCIA' | 'AGUARDA
  * Devolução do fluxo NOVO (2) já no estado pedido, na empresa padrão dos e2e (a do Operador do e2e). Criada pela fábrica
  * antiga e levada ao fluxo 2 antes dos estados novos (a fábrica `criarDevolucaoV2` grava o fluxo do interruptor
  * FLUXO_DAS_NOVAS, ainda 1 até o integrador virar). Unidades do mesmo produto, com destino quando já decidida.
+ * `naFrenteDaFila`: chegada antiga, para aparecer entre as 50 primeiras de "Esperando conferência" (a fila vai pela ordem
+ * de chegada e o banco do e2e acumula as pendentes da bateria inteira, nos dois projetos).
  */
 export async function prepararDevolucaoV2(
-  p: { status: EstadoV2E2e; unidades?: number; destino?: 'BOM' | 'PROBLEMA'; empresaId?: string; fotosProntas?: boolean } = { status: 'AGUARDANDO_CONFERENCIA' },
+  p: { status: EstadoV2E2e; unidades?: number; destino?: 'BOM' | 'PROBLEMA'; empresaId?: string; fotosProntas?: boolean; naFrenteDaFila?: boolean } = {
+    status: 'AGUARDANDO_CONFERENCIA',
+  },
 ) {
   return comBanco(async (db) => {
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
@@ -164,7 +252,7 @@ export async function prepararDevolucaoV2(
       .update(devolucoes)
       .set({
         status: p.status,
-        recebidaEm: agora,
+        recebidaEm: p.naFrenteDaFila ? CHEGADA_ANTIGA : agora,
         recebidaPor: operador.id,
         ...(chegou('EM_CONFERENCIA') ? { conferenciaIniciadaEm: agora, conferenteId: p.status === 'EM_CONFERENCIA' ? operador.id : null } : {}),
         ...(chegou('AGUARDANDO_ANALISE') ? { enviadaAnaliseEm: agora, enviadaAnalisePor: operador.id, dadosVersao: 1 } : {}),

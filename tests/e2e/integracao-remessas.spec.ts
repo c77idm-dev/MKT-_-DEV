@@ -7,7 +7,7 @@ import { criarFornecedorCompletoTeste, criarProdutoDoFornecedorTeste } from '../
 import { paraArrayBuffer } from '../helpers/xlsx';
 import { xmlNotaVendaTeste } from '../helpers/xml-nfe';
 import { abrirReceberPacote, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
-import { conferirDevolucao, EAN_TESTE } from './apoio-conferencia';
+import { conferirDevolucao, EAN_TESTE, levarAoFluxoDaChave } from './apoio-conferencia';
 import { prepararFiscal } from './apoio-fiscal';
 import { USUARIOS_E2E } from './dados';
 
@@ -22,7 +22,10 @@ test('spec §12: recebimento → conferência → NF de devolução → lote →
     const f = await criarFornecedorCompletoTeste(db, { razaoSocial: codigoUnico('Fornecedor Integracao') });
     await criarProdutoDoFornecedorTeste(db, { cnpjFornecedor: f.cnpj, sku, ean: EAN_TESTE });
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
-    return { dev: await criarDevolucaoTeste(db, operador, { rastreio, itens: [{ sku, quantidade: 2 }] }), fornecedor: f };
+    const dev = await criarDevolucaoTeste(db, operador, { rastreio, itens: [{ sku, quantidade: 2 }] });
+    // (E34) No fluxo da chave: com `npm run test:e2e:v2`, a jornada passa pelas 12 fotos, a análise do Gestor e o "Guardei".
+    await levarAoFluxoDaChave(db, dev.id);
+    return { dev, fornecedor: f };
   });
 
   // Etapa 2: chegada pela tela de Recebimento.

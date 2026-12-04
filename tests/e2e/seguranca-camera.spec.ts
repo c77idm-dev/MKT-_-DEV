@@ -9,7 +9,7 @@ test.use({ permissions: ['camera'], launchOptions: { args: ['--use-fake-device-f
 test('o leitor do Recebimento e uma conferência inteira (fotos, vídeo, ZXing) não violam a CSP', async ({ page }) => {
   test.setTimeout(240_000);
   const violacoes = await vigiarCsp(page);
-  const { codigo } = await prepararConferencia();
+  const { codigo } = await prepararConferencia({ daChave: true });
   await entrarComo(page, USUARIOS_E2E.operador);
   // O leitor de código pela câmera (o mesmo caminho do camera.spec.ts da Fase 2): carrega o ZXing (wasm).
   await abrirReceberPacote(page);
