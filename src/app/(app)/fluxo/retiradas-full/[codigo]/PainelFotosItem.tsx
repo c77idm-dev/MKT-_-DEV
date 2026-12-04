@@ -42,17 +42,49 @@ export function PainelFotosItem({
 }: Props) {
   const id = useId();
   const tituloRef = useRef<HTMLHeadingElement>(null);
+  const painelRef = useRef<HTMLDivElement>(null);
+  // O pai passa uma função nova a cada render (o progresso dos envios re-renderiza): a ref evita refazer o efeito, que
+  // tomaria o foco e rolaria o painel para o topo no meio das fotos (revisão da integração da E35).
+  const aoFecharRef = useRef(aoFechar);
   useEffect(() => {
+    aoFecharRef.current = aoFechar;
+  }, [aoFechar]);
+  useEffect(() => {
+    // Ao abrir: o foco vai ao título, a página de trás não rola; ao fechar, o foco volta a quem abriu ("Fotografar").
+    const abridor = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const overflowAntes = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     tituloRef.current?.focus();
     const aoTeclar = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') aoFechar();
+      if (e.key === 'Escape') {
+        aoFecharRef.current();
+        return;
+      }
+      // Tab fica dentro do painel (modal).
+      if (e.key !== 'Tab' || !painelRef.current) return;
+      const focaveis = [...painelRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
+      if (focaveis.length === 0) return;
+      const primeiro = focaveis[0];
+      const ultimo = focaveis[focaveis.length - 1];
+      const ativo = document.activeElement;
+      if (e.shiftKey && (ativo === primeiro || !painelRef.current.contains(ativo))) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && (ativo === ultimo || !painelRef.current.contains(ativo))) {
+        e.preventDefault();
+        primeiro.focus();
+      }
     };
     document.addEventListener('keydown', aoTeclar);
-    return () => document.removeEventListener('keydown', aoTeclar);
-  }, [aoFechar]);
+    return () => {
+      document.removeEventListener('keydown', aoTeclar);
+      document.body.style.overflow = overflowAntes;
+      if (abridor?.isConnected) abridor.focus();
+    };
+  }, []);
   const completo = tiradas >= LIMITE_FOTOS_V2 || (semDefeito?.marcado === true && tiradas >= LIMITE_FOTOS_V2 - 1);
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby={`${id}-titulo`} className="fixed inset-0 z-50 flex flex-col bg-fundo">
+    <div ref={painelRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-titulo`} className="fixed inset-0 z-50 flex flex-col bg-fundo">
       <div className="flex-1 overflow-y-auto px-4 pb-4 pt-4">
         <div className="mx-auto flex w-full max-w-md flex-col gap-4">
           <div className="flex flex-col gap-1">
@@ -92,8 +124,9 @@ export function PainelFotosItem({
           <p className="text-[13px] text-texto-2">Foto ruim? Toque nela para tirar de novo.</p>
         </div>
       </div>
-      <div className="border-t border-borda bg-superficie px-4 py-3">
-        <div className="mx-auto w-full max-w-md">
+      {/* (revisão) A barra fica acima do indicador do iPhone: a margem segura vai no de fora, o espaço interno no de dentro. */}
+      <div className="seguro-inferior border-t border-borda bg-superficie">
+        <div className="mx-auto w-full max-w-md px-4 py-3">
           <button type="button" onClick={aoFechar} className={`${BOTAO_PRIMARIO} min-h-14 w-full text-lg`}>
             Voltar aos itens
           </button>
