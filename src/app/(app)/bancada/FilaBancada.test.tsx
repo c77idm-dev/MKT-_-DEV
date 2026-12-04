@@ -122,7 +122,7 @@ describe('FilaBancada: fluxo novo (E34)', () => {
     const secao = screen.getByRole('region', { name: 'Aguardando o Gestor (1)' });
     expect(secao.textContent).toContain('Enviada em 03/12/2026 09:12');
     expect(within(secao).getByRole('link', { name: 'Ver e editar DEV-000012' }).getAttribute('href')).toBe('/fluxo/devolucoes/DEV-000012/conferencia');
-    expect(secao.textContent).toContain('Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu.');
+    expect(secao.textContent).toContain('Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu (na Retirada do Full, só as fotos).');
   });
 
   it('"Para guardar": a decisão ("Problema", nunca "ruim"), a observação e o cartão vermelho da vencida', () => {

@@ -52,7 +52,7 @@ export default async function PaginaConferenciaMidias() {
         <p className="text-sm text-texto-2">
           Estimativa do que está guardado hoje. Com o prazo de {config.mesesRetencaoMidia}{' '}
           {config.mesesRetencaoMidia === 1 ? 'mês' : 'meses'}, a rotina diária apaga as mídias das devoluções e das Retiradas do Full (fluxo novo) concluídas há
-          mais tempo (as fotos do chat seguem o mesmo prazo).
+          mais tempo (as fotos do chat seguem o mesmo prazo; as retiradas: extra).
         </p>
         <p className="text-[15px]">
           Total: <strong>{formatarBytes(total.bytes)}</strong> em {total.devolucoes} {total.devolucoes === 1 ? 'devolução' : 'devoluções'}

@@ -213,7 +213,7 @@ export function FilaBancada({ fila }: { fila: Fila }) {
                 ),
               )}
             </ul>
-            <p className="text-[13px] text-texto-2">Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu.</p>
+            <p className="text-[13px] text-texto-2">Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu (na Retirada do Full, só as fotos).</p>
           </>
         )}
       </section>
