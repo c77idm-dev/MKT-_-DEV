@@ -97,8 +97,11 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
   const atualizar = useCallback(() => {
     if (navigator.onLine) router.refresh();
   }, [router]);
-  const { envios, concluidos, adicionar, tentarDeNovo, descartar } = useFilaEnvios(retirada.id, atualizar, 'retirada');
+  const { envios, concluidos: concluidosDaFila, adicionar, tentarDeNovo, descartar } = useFilaEnvios(retirada.id, atualizar, 'retirada');
   const [itens, setItens] = useState(itensIniciais);
+  // (revisão da integração) As fotos enviadas nesta tela de um item que foi removido ou juntado somem do servidor com ele:
+  // sem este filtro, a tela pediria os dados de novo a cada 5 s até sair da página.
+  const concluidos = concluidosDaFila.filter((c) => c.itemId === null || itens.some((i) => i.id === c.itemId));
   const [semDefeito, setSemDefeito] = useState<ReadonlySet<string>>(() => new Set(semDefeitoInicial));
   const [chegadas, setChegadas] = useState(chegadasEtiquetaAmarelaIniciais);
   const [painel, setPainel] = useState<string | null>(null);

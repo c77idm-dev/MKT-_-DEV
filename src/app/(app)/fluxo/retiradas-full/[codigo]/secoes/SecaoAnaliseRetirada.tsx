@@ -136,6 +136,8 @@ export async function SecaoAnaliseRetirada({ retiradaId }: PropsSecaoAnaliseReti
 
       {podeDecidir && (
         <FormularioDecisaoRetirada
+          // (revisão da integração) Trocar de RF na fila (?codigo=) não remonta a página: a chave zera a observação e o aviso.
+          key={d.id}
           retiradaId={d.id}
           dadosVersao={d.dadosVersao}
           emAnalise={emAnalise}

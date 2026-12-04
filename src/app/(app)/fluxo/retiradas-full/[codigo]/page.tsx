@@ -55,6 +55,8 @@ type Props = { params: Promise<{ codigo: string }>; searchParams: Promise<{ ok?:
 /** (extra, E29) Confirmações do Corrigir (Gestor) (o redirecionamento leva `?ok=`). */
 const MENSAGEM_OK: Record<string, string> = {
   reaberta: 'Retirada reaberta. Corrija os itens e as quantidades e conclua de novo.',
+  // (extra, E35) No fluxo novo a retirada reaberta volta ao Operador, que envia de novo para o Gestor analisar.
+  reaberta_v2: 'Retirada reaberta. O Operador corrige os itens e as fotos e envia de novo para o Gestor analisar.',
   destino_trocado: 'Destino do item trocado. A mudança ficou no histórico. (extra)',
 };
 
@@ -86,12 +88,13 @@ function SeloDestino({ destino }: { destino: 'BOM' | 'PROBLEMA' }) {
   return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${cores}`}>{ROTULO_DESTINO[destino]}</span>;
 }
 
-function Foto({ url, alt }: { url: string | undefined; alt: string }) {
+function Foto({ url, alt, grade = false }: { url: string | undefined; alt: string; grade?: boolean }) {
   if (!url) return <span className="text-sm text-texto-2">Foto em processamento.</span>;
+  // Na grade de 4 colunas a miniatura ocupa a coluna (em 390 px a coluna tem menos de 96 px).
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 w-fit">
+    <a href={url} target="_blank" rel="noreferrer" className={`inline-flex min-h-11 ${grade ? 'w-full' : 'w-fit'}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- link temporário de 10 min: não passa pelo otimizador de imagens */}
-      <img src={url} alt={alt} className="size-24 rounded-lg object-cover" />
+      <img src={url} alt={alt} className={`${grade ? 'aspect-square w-full' : 'size-24'} rounded-lg object-cover`} />
     </a>
   );
 }
@@ -102,8 +105,8 @@ function Fotos({ fotos, links, rotulo }: { fotos: { id: string; tipo: keyof type
   return (
     <ul aria-label={`Fotos ${rotulo}`} className="grid grid-cols-4 gap-2">
       {fotos.map((f) => (
-        <li key={f.id} className="flex flex-col gap-0.5">
-          <Foto url={links.get(f.id)} alt={`${ROTULO_EVIDENCIA[f.tipo]} ${rotulo}`} />
+        <li key={f.id} className="flex min-w-0 flex-col gap-0.5">
+          <Foto url={links.get(f.id)} alt={`${ROTULO_EVIDENCIA[f.tipo]} ${rotulo}`} grade />
           <span className="text-[11px] text-texto-2">{ROTULO_EVIDENCIA[f.tipo]}</span>
         </li>
       ))}
@@ -137,7 +140,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   // (extra, E34) Só da empresa que a pessoa acessa; a de outra empresa é "não encontrada".
   if (!(await exigirAcessoRetirada(db, usuario, r.id).then(() => true, (erro: unknown) => (erro instanceof ErroEmpresa ? false : Promise.reject(erro))))) notFound();
   const apagada = r.apagadaEm !== null;
-  const ok = valorDaChave(MENSAGEM_OK, primeiroValor((await searchParams).ok));
+  const chaveOk = primeiroValor((await searchParams).ok);
   const links = await linksDasEvidencias(r.evidencias);
   // (E36, decisão do usuário 03/12) Conferir a retirada é do Operador: o Gestor abre a aberta só para ver e corrigir.
   const mostraOperar = mostraOperacao(usuario.perfil);
@@ -146,6 +149,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   const processo = await processoDaRetirada(db, usuario, r.id);
   if (!processo) notFound();
   const v2 = processo.fluxoVersao === FLUXO_RETIRADA_E35;
+  const ok = valorDaChave(MENSAGEM_OK, v2 && chaveOk === 'reaberta' ? 'reaberta_v2' : chaveOk);
   const modo = v2 && mostraOperar && !apagada ? modoDoOperador(r.situacao) : null;
   const voltaParaBancada = mostraOperar && (v2 ? modo !== null : aberta);
 
@@ -219,6 +223,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
         <RegistrarServiceWorker />
         {cabecalho}
         <TelaRetiradaV2
+          // De uma retirada para outra sem recarregar, o estado do aparelho (itens, "Sem defeito") recomeça.
+          key={r.id}
           modo={modo}
           retirada={{
             id: r.id,

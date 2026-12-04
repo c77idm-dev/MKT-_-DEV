@@ -95,6 +95,8 @@ export function ItemRetiradaV2(p: Props) {
   const [separando, setSeparando] = useState(false);
   const idTitulo = `item-${item.id}`;
   const completo = p.fotos >= p.exigidas;
+  // (revisão da integração) Depois de "Separar unidades" as duas linhas têm a mesma descrição: o nome dos botões leva o rótulo do item.
+  const alvo = `${p.rotulo}: ${item.descricao}`;
   return (
     <article aria-labelledby={idTitulo} className={`${CARTAO} flex flex-col gap-3`} data-testid={`item-${item.id}`}>
       <div className="flex flex-col gap-1">
@@ -128,7 +130,7 @@ export function ItemRetiradaV2(p: Props) {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              aria-label={`Diminuir ${item.descricao}`}
+              aria-label={`Diminuir ${alvo}`}
               disabled={p.ocupado || item.quantidade <= 1}
               onClick={() => p.aoMudarQuantidade?.(-1)}
               className={BOTAO_PASSO}
@@ -141,7 +143,7 @@ export function ItemRetiradaV2(p: Props) {
             </span>
             <button
               type="button"
-              aria-label={`Aumentar ${item.descricao}`}
+              aria-label={`Aumentar ${alvo}`}
               disabled={p.ocupado || item.quantidade >= QUANTIDADE_MAXIMA}
               onClick={() => p.aoMudarQuantidade?.(1)}
               className={BOTAO_PASSO}
@@ -152,7 +154,7 @@ export function ItemRetiradaV2(p: Props) {
           {/* Um botão só (o foco fica nele entre os dois toques); sair dele desarma. */}
           <button
             type="button"
-            aria-label={confirmar ? `Toque de novo para remover ${item.descricao}` : `Remover ${item.descricao}`}
+            aria-label={confirmar ? `Toque de novo para remover ${alvo}` : `Remover ${alvo}`}
             disabled={p.ocupado}
             onClick={() => (confirmar ? p.aoRemover?.() : setConfirmar(true))}
             onBlur={() => setConfirmar(false)}
@@ -177,7 +179,7 @@ export function ItemRetiradaV2(p: Props) {
           {p.semDefeito && <span className="font-normal text-texto-2"> · sem defeito</span>}
         </span>
         <button type="button" onClick={p.aoFotografar} className={`${p.editavel && !completo ? BOTAO_PRIMARIO : BOTAO_SECUNDARIO} px-4 text-sm`}>
-          {p.rotuloFotos} <span className="sr-only">{item.descricao}</span>
+          {p.rotuloFotos} <span className="sr-only">{alvo}</span>
         </button>
       </div>
 
@@ -185,12 +187,12 @@ export function ItemRetiradaV2(p: Props) {
         <div className="flex flex-wrap gap-2">
           {item.quantidade >= 2 && (
             <button type="button" disabled={p.ocupado} onClick={() => setSeparando(true)} className={`${BOTAO_SECUNDARIO} px-4 text-sm`}>
-              Separar unidades
+              Separar unidades <span className="sr-only">{alvo}</span>
             </button>
           )}
           {p.podeJuntar && (
             <button type="button" disabled={p.ocupado} onClick={p.aoJuntar} className={`${BOTAO_SECUNDARIO} px-4 text-sm`}>
-              Juntar de volta
+              Juntar de volta <span className="sr-only">{alvo}</span>
             </button>
           )}
         </div>
