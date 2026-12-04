@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { contasBitbrain } from '../../src/db/schema';
-import { comBanco, entrarComo, semRolagemLateral } from './apoio';
+import { comBanco, entrarComo, recarregar, semRolagemLateral } from './apoio';
 import { semContasBitbrain } from './apoio-bitbrain';
 import { alvosDeToque44 } from './apoio-ml';
 import { USUARIOS_E2E } from './dados';
@@ -33,7 +33,7 @@ test('gestor vê as contas do Bitbrain, marca uma e pede "Sincronizar agora"', a
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await recarregar(page);
         return loja1.getByText('Ainda não sincronizou').count();
       },
       { timeout: 30_000, intervals: [1000, 2000] },

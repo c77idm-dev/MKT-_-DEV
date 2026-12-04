@@ -4,7 +4,7 @@ import { RECLAMACOES_FALSAS_POR_EMPRESA } from '../../src/conectores/marketplace
 import { contasBitbrain, devolucoes } from '../../src/db/schema';
 import { comBanco, entrarComo, semRolagemLateral } from './apoio';
 import { marcarContaFalsa, semTarefasDeReclamacao } from './apoio-bitbrain';
-import { alvosDeToque44 } from './apoio-ml';
+import { alvosDeToque44, esperarDevolucaoNaEmpresaDosE2e } from './apoio-ml';
 import { FOTO_FONE_FALSO, fotoCarregada, produtoDoSku, responderFotosML, TITULO_FONE_FALSO } from './apoio-produtos-ml';
 import { USUARIOS_E2E } from './dados';
 
@@ -26,7 +26,7 @@ test('a varredura pela conta cria a devolução com a conta e os selos; o detalh
   await page.getByRole('button', { name: 'Sincronizar agora' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Sincronização pedida.' })).toBeVisible();
   await expect.poll(codigoDaReclamacao, { timeout: 30_000, intervals: [500] }).not.toBe('');
-  const codigo = await codigoDaReclamacao();
+  const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
 
   await page.goto(`/fluxo/busca?reclamacao=${reclamacaoId}`);
   const cartao = page.getByRole('link', { name: new RegExp(codigo) });
@@ -70,10 +70,7 @@ test.describe('produtos do ML (extra, emenda E22)', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Sincronização pedida.' })).toBeVisible();
     await expect.poll(async () => (await produtoDoSku('MLF-FONE-01'))?.fotoUrl ?? null, { timeout: 30_000, intervals: [500] }).toBe(FOTO_FONE_FALSO);
     expect(await produtoDoSku('MLF-FONE-01')).toMatchObject({ descricao: TITULO_FONE_FALSO, ean: '7891234567895', fornecedorId: null });
-    const codigo = await comBanco(async (db) => {
-      const [d] = await db.select({ codigo: devolucoes.codigo }).from(devolucoes).where(eq(devolucoes.reclamacaoId, reclamacaoId));
-      return d.codigo;
-    });
+    const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
 
     await responderFotosML(page);
     await page.goto(`/fluxo/busca?reclamacao=${reclamacaoId}`);
