@@ -13,6 +13,7 @@ import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
 import { apagarTemporario } from '@/modules/midia/temporarios';
 import {
   decidirLeitura,
+  FLUXO_DAS_RETIRADAS,
   normalizarEan,
   novaQuantidade,
   QUANTIDADE_MAXIMA,
@@ -121,7 +122,8 @@ export async function criarRetirada(
     if (aberta) return { ...aberta, nova: false };
     const [criada] = await tx
       .insert(retiradasFull)
-      .values({ codigoEtiqueta: etiqueta, recebidaPor: usuario.id, recebidaEm: agora, criadoEm: agora, empresaId })
+      // (extra, E35) Sempre o valor explícito da chave (o default do banco é 2 desde a 0027): sem a chave, nasce no fluxo antigo.
+      .values({ codigoEtiqueta: etiqueta, recebidaPor: usuario.id, recebidaEm: agora, criadoEm: agora, empresaId, fluxoVersao: FLUXO_DAS_RETIRADAS })
       .returning({ id: retiradasFull.id, codigo: retiradasFull.codigo });
     await registrarEvento(tx, {
       entidade: 'retirada_full',

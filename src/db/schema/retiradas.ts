@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigserial, check, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigserial, boolean, check, index, integer, pgEnum, pgTable, smallint, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { SITUACOES_RETIRADA } from '../../modules/retiradas/dominio';
 import { usuarios } from './auth';
 import { produtos } from './catalogo';
@@ -34,11 +34,49 @@ export const retiradasFull = pgTable(
     apagadaPor: uuid('apagada_por').references(() => usuarios.id, { onDelete: 'set null' }),
     /** (extra, E34) A empresa dona da retirada; nula só até a 0028 (E34.1). */
     empresaId: uuid('empresa_id').references(() => empresas.id, { onDelete: 'restrict' }),
+    /**
+     * (extra, E35) Versão do processo: 1 = antigo (o Operador decide e conclui), 2 = o mesmo processo da devolução (12 fotos
+     * por item, o Gestor decide, "Guardei" com foto). As que já existiam ficaram 1 (ADD COLUMN com default 1); o default
+     * passou a 2 na mesma migração, mas o código sempre grava o valor da chave `FLUXO_DAS_RETIRADAS` (`criarRetirada`).
+     */
+    fluxoVersao: smallint('fluxo_versao').notNull().default(2),
+    /** (extra, E35) O último envio para o Gestor analisar. */
+    enviadaAnaliseEm: timestamp('enviada_analise_em', { withTimezone: true }),
+    enviadaAnalisePor: uuid('enviada_analise_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    /** (extra, E35) Sobe a cada envio e a cada foto refeita depois do envio (R4). */
+    dadosVersao: integer('dados_versao').notNull().default(0),
+    /** (extra, E35) Sobe a cada decisão do Gestor. */
+    decisaoVersao: integer('decisao_versao').notNull().default(0),
+    /** (extra, E35) A última decisão do Gestor (o "mesmo dia" do "Guardei" conta daqui). */
+    analisadaEm: timestamp('analisada_em', { withTimezone: true }),
+    analisadaPor: uuid('analisada_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    analiseObservacao: text('analise_observacao'),
+    /** (extra, E35) Foto refeita depois da decisão: o Gestor revisa ("Revisar") e o "Guardei" espera. */
+    editadaAposDecisaoEm: timestamp('editada_apos_decisao_em', { withTimezone: true }),
+    /** (extra, E35) O "Guardei" (com a foto GUARDADO). */
+    guardadaEm: timestamp('guardada_em', { withTimezone: true }),
+    guardadaPor: uuid('guardada_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    /** (extra, E35) "Pedir correção" (Gestor): o motivo mostrado ao Operador; zerado ao reenviar. */
+    correcaoPedidaMotivo: text('correcao_pedida_motivo'),
+    correcaoPedidaEm: timestamp('correcao_pedida_em', { withTimezone: true }),
   },
   (t) => [
     index('retiradas_full_empresa_situacao_idx').on(t.empresaId, t.situacao),
     index('retiradas_full_etiqueta_idx').on(t.codigoEtiqueta),
     check('retiradas_full_concluida', sql`("situacao" = 'CONFERIDA') = ("concluida_em" is not null)`),
+    // (extra, E35) Chave composta, alvo das FKs do chat da retirada (a empresa nunca diverge da retirada).
+    unique('retiradas_full_id_empresa_uq').on(t.id, t.empresaId),
+    index('retiradas_full_enviada_analise_por_idx').on(t.enviadaAnalisePor),
+    index('retiradas_full_analisada_por_idx').on(t.analisadaPor),
+    index('retiradas_full_guardada_por_idx').on(t.guardadaPor),
+    // (extra, E35) CHECKs comparam a situação como texto (R1): os valores novos do enum não aparecem na própria migração.
+    check('retiradas_full_fluxo_versao', sql`"fluxo_versao" in (1, 2)`),
+    check('retiradas_full_versoes', sql`"dados_versao" >= 0 and "decisao_versao" >= 0`),
+    check('retiradas_full_analise_observacao', sql`"analise_observacao" is null or char_length("analise_observacao") <= 500`),
+    check('retiradas_full_correcao_motivo', sql`"correcao_pedida_motivo" is null or char_length("correcao_pedida_motivo") <= 500`),
+    check('retiradas_full_fluxo_estados_v2', sql`"situacao"::text not in ('AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR') or "fluxo_versao" = 2`),
+    check('retiradas_full_guardar_decidida', sql`"situacao"::text <> 'AGUARDANDO_GUARDAR' or "analisada_em" is not null`),
+    check('retiradas_full_analise_enviada', sql`"situacao"::text not in ('AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR') or "enviada_analise_em" is not null`),
   ],
 );
 
@@ -69,6 +107,8 @@ export const itensRetiradaFull = pgTable(
     motivo: motivoItemEnum('motivo'),
     /** (extra, E30) Observação livre do Operador (até 500). */
     observacao: text('observacao'),
+    /** (extra, E35) "Sem defeito" do item no fluxo 2: dispensa a foto do Defeito daquele item (sobrevive a recarregar). */
+    semDefeito: boolean('sem_defeito').notNull().default(false),
     criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
