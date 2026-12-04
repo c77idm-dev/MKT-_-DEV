@@ -5,7 +5,7 @@ import { ROTULO_SITUACAO_PROCESSAMENTO } from '@/modules/midia/dominio';
  * (extra, E34) As 12 fotos do pacote, em grupos (Produto 8, Etiqueta 3, Código de barras 1) e a do guardado. Cada foto pronta
  * abre ampliada numa aba nova (o link temporário de 10 minutos); a que falta ou ainda processa mostra o motivo no lugar.
  */
-function Miniatura({ foto }: { foto: FotoAnalise }) {
+export function Miniatura({ foto }: { foto: FotoAnalise }) {
   const base = 'relative flex aspect-[4/3] min-h-11 w-full overflow-hidden rounded-lg border';
   const legenda = <span className="absolute inset-x-0 bottom-0 bg-superficie/90 px-1.5 py-0.5 text-[11px] font-semibold text-texto">{foto.rotulo}</span>;
   if (foto.url) {
@@ -43,11 +43,17 @@ function Grupo({ titulo, fotos, colunas }: { titulo: string; fotos: FotoAnalise[
   );
 }
 
-export function GaleriaAnalise({ fotos, guardado }: { fotos: FotoAnalise[]; guardado: FotoAnalise | null }) {
+/**
+ * (extra, E35) A retirada usa uma galeria por item: `rotulo` nomeia o grupo ("Fotos do Item 2") e `exigidas` é o total do item
+ * (11 no "Sem defeito"). Sem eles, a devolução continua igual ("Fotos do pacote", n/12).
+ */
+export function GaleriaAnalise({ fotos, guardado, rotulo = 'Fotos do pacote', exigidas = 12 }: { fotos: FotoAnalise[]; guardado: FotoAnalise | null; rotulo?: string; exigidas?: number }) {
   const prontas = fotos.filter((f) => f.situacao === 'PRONTA').length;
   return (
-    <div className="flex flex-col gap-3" aria-label="Fotos do pacote">
-      <p className="text-xs text-texto-2">{prontas}/12 fotos prontas. Toque numa foto para ampliar.</p>
+    <div className="flex flex-col gap-3" aria-label={rotulo}>
+      <p className="text-xs text-texto-2">
+        {Math.min(prontas, exigidas)}/{exigidas} fotos prontas. Toque numa foto para ampliar.
+      </p>
       <Grupo titulo="Produto" fotos={fotos.slice(0, 8)} colunas="grid-cols-4" />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[3fr_1fr]">
         <Grupo titulo="Etiqueta" fotos={fotos.slice(8, 11)} colunas="grid-cols-3" />
