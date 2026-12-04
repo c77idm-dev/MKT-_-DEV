@@ -11,7 +11,7 @@ import { devolucoes, evidencias, itensDevolucao } from '../../src/db/schema';
 import { receberPorRastreio } from '../../src/modules/devolucoes/recebimento';
 import { comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { conferirDevolucao, type UnidadeE2e } from './apoio-conferencia';
-import { avisarML, emModoFalso, esperarDevolucaoDaReclamacao, garantirContaFalsa } from './apoio-ml';
+import { avisarML, emModoFalso, esperarDevolucaoNaEmpresaDosE2e, garantirContaFalsa } from './apoio-ml';
 import { USUARIOS_E2E } from './dados';
 
 test.skip(!emModoFalso(), 'O e2e do Mercado Livre roda só com ML_CONECTOR=falso.');
@@ -23,7 +23,7 @@ async function devolucaoDoMLRecebida(request: APIRequestContext): Promise<{ codi
   await garantirContaFalsa();
   const reclamacaoId = idReclamacaoFalsa(1);
   await avisarML(request, reclamacaoId);
-  const codigo = await esperarDevolucaoDaReclamacao(reclamacaoId);
+  const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
   return comBanco(async (db) => {
     const [d] = await db.select({ id: devolucoes.id, rastreio: devolucoes.rastreio }).from(devolucoes).where(eq(devolucoes.codigo, codigo));
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);

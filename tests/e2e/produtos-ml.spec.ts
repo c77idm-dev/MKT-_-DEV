@@ -10,7 +10,7 @@ import { iniciarConferencia } from '../../src/modules/conferencia/trava';
 import { receberPorRastreio } from '../../src/modules/devolucoes/recebimento';
 import { comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
-import { avisarML, emModoFalso, esperarDevolucaoDaReclamacao, garantirContaFalsa } from './apoio-ml';
+import { avisarML, emModoFalso, esperarDevolucaoNaEmpresaDosE2e, garantirContaFalsa } from './apoio-ml';
 import { FOTO_FONE_FALSO, fotoCarregada, produtoDoSku, recusarFotosML, responderFotosML, TITULO_FONE_FALSO } from './apoio-produtos-ml';
 import { USUARIOS_E2E } from './dados';
 
@@ -23,7 +23,7 @@ async function devolucaoDoML(request: APIRequestContext): Promise<{ codigo: stri
   await garantirContaFalsa();
   const reclamacaoId = idReclamacaoFalsa(1);
   await avisarML(request, reclamacaoId);
-  return { codigo: await esperarDevolucaoDaReclamacao(reclamacaoId), reclamacaoId };
+  return { codigo: await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId), reclamacaoId };
 }
 
 test('a devolução do ML cadastra o produto pelo anúncio; o cartão, Cadastros › Produtos e o produto mostram a foto', async ({ page, request }) => {

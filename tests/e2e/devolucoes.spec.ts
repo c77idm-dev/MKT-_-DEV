@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { devolucoes } from '../../src/db/schema';
-import { criarDevolucaoTeste } from '../helpers/fabricas';
+import { criarDevolucaoTeste, criarEmpresaTeste } from '../helpers/fabricas';
 import {
   abrirBusca,
   aguardarHidratacao,
@@ -16,8 +16,15 @@ import {
 } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
+/**
+ * (E34) Uma segunda empresa ativa, para o Corrigir mostrar o "Mudar de empresa (extra)" (só aparece com outra empresa para
+ * onde mudar), como na produção e na bateria inteira. O nome vem depois de "Empresa Teste": a empresa ativa padrão não muda.
+ */
+const OUTRA_EMPRESA = 'Zeta E2E B';
+
 async function devolucaoPendente(): Promise<string> {
   return comBanco(async (db) => {
+    await criarEmpresaTeste(db, { nome: OUTRA_EMPRESA });
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
     return (await criarDevolucaoTeste(db, operador, { rastreio: codigoUnico('PD') })).codigo;
   });
@@ -83,6 +90,14 @@ function blocoMaisAcoes(page: Page): Locator {
   return page.locator('details', { hasText: NOME_BLOCO });
 }
 
+/**
+ * O "Motivo" do cancelamento. (E34) O Corrigir ganhou o "Mudar de empresa (extra)", que tem outro "Motivo": o campo certo
+ * é o do formulário "Cancelar ou marcar como extraviada".
+ */
+function motivoDoCancelamento(page: Page): Locator {
+  return page.getByRole('form', { name: 'Cancelar ou marcar como extraviada' }).getByLabel('Motivo');
+}
+
 function pergunta(codigo: string): string {
   return `Tem certeza? A ${codigo} sai da espera de chegada e isso não se desfaz pela tela.`;
 }
@@ -112,7 +127,7 @@ async function prepararCancelamento(page: Page, codigo: string): Promise<Locator
   await bloco.getByText(NOME_BLOCO).click();
   await aguardarHidratacao(bloco.getByRole('button', { name: 'Escolha uma opção' }));
   await page.getByRole('radio', { name: 'Cancelada' }).check();
-  await page.getByLabel('Motivo').fill('Toque sem querer');
+  await motivoDoCancelamento(page).fill('Toque sem querer');
   return bloco;
 }
 
@@ -157,7 +172,7 @@ test('gestor cancela uma devolução pendente no "Corrigir (Gestor) (extra)", co
   await expect(page.getByRole('radio', { name: 'Extraviada' })).not.toBeChecked();
   const escolha = bloco.getByRole('button', { name: 'Escolha uma opção' });
   await aguardarHidratacao(escolha);
-  await page.getByLabel('Motivo').fill('Cliente desistiu da devolução');
+  await motivoDoCancelamento(page).fill('Cliente desistiu da devolução');
   await escolha.click();
   await expect(bloco.getByRole('alert')).toHaveText('Escolha se a devolução foi cancelada ou extraviada.');
   await expect(page.getByRole('radio', { name: 'Cancelada' })).toBeFocused();
@@ -196,7 +211,7 @@ test('gestor marca como extraviada: "Voltar" não envia, e só o "Sim" muda o st
   await bloco.getByText(NOME_BLOCO).click();
   await aguardarHidratacao(bloco.getByRole('button', { name: 'Escolha uma opção' }));
   await page.getByRole('radio', { name: 'Extraviada' }).check();
-  await page.getByLabel('Motivo').fill('Correios confirmaram o extravio');
+  await motivoDoCancelamento(page).fill('Correios confirmaram o extravio');
   const marcar = bloco.getByRole('button', { name: 'Marcar como extraviada' });
   await marcar.click();
   await expect(bloco.getByText(pergunta(codigo))).toBeFocused();

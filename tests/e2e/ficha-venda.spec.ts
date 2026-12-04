@@ -8,7 +8,7 @@ import { idReclamacaoFalsa, idsDaReclamacaoFalsa } from '../../src/conectores/ma
 import { reclamacoesMl } from '../../src/db/schema';
 import { criarDevolucaoTeste } from '../helpers/fabricas';
 import { codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
-import { alvosDeToque44, avisarML, emModoFalso, esperarDevolucaoDaReclamacao, garantirContaFalsa } from './apoio-ml';
+import { alvosDeToque44, avisarML, emModoFalso, esperarDevolucaoNaEmpresaDosE2e, garantirContaFalsa } from './apoio-ml';
 import { FOTO_FONE_FALSO, fotoCarregada, responderFotosML, TITULO_FONE_FALSO } from './apoio-produtos-ml';
 import { USUARIOS_E2E } from './dados';
 
@@ -21,7 +21,7 @@ test('a devolução do ML mostra a ficha da venda: situação em pt-BR, itens co
   const reclamacaoId = idReclamacaoFalsa(1);
   const pedido = idsDaReclamacaoFalsa(reclamacaoId)!.pedidos[0];
   await avisarML(request, reclamacaoId);
-  const codigo = await esperarDevolucaoDaReclamacao(reclamacaoId);
+  const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
 
   await responderFotosML(page);
   // O Operador também vê a ficha (e o valor): ela vale para todos que veem a devolução.

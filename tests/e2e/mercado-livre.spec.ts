@@ -4,7 +4,7 @@ import { idReclamacaoFalsa } from '../../src/conectores/marketplace/mercadolivre
 import { devolucoes, reclamacoesMl } from '../../src/db/schema';
 import { criarDevolucaoTeste } from '../helpers/fabricas';
 import { codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail } from './apoio';
-import { alvosDeToque44, avisarML, contestacaoPronta, emModoFalso, esperarDevolucaoDaReclamacao, garantirContaFalsa, semContaML } from './apoio-ml';
+import { alvosDeToque44, avisarML, contestacaoPronta, emModoFalso, esperarDevolucaoNaEmpresaDosE2e, garantirContaFalsa, semContaML } from './apoio-ml';
 import { USUARIOS_E2E } from './dados';
 
 test.skip(!emModoFalso(), 'O e2e do Mercado Livre roda só com ML_CONECTOR=falso.');
@@ -47,7 +47,7 @@ test('aviso do ML cria a devolução sozinha e o detalhe mostra a seção Mercad
   await garantirContaFalsa();
   const reclamacaoId = idReclamacaoFalsa(1);
   await avisarML(request, reclamacaoId);
-  const codigo = await esperarDevolucaoDaReclamacao(reclamacaoId);
+  const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
 
   await entrarComo(page, USUARIOS_E2E.operador);
   await page.goto(`/fluxo/devolucoes/${codigo}`);
@@ -65,7 +65,7 @@ test('a devolução do ML falso mostra o motivo da reclamação no cartão e no 
   await garantirContaFalsa();
   const reclamacaoId = idReclamacaoFalsa(1);
   await avisarML(request, reclamacaoId);
-  const codigo = await esperarDevolucaoDaReclamacao(reclamacaoId);
+  const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
 
   // (E29) A busca é de quem acompanha.
   await entrarComo(page, USUARIOS_E2E.gestor);
@@ -165,7 +165,7 @@ test('extras do ML (cenário 2): Urgente, Afeta reputação e Full no cartão; o
   await garantirContaFalsa();
   const reclamacaoId = idReclamacaoFalsa(2);
   await avisarML(request, reclamacaoId);
-  const codigo = await esperarDevolucaoDaReclamacao(reclamacaoId);
+  const codigo = await esperarDevolucaoNaEmpresaDosE2e(reclamacaoId);
 
   // (E29) A busca é de quem acompanha.
   await entrarComo(page, USUARIOS_E2E.gestor);
