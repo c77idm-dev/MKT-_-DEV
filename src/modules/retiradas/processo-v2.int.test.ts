@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
+import { pedirCorrecaoRetirada } from '@/modules/analise/retiradas';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos, registrarEvento } from '@/modules/historico/eventos';
@@ -148,6 +149,20 @@ describe('enviarRetiradaParaAnalise', () => {
       para: 'AGUARDANDO_ANALISE',
       dados: { itens: 2, unidades: 3, fotos: 1 + 11 + 12, semDefeito: [r.itens[0]], dadosVersao: 1 },
     });
+  });
+
+  it('reenvio zera o motivo da correção: o Gestor pede correção, o Operador refaz a foto recusada e envia de novo', async () => {
+    const r = await criarRetiradaV2(db, operador, { situacao: 'AGUARDANDO_ANALISE', empresaId: empresa });
+    await pedirCorrecaoRetirada(
+      db,
+      { retiradaId: r.id, motivo: 'A frente do item 1 está desfocada.', fotosRecusadas: [{ itemId: r.itens[0], tipo: 'PROD_FRENTE' }] },
+      gestor,
+    );
+    expect(await retirada(r.id)).toMatchObject({ situacao: 'ABERTA', correcaoPedidaMotivo: 'A frente do item 1 está desfocada.' });
+    expect((await retirada(r.id)).correcaoPedidaEm).not.toBeNull();
+    await fotoRetiradaTeste(db, { retiradaId: r.id, itemId: r.itens[0], tipo: 'PROD_FRENTE', usuarioId: operador.id });
+    await enviarRetiradaParaAnalise(db, r.id, operador);
+    expect(await retirada(r.id)).toMatchObject({ situacao: 'AGUARDANDO_ANALISE', correcaoPedidaMotivo: null, correcaoPedidaEm: null });
   });
 
   it('sem a foto da etiqueta, item com 11 fotos e foto que falhou: recusa com a lista do que falta', async () => {
