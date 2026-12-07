@@ -11,6 +11,13 @@ Nos comandos abaixo, `docker compose ...` quer dizer `docker compose --env-file 
 - Cada execução (OK ou FALHOU) fica registrada no sistema. O Gestor vê o alerta "Backup diário atrasado" se passar de um dia sem backup.
 - **Atenção ao espaço:** no modo disco, o `tar` das mídias é inteiro todo dia. O bucket cresce até **30 vezes** o tamanho das mídias.
 
+## 1.1 Provisório: dump diário na própria VPS (extra, desde 07/12/2026)
+- Enquanto o B2 não está ligado, o cron do root roda `/root/backups-devolucoes/backup-diario.sh` todo dia às 06:00 UTC (03:00 em Brasília).
+- Só o **banco**, sem cifrar, em `/root/backups-devolucoes/diario/` (chmod 600), guardado por 30 dias. Log: `diario/backup-diario.log`.
+- Fica no mesmo disco da VPS: não protege contra perder o servidor. Não salva as mídias. Não aparece no alerta "Backup diário atrasado".
+- Restaurar num banco temporário para conferir: `createdb` + `pg_restore --no-owner --exit-on-error < arquivo` pelo `docker compose ... exec -T postgres`, comparar contagens e `dropdb`. Restaurar por cima do banco real só com o sistema parado (`stop web worker`) e um dump novo feito antes.
+- Ao ligar o B2, tirar a linha do crontab (`crontab -e`) ou mantê-la como segunda cópia.
+
 ## 2. Primeira vez, no B2
 1. Crie um bucket **só de backup**, diferente do bucket das mídias. O sistema recusa o mesmo bucket.
 2. Ligue nele a regra de ciclo de vida **"Keep only the last version of the file"**, com exclusão das versões antigas depois de 1 dia, e a exclusão dos arquivos com mais de 30 dias. O `rclone delete` do B2 só esconde o arquivo, e a chave recomendada nem apaga.
