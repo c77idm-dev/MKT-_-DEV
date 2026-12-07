@@ -64,6 +64,7 @@ export async function criarUsuarioPeloGestor(db: DbOuTx, dados: DadosNovoUsuario
   return db.transaction(async (tx) => {
     const novo = await criarUsuario(tx, dados);
     await registrarEvento(tx, { entidade: 'usuario', entidadeId: novo.id, acao: 'usuario_criado', para: novo.perfil, usuarioId: ator.id });
+    if (novo.perfil === 'OPERADOR') await vincularOperadorATodasAsEmpresas(tx, novo.id, ator.id);
     return novo;
   });
 }
@@ -81,6 +82,7 @@ export async function alterarPerfil(db: DbOuTx, alvoId: string, perfil: string, 
     if (antes.perfil === 'GESTOR' && antes.ativo) await exigirOutroGestorAtivo(tx, alvoId);
     await tx.update(usuarios).set({ perfil }).where(eq(usuarios.id, alvoId));
     await registrarEvento(tx, { entidade: 'usuario', entidadeId: alvoId, acao: 'perfil_alterado', de: antes.perfil, para: perfil, usuarioId: ator.id });
+    if (perfil === 'OPERADOR') await vincularOperadorATodasAsEmpresas(tx, alvoId, ator.id);
   });
 }
 
@@ -108,6 +110,30 @@ export async function definirAtivo(db: DbOuTx, alvoId: string, ativo: boolean, a
 }
 
 // --- (extra, E34; contrato §8.5) As empresas de cada Operador (`usuarios_empresas`). ---
+
+/**
+ * (extra, 07/12) O Operador trabalha com todas as empresas: ao nascer Operador (ou virar Operador sem nenhum vínculo),
+ * fica vinculado a todas as empresas ativas fora do balde "A classificar". O Gestor pode desmarcar depois na tela de
+ * Usuários. Quem já tem algum vínculo fica como está. Grava o evento `usuario_empresas_alteradas` com o antes e o depois.
+ */
+async function vincularOperadorATodasAsEmpresas(tx: DbOuTx, usuarioId: string, atorId: string): Promise<void> {
+  const [jaTem] = await tx.select({ id: usuariosEmpresas.empresaId }).from(usuariosEmpresas).where(eq(usuariosEmpresas.usuarioId, usuarioId)).limit(1);
+  if (jaTem) return;
+  const ativas = await tx
+    .select({ id: empresas.id })
+    .from(empresas)
+    .where(and(eq(empresas.ativa, true), eq(empresas.aClassificar, false)));
+  if (ativas.length === 0) return;
+  const depois = ativas.map((e) => e.id).sort();
+  await tx.insert(usuariosEmpresas).values(depois.map((empresaId) => ({ usuarioId, empresaId, criadoPor: atorId }))).onConflictDoNothing();
+  await registrarEvento(tx, {
+    entidade: 'usuario',
+    entidadeId: usuarioId,
+    acao: 'usuario_empresas_alteradas',
+    usuarioId: atorId,
+    dados: { antes: [], depois, entraram: depois, sairam: [], origem: 'operador_novo' },
+  });
+}
 
 /** As empresas vinculadas a cada usuário (ids), para a tela de Usuários. Gestor e Fiscal não têm vínculo: veem todas. */
 export async function empresasDosUsuarios(db: DbOuTx): Promise<Map<string, string[]>> {
