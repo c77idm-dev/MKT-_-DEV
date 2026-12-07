@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { devolucoes, evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { buscarDevolucoes } from '@/modules/devolucoes/busca';
@@ -30,8 +30,12 @@ import {
   procurarPelaEtiquetaAmarela,
   removerItem,
 } from './retiradas';
-
 import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
+
+// (E35) Estes testes são do fluxo 1 da retirada (as retiradas antigas seguem assim): as retiradas nascem no 1 qualquer que
+// seja a chave FLUXO_DAS_RETIRADAS do ambiente. O fluxo novo tem os próprios testes (Frentes A, B e C).
+vi.mock('@/modules/retiradas/dominio', async (original) => ({ ...(await original<typeof import('@/modules/retiradas/dominio')>()), FLUXO_DAS_RETIRADAS: 1 }));
+
 const { db, sql } = criarDbTeste();
 let operador: UsuarioSessao;
 let pasta: string;
@@ -324,7 +328,7 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
 
   it('dois toques ao mesmo tempo: só um registra; cancelada fica bloqueada', async () => {
     const r = await criarRetirada(db, 'FULL-AMARELA-4', operador, await empresaPadraoTeste(db));
-    const outro = await criarUsuarioTeste(db, 'OPERADOR');
+    const outro = await criarUsuarioDaEmpresa(db, 'OPERADOR', await empresaPadraoTeste(db));
     const d = await devolucaoML('2000044440000004');
     const resultados = await Promise.all([
       darChegadaPelaEtiquetaAmarela(db, r.id, { devolucaoId: d.id, codigoLido: '2000044440000004' }, operador),

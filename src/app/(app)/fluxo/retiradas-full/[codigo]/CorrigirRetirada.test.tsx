@@ -20,13 +20,13 @@ afterEach(() => {
 
 const ITEM_BOM: ItemRetiradaVista = { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone', eanLido: '789', quantidade: 2, semCadastro: false, destino: 'BOM', motivo: null, observacao: null };
 
-function montar(situacao: SituacaoRetirada, perfil: Perfil = 'GESTOR', itens: ItemRetiradaVista[] = []) {
+function montar(situacao: SituacaoRetirada, perfil: Perfil = 'GESTOR', itens: ItemRetiradaVista[] = [], fluxoVersao?: number) {
   const acoes = {
     reabrir: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
     apagar: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
     trocarDestino: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
   };
-  const tela = render(<CorrigirRetirada codigo="RF-000007" situacao={situacao} perfil={perfil} itens={itens} acoes={acoes} />);
+  const tela = render(<CorrigirRetirada codigo="RF-000007" situacao={situacao} perfil={perfil} itens={itens} acoes={acoes} fluxoVersao={fluxoVersao} />);
   return { acoes, ...tela };
 }
 
@@ -91,5 +91,29 @@ describe('CorrigirRetirada: "Corrigir (Gestor) (extra)" na Retirada do Full (E29
     vi.advanceTimersByTime(TRAVA_TOQUE_DUPLO_MS);
     fireEvent.click(screen.getByRole('button', { name: 'Sim, apagar retirada' }));
     await vi.waitFor(() => expect(acoes.apagar).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('(E35) CorrigirRetirada no fluxo 2', () => {
+  it('Reabrir também em Aguardando análise e Aguardando guardar, com o texto do fluxo 2; trocar destino continua só na Conferida', () => {
+    for (const situacao of ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const) {
+      const { unmount } = montar(situacao, 'GESTOR', [ITEM_BOM], 2);
+      expect(screen.getByRole('button', { name: 'Reabrir a retirada' })).toBeTruthy();
+      expect(screen.getByText(/depois, o Operador envia para o Gestor analisar de novo/)).toBeTruthy();
+      expect(screen.queryByText(/A data da primeira conclusão fica na planilha/)).toBeNull();
+      expect(screen.queryByText('Trocar o destino de um item')).toBeNull();
+      unmount();
+    }
+    montar('AGUARDANDO_GUARDAR', 'GESTOR', [], 2);
+    expect(screen.getByText(/a decisão do Gestor e o "Guardei" são desfeitos/)).toBeTruthy();
+  });
+
+  it('Conferida do fluxo 2: texto do fluxo 2 e o aviso da planilha; fluxo 1 mantém o texto de hoje', () => {
+    const { unmount } = montar('CONFERIDA', 'GESTOR', [], 2);
+    expect(screen.getByText(/O envio, a decisão do Gestor e o "Guardei" são desfeitos \(a foto do guardado sai\)/)).toBeTruthy();
+    expect(screen.getByText(/A data da primeira conclusão fica na planilha/)).toBeTruthy();
+    unmount();
+    montar('CONFERIDA');
+    expect(screen.getByText('Volta para Aberta, para corrigir os itens e as quantidades. Depois, conclua a retirada de novo.')).toBeTruthy();
   });
 });

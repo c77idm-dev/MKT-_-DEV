@@ -16,8 +16,8 @@ import {
   empresaPadraoTeste,
 } from '../../../tests/helpers/fabricas';
 import { criarEvidenciaTeste } from '../../../tests/helpers/fabricas-conferencia';
-import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
-import { contagemDaBancada, listarFilaBancada } from './fila';
+import { criarRetiradaTeste, criarRetiradaV2 } from '../../../tests/helpers/fabricas-retiradas';
+import { contagemDaBancada, ehCartaoRetirada, listarFilaBancada, type CartaoParaGuardar } from './fila';
 
 // A fábrica `criarDevolucaoV2` grava o fluxo do interruptor (ainda 1 até o integrador virar): aqui as novas nascem no 2.
 vi.mock('@/modules/devolucoes/dominio', async (original) => ({ ...(await original<typeof import('@/modules/devolucoes/dominio')>()), FLUXO_DAS_NOVAS: 2 }));
@@ -175,7 +175,7 @@ describe('Bancada por empresa e fluxo novo (E34)', () => {
     const d = await criarDevolucaoV2(db, { status: 'AGUARDANDO_GUARDAR', criador: eu, operador: eu, dados: { itens: [{ sku: 'SKU-TESTE', quantidade: 2 }] } });
     await db.update(itensDevolucao).set({ destino: 'PROBLEMA', motivo: 'USADO' }).where(eq(itensDevolucao.id, d.itemIds[1]));
     const fila = await listarFilaBancada(db, await escopoPadrao(eu));
-    expect(fila.paraGuardar[0].destino).toBe('MISTA');
+    expect((fila.paraGuardar[0] as CartaoParaGuardar).destino).toBe('MISTA');
   });
 
   it('"Continuar" do fluxo novo traz as fotos tiradas e a correção pedida pelo Gestor (sem dono, qualquer um assume)', async () => {
@@ -190,5 +190,73 @@ describe('Bancada por empresa e fluxo novo (E34)', () => {
     const porId = Object.fromEntries(fila.continuar.map((c) => [c.id, c]));
     expect(porId[d.id]).toMatchObject({ fotosV2: 2, correcaoPedida: null });
     expect(porId[corrigir.id]).toMatchObject({ fotosV2: 0, correcaoPedida: 'Foto da etiqueta desfocada' });
+  });
+});
+
+describe('Bancada com a retirada do Full do fluxo novo (E35, D12)', () => {
+  it('cartões RF em "Aguardando o Gestor" e "Para guardar", na ordem das devoluções (vencida primeiro), com a decisão resumida', async () => {
+    const eu = await criarUsuarioTeste(db, 'OPERADOR');
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const e = await empresaPadraoTeste(db);
+    const agora = new Date('2026-12-04T15:00:00Z');
+    const devAnalise = await criarDevolucaoV2(db, { status: 'AGUARDANDO_ANALISE', empresaId: e, criador: gestor, operador: eu });
+    await db
+      .update(devolucoes)
+      .set({ enviadaAnaliseEm: new Date('2026-12-04T10:00:00Z') })
+      .where(eq(devolucoes.id, devAnalise.id));
+    const rfAnalise = await criarRetiradaV2(db, eu, { situacao: 'AGUARDANDO_ANALISE', enviadaAnaliseEm: new Date('2026-12-04T09:00:00Z') });
+    const devHoje = await criarDevolucaoV2(db, { status: 'AGUARDANDO_GUARDAR', empresaId: e, criador: gestor, operador: eu, gestor, destino: 'BOM' });
+    await db
+      .update(devolucoes)
+      .set({ analisadaEm: new Date('2026-12-04T11:00:00Z') })
+      .where(eq(devolucoes.id, devHoje.id));
+    const rfHoje = await criarRetiradaV2(db, eu, {
+      situacao: 'AGUARDANDO_GUARDAR',
+      gestor,
+      analisadaEm: new Date('2026-12-04T12:00:00Z'),
+      decisao: [{ destino: 'BOM' }, { destino: 'PROBLEMA' }],
+    });
+    const rfOntem = await criarRetiradaV2(db, eu, {
+      situacao: 'AGUARDANDO_GUARDAR',
+      gestor,
+      analisadaEm: new Date('2026-12-03T12:00:00Z'),
+      decisao: 'PROBLEMA',
+    });
+    await db.update(retiradasFull).set({ analiseObservacao: 'Caixa amassada', editadaAposDecisaoEm: agora }).where(eq(retiradasFull.id, rfOntem.id));
+    // A CONFERIDA e a ABERTA não entram nessas seções; a ABERTA fica nas "retiradas".
+    await criarRetiradaV2(db, eu, { situacao: 'CONFERIDA' });
+    const aberta = await criarRetiradaV2(db, eu);
+    await db.update(retiradasFull).set({ correcaoPedidaMotivo: 'Refaça a etiqueta' }).where(eq(retiradasFull.id, aberta.id));
+
+    const fila = await listarFilaBancada(db, await escopoPadrao(eu), agora);
+    expect(fila.aguardandoGestor.map((c) => c.id)).toEqual([rfAnalise.id, devAnalise.id]);
+    expect(fila.aguardandoGestor[0]).toMatchObject({ tipo: 'RETIRADA', codigo: rfAnalise.codigo, itens: 3, decisao: null, vencida: false });
+    expect(fila.paraGuardar.map((c) => c.id)).toEqual([rfOntem.id, devHoje.id, rfHoje.id]);
+    expect(fila.paraGuardar[0]).toMatchObject({
+      tipo: 'RETIRADA',
+      decisao: 'PROBLEMA',
+      vencida: true,
+      editada: true,
+      observacao: 'Caixa amassada',
+      decisaoVersao: 1,
+    });
+    expect(fila.paraGuardar[2]).toMatchObject({ tipo: 'RETIRADA', decisao: 'MISTA', vencida: false, editada: false });
+    expect(ehCartaoRetirada(fila.paraGuardar[1])).toBe(false);
+    expect(fila.retiradas).toEqual([expect.objectContaining({ id: aberta.id, correcaoPedida: 'Refaça a etiqueta' })]);
+  });
+
+  it('só da empresa do escopo; a contagem da aba soma as retiradas para guardar', async () => {
+    const eu = await criarUsuarioTeste(db, 'OPERADOR');
+    const x = await criarEmpresaTeste(db, { nome: 'Empresa X' });
+    const y = await criarEmpresaTeste(db, { nome: 'Empresa Y' });
+    const rx = await criarRetiradaV2(db, eu, { situacao: 'AGUARDANDO_GUARDAR', empresaId: x });
+    await criarRetiradaV2(db, eu, { situacao: 'AGUARDANDO_ANALISE', empresaId: x });
+    await criarRetiradaV2(db, eu, { situacao: 'AGUARDANDO_GUARDAR', empresaId: y });
+    await criarRetiradaV2(db, eu, { situacao: 'AGUARDANDO_GUARDAR', empresaId: y });
+    const fila = await listarFilaBancada(db, escopoDe(await empresa(x), eu));
+    expect(fila.paraGuardar.map((c) => c.id)).toEqual([rx.id]);
+    expect(fila.aguardandoGestor).toHaveLength(1);
+    // "Aguardando o Gestor" não conta (nada a fazer pelo Operador); "Para guardar" conta.
+    expect(await contagemDaBancada(db, eu, [await empresa(x), await empresa(y)])).toEqual({ [x]: 1, [y]: 2 });
   });
 });

@@ -5,7 +5,8 @@ import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, LINK_VOLTAR, VAZIO } from '@/componen
 import { FotoProduto } from '@/components/FotoProduto';
 import { Selo } from '@/components/Selo';
 import { formatarDataHora } from '@/lib/formatar';
-import type { CartaoFila, CartaoParaGuardar, FilaBancada as Fila } from '@/modules/bancada/fila';
+import { ehCartaoRetirada } from '@/modules/bancada/cartao-retirada';
+import type { CartaoFila, CartaoParaGuardar, CartaoRetiradaFila, DecisaoRetiradaFila, FilaBancada as Fila } from '@/modules/bancada/fila';
 import { ROTULO_DESTINO_PACOTE, type DestinoDoPacote } from '@/modules/conferencia/regras-v2';
 import { LIMITE_FOTOS_V2 } from '@/modules/midia/dominio';
 import type { TomSelo } from '@/modules/devolucoes/selos';
@@ -21,6 +22,54 @@ const BOTAO_FILA = `${BOTAO_PRIMARIO} min-h-12 w-full`;
 
 /** (extra, E34) A cor da decisão do Gestor no cartão "Para guardar" (rótulos "Estoque Bom" / "Estoque Problema"). */
 const TOM_DESTINO: Record<DestinoDoPacote, TomSelo> = { BOM: 'bom', PROBLEMA: 'erro', MISTA: 'atencao', AUSENTE: 'neutro' };
+
+/** (extra, E35) A decisão do Gestor na retirada inteira. */
+const ROTULO_DECISAO_RETIRADA: Record<DecisaoRetiradaFila, string> = { BOM: 'Estoque Bom', PROBLEMA: 'Estoque Problema', MISTA: 'Mista (Bom e Problema)' };
+const TOM_DECISAO_RETIRADA: Record<DecisaoRetiradaFila, TomSelo> = { BOM: 'bom', PROBLEMA: 'erro', MISTA: 'atencao' };
+
+/**
+ * (extra, E35, D12) A retirada do Full nas seções "Aguardando o Gestor" e "Para guardar": o selo "Retirada do Full", o código
+ * RF (link para a retirada), "N itens", a decisão e o vermelho de quem passou do dia.
+ */
+function Retirada({ r }: { r: CartaoRetiradaFila }) {
+  const paraGuardar = r.decisao !== null;
+  const quando = paraGuardar ? r.analisadaEm : r.enviadaEm;
+  const linha = quando ? `${paraGuardar ? 'Decidida' : 'Enviada'} em ${formatarDataHora(quando)}` : null;
+  const href = `/fluxo/retiradas-full/${r.codigo}`;
+  return (
+    <li className={r.vencida ? ITEM_VENCIDO : ITEM} data-vencida={r.vencida ? 'sim' : undefined} data-retirada={r.codigo}>
+      <div className="flex min-w-0 flex-col">
+        <span className="w-fit">
+          <Selo texto="Retirada do Full" tom="destaque" />
+        </span>
+        <Link href={href} className="inline-flex min-h-11 items-center self-start font-mono font-semibold text-destaque underline">
+          {r.codigo}
+        </Link>
+        <span className="text-sm">{`${r.itens} ${r.itens === 1 ? 'item' : 'itens'}`}</span>
+        <span className="break-all text-xs text-texto-2">
+          Etiqueta: <span className="font-mono">{r.codigoEtiqueta}</span>
+        </span>
+        {linha && <span className="text-xs text-texto-2">{linha}</span>}
+      </div>
+      {r.decisao && (
+        <span className="flex flex-wrap items-center gap-1.5">
+          <Selo texto={ROTULO_DECISAO_RETIRADA[r.decisao]} tom={TOM_DECISAO_RETIRADA[r.decisao]} />
+          {r.vencida && <Selo texto="Guardar hoje: passou do dia da decisão" tom="erro" />}
+          {r.editada && <Selo texto="Editada: aguarde o Gestor" tom="atencao" />}
+        </span>
+      )}
+      {r.observacao && <p className="break-words text-sm text-texto-2">{`Obs. do Gestor: ${r.observacao}`}</p>}
+      {paraGuardar && (
+        <Link href={href} className={BOTAO_FILA}>
+          Guardar <span className="sr-only">{r.codigo}</span>
+        </Link>
+      )}
+      <Link href={href} className={`${BOTAO_SECUNDARIO} min-h-12 w-full`}>
+        Ver e refazer fotos <span className="sr-only">{r.codigo}</span>
+      </Link>
+    </li>
+  );
+}
 
 /** O código (link para o detalhe, só leitura), a foto e o produto, quando chegou e os selos (urgente do ML, prazo…). */
 function Devolucao({ d, extra, linha }: { d: CartaoFila; extra?: string; linha?: string }) {
@@ -104,7 +153,8 @@ function ParaGuardar({ d }: { d: CartaoParaGuardar }) {
  *   "Conferir". A não identificada espera o Gestor;
  * - (extra, E34) "Aguardando o Gestor (N)": enviadas para análise; o Operador ainda pode editar;
  * - (extra, E34) "Para guardar (N)": decididas; o cartão vermelho passou do dia da decisão;
- * - "Retirada do Full aberta": cada uma com "Continuar".
+ * - "Retirada do Full aberta": cada uma com "Continuar" (extra, E35: com a correção pedida pelo Gestor).
+ * (extra, E35, D12) A retirada do Full do fluxo novo entra em "Aguardando o Gestor" e "Para guardar" com o selo próprio.
  * Cada lista vazia tem um texto curto.
  */
 export function FilaBancada({ fila }: { fila: Fila }) {
@@ -151,16 +201,20 @@ export function FilaBancada({ fila }: { fila: Fila }) {
         ) : (
           <>
             <ul className="flex flex-col gap-2">
-              {fila.aguardandoGestor.map((d) => (
+              {fila.aguardandoGestor.map((d) =>
+                ehCartaoRetirada(d) ? (
+                  <Retirada key={d.id} r={d} />
+                ) : (
                 <li key={d.id} className={ITEM}>
                   <Devolucao d={d} linha={d.enviadaEm ? `Enviada em ${formatarDataHora(d.enviadaEm)}` : undefined} />
                   <Link href={`/fluxo/devolucoes/${d.codigo}/conferencia`} className={`${BOTAO_SECUNDARIO} min-h-12 w-full`}>
                     Ver e editar <span className="sr-only">{d.codigo}</span>
                   </Link>
                 </li>
-              ))}
+                ),
+              )}
             </ul>
-            <p className="text-[13px] text-texto-2">Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu.</p>
+            <p className="text-[13px] text-texto-2">Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu (na Retirada do Full, só as fotos).</p>
           </>
         )}
       </section>
@@ -173,9 +227,7 @@ export function FilaBancada({ fila }: { fila: Fila }) {
           <p className={VAZIO}>Nada para guardar.</p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {fila.paraGuardar.map((d) => (
-              <ParaGuardar key={d.id} d={d} />
-            ))}
+            {fila.paraGuardar.map((d) => (ehCartaoRetirada(d) ? <Retirada key={d.id} r={d} /> : <ParaGuardar key={d.id} d={d} />))}
           </ul>
         )}
       </section>
@@ -189,12 +241,18 @@ export function FilaBancada({ fila }: { fila: Fila }) {
         ) : (
           <ul className="flex flex-col gap-2">
             {fila.retiradas.map((r) => (
-              <li key={r.id} className={ITEM}>
+              <li key={r.id} className={r.correcaoPedida ? ITEM_ATENCAO : ITEM}>
                 <span className="font-mono font-semibold">{r.codigo}</span>
                 <span className="break-all text-sm">
                   Etiqueta: <span className="font-mono">{r.codigoEtiqueta}</span>
                 </span>
                 <span className="text-xs text-texto-2">Aberta em {formatarDataHora(r.abertaEm)}</span>
+                {r.correcaoPedida && (
+                  <p role="note" className="rounded-lg bg-atencao-suave px-3 py-2 text-sm text-atencao">
+                    <span className="font-semibold">O Gestor pediu: </span>
+                    {r.correcaoPedida}
+                  </p>
+                )}
                 <Link href={`/fluxo/retiradas-full/${r.codigo}`} className={`${BOTAO_SECUNDARIO} min-h-12 w-full`}>
                   Continuar <span className="sr-only">{r.codigo}</span>
                 </Link>

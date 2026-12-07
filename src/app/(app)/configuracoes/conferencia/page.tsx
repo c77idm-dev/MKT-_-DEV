@@ -21,7 +21,17 @@ export default async function PaginaConferenciaMidias() {
   // (extra, E34; R11-c) Quanto as mídias ocupam hoje, por empresa, para o Gestor decidir o prazo de guarda.
   const empresas = await empresasDoUsuario(db, gestor);
   const espacos = await Promise.all(empresas.map(async (e) => ({ empresa: e, espaco: await espacoMidiaDaEmpresa(db, escopoDe(e, gestor)) })));
-  const total = espacos.reduce((s, x) => ({ bytes: s.bytes + x.espaco.bytes, devolucoes: s.devolucoes + x.espaco.devolucoes }), { bytes: 0, devolucoes: 0 });
+  // (extra, E35; D20) As fotos das Retiradas do Full somam no total, mas a média é só das devoluções (sem inflar).
+  const total = espacos.reduce(
+    (s, x) => ({
+      bytes: s.bytes + x.espaco.bytes,
+      devolucoes: s.devolucoes + x.espaco.devolucoes,
+      retiradas: s.retiradas + x.espaco.retiradas,
+      bytesRetiradas: s.bytesRetiradas + x.espaco.bytesRetiradas,
+    }),
+    { bytes: 0, devolucoes: 0, retiradas: 0, bytesRetiradas: 0 },
+  );
+  const bytesDevolucoes = total.bytes - total.bytesRetiradas;
   const env = lerEnv();
   const noDisco = env.ARMAZENAMENTO === 'disco';
   return (
@@ -41,18 +51,25 @@ export default async function PaginaConferenciaMidias() {
         </h2>
         <p className="text-sm text-texto-2">
           Estimativa do que está guardado hoje. Com o prazo de {config.mesesRetencaoMidia}{' '}
-          {config.mesesRetencaoMidia === 1 ? 'mês' : 'meses'}, a rotina diária apaga as mídias das devoluções concluídas há mais tempo (as fotos do
-          chat seguem o mesmo prazo).
+          {config.mesesRetencaoMidia === 1 ? 'mês' : 'meses'}, a rotina diária apaga as mídias das devoluções e das Retiradas do Full (fluxo novo) concluídas há
+          mais tempo (as fotos do chat seguem o mesmo prazo; as retiradas: extra).
         </p>
         <p className="text-[15px]">
           Total: <strong>{formatarBytes(total.bytes)}</strong> em {total.devolucoes} {total.devolucoes === 1 ? 'devolução' : 'devoluções'}
-          {total.devolucoes > 0 ? ` · média de ${formatarBytes(Math.round(total.bytes / total.devolucoes))} por devolução` : ''}.
+          {total.retiradas > 0 ? ` e ${total.retiradas} ${total.retiradas === 1 ? 'Retirada do Full' : 'Retiradas do Full'}` : ''}
+          {total.devolucoes > 0 ? ` · média de ${formatarBytes(Math.round(bytesDevolucoes / total.devolucoes))} por devolução` : ''}.
         </p>
+        {total.retiradas > 0 && (
+          <p className="text-sm text-texto-2">
+            Retiradas do Full: {formatarBytes(total.bytesRetiradas)} ({total.retiradas === 1 ? '1 retirada' : `${total.retiradas} retiradas`}).
+          </p>
+        )}
         {espacos.length > 1 && (
           <ul className="flex flex-col gap-1 text-sm">
             {espacos.map(({ empresa, espaco }) => (
               <li key={empresa.id}>
-                {empresa.nome}: {formatarBytes(espaco.bytes)} ({espaco.devolucoes} {espaco.devolucoes === 1 ? 'devolução' : 'devoluções'})
+                {empresa.nome}: {formatarBytes(espaco.bytes)} ({espaco.devolucoes} {espaco.devolucoes === 1 ? 'devolução' : 'devoluções'}
+                {espaco.retiradas > 0 ? `, ${espaco.retiradas} ${espaco.retiradas === 1 ? 'retirada' : 'retiradas'}` : ''})
               </li>
             ))}
           </ul>

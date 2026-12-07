@@ -54,7 +54,8 @@ export const evidencias = pgTable(
     // Melhoria 2: várias fotos da avaria (EXTRA) por unidade.
     uniqueIndex('evidencias_item_tipo_uq').on(t.itemId, t.tipo).where(sql`"item_id" is not null and "tipo" <> 'EXTRA'`),
     // Melhoria 3: fotos da retirada do Full (etiqueta e uma por item).
-    uniqueIndex('evidencias_retirada_tipo_uq').on(t.retiradaId, t.tipo).where(sql`"retirada_id" is not null and "item_retirada_id" is null`),
+    // (extra, E35) Sem as fotos do chat: várias fotos de conversa por retirada; uma etiqueta e um GUARDADO por retirada.
+    uniqueIndex('evidencias_retirada_tipo_uq').on(t.retiradaId, t.tipo).where(sql`"retirada_id" is not null and "item_retirada_id" is null and not "origem_chat"`),
     uniqueIndex('evidencias_item_retirada_tipo_uq').on(t.itemRetiradaId, t.tipo).where(sql`"item_retirada_id" is not null`),
     check('evidencias_origem_chat', sql`not "origem_chat" or "tipo"::text = 'CHAT'`),
     check('evidencias_dono', sql`num_nonnulls("devolucao_id", "retirada_id") = 1`),

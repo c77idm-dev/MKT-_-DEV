@@ -1,18 +1,25 @@
-import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { Db, DbOuTx } from '@/db/client';
-import { evidencias, itensRetiradaFull, produtos, retiradasFull } from '@/db/schema';
+import { evidencias, itensRetiradaFull, produtos, retiradasFull, usuarios } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { pode } from '@/modules/auth/permissoes';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from '@/modules/devolucoes/codigo-interno';
+import { exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { ErroEmpresa, MENSAGEM_RETIRADA_NAO_ENCONTRADA } from '@/modules/empresas/tipos';
 import { darChegadaPeloPedido, procurarPeloPedidoML, type ResultadoRecebimento } from '@/modules/devolucoes/recebimento';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
+import { FOTOS_DO_PACOTE_V2, type TipoEvidencia } from '@/modules/midia/dominio';
 import { apagarTemporario } from '@/modules/midia/temporarios';
 import {
   decidirLeitura,
+  FLUXO_DAS_RETIRADAS,
+  FLUXO_RETIRADA_ANTIGO,
+  FLUXO_RETIRADA_E35,
   normalizarEan,
   novaQuantidade,
   QUANTIDADE_MAXIMA,
@@ -22,9 +29,16 @@ import {
   validarDecisaoItem,
   validarDivisao,
   validarDescricao,
+  type SituacaoRetirada,
 } from './dominio';
 import { contarChegadasEtiquetaAmarela } from './consultas';
 import { ErroRetirada } from './erros';
+import { finalizarRetirada } from './guardar';
+import { exigirTransicaoRetirada } from './transicoes';
+
+/** (extra, E35, R2) Cada caminho recusa o fluxo que não é o dele, com a mensagem pronta para a tela. */
+export const MENSAGEM_FLUXO_ANTIGO = 'Esta retirada segue o fluxo antigo: decida o destino e conclua.';
+export const MENSAGEM_FLUXO_NOVO = 'Esta retirada segue o fluxo novo: envie para o Gestor analisar.';
 
 /** Spec §6.9: Operador e Gestor criam, conferem e concluem; o Fiscal só vê. */
 function exigirOperador(usuario: UsuarioSessao): void {
@@ -40,25 +54,73 @@ function etiquetaOuErro(bruta: string): string {
   return etiqueta;
 }
 
+/** (extra, E35) O que as escritas da retirada releem dentro da trava (R4). */
+export type RetiradaTravada = {
+  id: string;
+  codigo: string;
+  empresaId: string | null;
+  situacao: SituacaoRetirada;
+  fluxoVersao: number;
+  dadosVersao: number;
+  decisaoVersao: number;
+  editadaAposDecisaoEm: Date | null;
+  guardadaEm: Date | null;
+};
+
 /**
- * Trava a retirada até o fim da transação e exige que ainda esteja Aberta. Devolve o código (RF-…).
- * (extra, E29) A apagada não é achada: nada se grava nela.
+ * (extra, E35, D18) Fora do acesso à empresa, a retirada responde como inexistente ("Retirada não encontrada."), sem vazar
+ * que existe. Embrulha `exigirAcessoRetirada` (chamada sempre dentro da trava, R4).
  */
-async function travarAberta(tx: DbOuTx, retiradaId: string, travar = true): Promise<string> {
-  return (await travarAbertaComEmpresa(tx, retiradaId, travar)).codigo;
+export async function semAcessoComoNaoEncontrada<T>(acesso: Promise<T>): Promise<T> {
+  try {
+    return await acesso;
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) throw new ErroRetirada(MENSAGEM_RETIRADA_NAO_ENCONTRADA);
+    throw erro;
+  }
 }
 
-/** (extra, E34) O mesmo, com a empresa da retirada (a etiqueta amarela procura a devolução nela). */
-async function travarAbertaComEmpresa(tx: DbOuTx, retiradaId: string, travar = true): Promise<{ codigo: string; empresaId: string | null }> {
-  if (!ehUuid(retiradaId)) throw new ErroRetirada('Retirada não encontrada.');
+/**
+ * (extra, E35, R4) Trava a retirada até o fim da transação (`FOR UPDATE`; `travar = false` só lê) e relê a situação, o fluxo e
+ * as versões. (extra, E29) A apagada não é achada. (extra, E34/E35, D18) A empresa é conferida dentro da trava: fora do acesso,
+ * "Retirada não encontrada." (igual à inexistente).
+ */
+export async function travarRetirada(tx: DbOuTx, retiradaId: string, usuario: UsuarioSessao, travar = true): Promise<RetiradaTravada> {
+  if (!ehUuid(retiradaId)) throw new ErroRetirada(MENSAGEM_RETIRADA_NAO_ENCONTRADA);
   const consulta = tx
-    .select({ situacao: retiradasFull.situacao, codigo: retiradasFull.codigo, empresaId: retiradasFull.empresaId })
+    .select({
+      id: retiradasFull.id,
+      codigo: retiradasFull.codigo,
+      empresaId: retiradasFull.empresaId,
+      situacao: retiradasFull.situacao,
+      fluxoVersao: retiradasFull.fluxoVersao,
+      dadosVersao: retiradasFull.dadosVersao,
+      decisaoVersao: retiradasFull.decisaoVersao,
+      editadaAposDecisaoEm: retiradasFull.editadaAposDecisaoEm,
+      guardadaEm: retiradasFull.guardadaEm,
+    })
     .from(retiradasFull)
     .where(and(eq(retiradasFull.id, retiradaId), retiradaVisivel));
   const [r] = travar ? await consulta.for('update') : await consulta;
-  if (!r) throw new ErroRetirada('Retirada não encontrada.');
-  if (r.situacao !== 'ABERTA') throw new ErroRetirada('Esta retirada já foi conferida.');
-  return { codigo: r.codigo, empresaId: r.empresaId };
+  if (!r) throw new ErroRetirada(MENSAGEM_RETIRADA_NAO_ENCONTRADA);
+  await semAcessoComoNaoEncontrada(exigirAcessoRetirada(tx, usuario, retiradaId));
+  return r;
+}
+
+/**
+ * Trava a retirada até o fim da transação e exige que ainda esteja Aberta. (extra, E35) Depois do envio ao Gestor, os itens e as
+ * quantidades congelam (D10): para mudar, o Gestor pede correção ou reabre.
+ */
+async function travarAberta(tx: DbOuTx, retiradaId: string, usuario: UsuarioSessao, travar = true): Promise<RetiradaTravada> {
+  const r = await travarRetirada(tx, retiradaId, usuario, travar);
+  if (r.situacao === 'CONFERIDA') throw new ErroRetirada('Esta retirada já foi conferida.');
+  if (r.situacao !== 'ABERTA') throw new ErroRetirada('Esta retirada foi enviada para o Gestor: os itens e as quantidades não mudam mais.');
+  return r;
+}
+
+function exigirFluxo(r: RetiradaTravada, fluxo: typeof FLUXO_RETIRADA_ANTIGO | typeof FLUXO_RETIRADA_E35): void {
+  if (r.fluxoVersao === fluxo) return;
+  throw new ErroRetirada(fluxo === FLUXO_RETIRADA_ANTIGO ? MENSAGEM_FLUXO_NOVO : MENSAGEM_FLUXO_ANTIGO);
 }
 
 /**
@@ -68,7 +130,7 @@ async function travarAbertaComEmpresa(tx: DbOuTx, retiradaId: string, travar = t
  */
 export async function procurarPelaEtiquetaAmarela(db: DbOuTx, retiradaId: string, numeroBruto: string, usuario: UsuarioSessao): Promise<ResultadoRecebimento> {
   exigirOperador(usuario);
-  const { empresaId } = await travarAbertaComEmpresa(db, retiradaId, false);
+  const { empresaId } = await travarAberta(db, retiradaId, usuario, false);
   // (extra, E34) A devolução da etiqueta amarela é procurada na empresa da retirada (e no balde dos dados antigos).
   return procurarPeloPedidoML(db, numeroBruto, usuario, empresaId ? { ativaId: empresaId } : undefined);
 }
@@ -88,7 +150,7 @@ export async function darChegadaPelaEtiquetaAmarela(
 ): Promise<ResultadoRecebimento> {
   exigirOperador(usuario);
   return db.transaction(async (tx) => {
-    const { codigo, empresaId } = await travarAbertaComEmpresa(tx, retiradaId);
+    const { codigo, empresaId } = await travarAberta(tx, retiradaId, usuario);
     return darChegadaPeloPedido(tx, { ...p, retiradaFull: codigo, ...(empresaId ? { empresaId } : {}) }, usuario, agora);
   });
 }
@@ -108,6 +170,8 @@ export async function criarRetirada(
   exigirOperador(usuario);
   const etiqueta = etiquetaOuErro(codigoEtiquetaBruto);
   return db.transaction(async (tx) => {
+    // (extra, E35, D18) A empresa do formulário tem de ser do acesso da pessoa e receber registro novo.
+    await exigirAcessoEmpresa(tx, usuario, empresaId, { escrita: true });
     // Espaço 3 das travas por texto (1 = rastreio do Recebimento, 2 = gestão de usuários).
     await tx.execute(sql`select pg_advisory_xact_lock(3, hashtext(${etiqueta}))`);
     const [aberta] = await tx
@@ -121,7 +185,8 @@ export async function criarRetirada(
     if (aberta) return { ...aberta, nova: false };
     const [criada] = await tx
       .insert(retiradasFull)
-      .values({ codigoEtiqueta: etiqueta, recebidaPor: usuario.id, recebidaEm: agora, criadoEm: agora, empresaId })
+      // (extra, E35) Sempre o valor explícito da chave (o default do banco é 2 desde a 0027): sem a chave, nasce no fluxo antigo.
+      .values({ codigoEtiqueta: etiqueta, recebidaPor: usuario.id, recebidaEm: agora, criadoEm: agora, empresaId, fluxoVersao: FLUXO_DAS_RETIRADAS })
       .returning({ id: retiradasFull.id, codigo: retiradasFull.codigo });
     await registrarEvento(tx, {
       entidade: 'retirada_full',
@@ -154,7 +219,7 @@ export async function biparProduto(
   const ean = normalizarEan(eanBruto);
   if (ean.length === 0 || ean.length > TAMANHO_EAN) throw new ErroRetirada('Leia ou digite o código de barras (até 50 caracteres).');
   return db.transaction(async (tx) => {
-    await travarAberta(tx, retiradaId);
+    await travarAberta(tx, retiradaId, usuario);
     // Pelo EAN sem zeros à esquerda (como na conferência); o primeiro achado, em ordem fixa, vence.
     const [produto] = /^\d+$/.test(ean)
       ? await tx
@@ -242,7 +307,8 @@ export async function decidirDestinoItem(
   const decisao = validarDecisaoItem(escolha);
   if ('erro' in decisao) throw new ErroRetirada(decisao.erro);
   await db.transaction(async (tx) => {
-    await travarAberta(tx, retiradaId);
+    // (extra, E35) No fluxo novo quem decide é o Gestor (D5).
+    exigirFluxo(await travarAberta(tx, retiradaId, usuario), FLUXO_RETIRADA_ANTIGO);
     if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
     const [item] = await tx
       .select({ destino: itensRetiradaFull.destino, motivo: itensRetiradaFull.motivo, observacao: itensRetiradaFull.observacao })
@@ -293,7 +359,8 @@ export async function dividirItem(
   const decisao = validarDecisaoItem({ destino: 'PROBLEMA', motivo: p.motivo, observacao: p.observacao });
   if ('erro' in decisao) throw new ErroRetirada(decisao.erro);
   return db.transaction(async (tx) => {
-    await travarAberta(tx, retiradaId);
+    // (extra, E35) No fluxo novo, "Separar unidades" (`separarItem`): a linha nova nasce sem destino.
+    exigirFluxo(await travarAberta(tx, retiradaId, usuario), FLUXO_RETIRADA_ANTIGO);
     if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
     const [item] = await tx
       .select()
@@ -344,7 +411,7 @@ export async function dividirItem(
 export async function juntarItem(db: Db, retiradaId: string, itemId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirOperador(usuario);
   const arquivos = await db.transaction(async (tx) => {
-    await travarAberta(tx, retiradaId);
+    const r = await travarAberta(tx, retiradaId, usuario);
     if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
     const linhas = await tx
       .select()
@@ -359,20 +426,17 @@ export async function juntarItem(db: Db, retiradaId: string, itemId: string, usu
     const soma = ficando.quantidade + saindo.quantidade;
     if (soma > QUANTIDADE_MAXIMA) throw new ErroRetirada(`A soma passaria de ${QUANTIDADE_MAXIMA} unidades.`);
     const igual = ficando.destino === saindo.destino && ficando.motivo === saindo.motivo && ficando.observacao === saindo.observacao;
-    const [fotoDaQueFica] = await tx.select({ id: evidencias.id }).from(evidencias).where(eq(evidencias.itemRetiradaId, ficando.id)).limit(1);
-    let fotos: { caminho: string | null; provedor: string | null; temporario: string | null }[] = [];
-    if (fotoDaQueFica) {
-      fotos = await tx
-        .select({ caminho: evidencias.caminho, provedor: evidencias.provedor, temporario: evidencias.caminhoTemporario })
-        .from(evidencias)
-        .where(eq(evidencias.itemRetiradaId, saindo.id));
-    } else {
-      await tx.update(evidencias).set({ itemRetiradaId: ficando.id }).where(eq(evidencias.itemRetiradaId, saindo.id));
-    }
+    const fotos =
+      r.fluxoVersao === FLUXO_RETIRADA_E35 ? await juntarFotosPorTipo(tx, ficando.id, saindo.id) : await juntarFotoDoItem(tx, ficando.id, saindo.id);
     await tx.delete(itensRetiradaFull).where(eq(itensRetiradaFull.id, saindo.id));
     await tx
       .update(itensRetiradaFull)
-      .set({ quantidade: soma, ...(igual ? {} : { destino: null, motivo: null, observacao: null, entrouNaPlanilhaEm: null }) })
+      .set({
+        quantidade: soma,
+        ...(igual ? {} : { destino: null, motivo: null, observacao: null, entrouNaPlanilhaEm: null }),
+        // (extra, E35, §3.3) Só fica "Sem defeito" se as duas linhas eram.
+        semDefeito: ficando.semDefeito && saindo.semDefeito,
+      })
       .where(eq(itensRetiradaFull.id, ficando.id));
     await registrarEvento(tx, {
       entidade: 'retirada_full',
@@ -389,17 +453,94 @@ export async function juntarItem(db: Db, retiradaId: string, itemId: string, usu
     });
     return fotos;
   });
+  await apagarArquivos(arquivos);
+}
+
+type ArquivoDaFoto = { caminho: string | null; provedor: string | null; temporario: string | null };
+
+async function apagarArquivos(arquivos: ArquivoDaFoto[]): Promise<void> {
   for (const a of arquivos) {
     if (a.caminho && a.provedor) await armazenamentoDoProvedor(a.provedor).apagar(a.caminho).catch(() => undefined);
     if (a.temporario) await apagarTemporario(a.temporario);
   }
 }
 
+/**
+ * (extra, E30) Fluxo antigo: a foto da linha que sai passa para a que fica se esta não tiver foto; se tiver, as da linha que sai
+ * são apagadas com ela (cascata). Devolve os arquivos a apagar depois da transação.
+ */
+async function juntarFotoDoItem(tx: DbOuTx, ficandoId: string, saindoId: string): Promise<ArquivoDaFoto[]> {
+  const [fotoDaQueFica] = await tx.select({ id: evidencias.id }).from(evidencias).where(eq(evidencias.itemRetiradaId, ficandoId)).limit(1);
+  if (!fotoDaQueFica) {
+    await tx.update(evidencias).set({ itemRetiradaId: ficandoId }).where(eq(evidencias.itemRetiradaId, saindoId));
+    return [];
+  }
+  return tx
+    .select({ caminho: evidencias.caminho, provedor: evidencias.provedor, temporario: evidencias.caminhoTemporario })
+    .from(evidencias)
+    .where(eq(evidencias.itemRetiradaId, saindoId));
+}
+
+/** (extra, E35) As fotos do item no fluxo novo (as 12) e a foto opcional do fluxo antigo (que uma retirada reaberta pode ter). */
+const FOTOS_DO_ITEM_JUNTAVEIS: readonly TipoEvidencia[] = [...FOTOS_DO_PACOTE_V2, 'FOTO_3_PRODUTO'];
+
+/**
+ * (extra, E35, §3.3) Fluxo novo: para cada tipo de foto, a da linha que fica vence; a que falta é movida da linha que sai; as
+ * repetidas da que sai são apagadas (linha agora; arquivo depois da transação). Nunca se perde a única foto de um tipo.
+ */
+async function juntarFotosPorTipo(tx: DbOuTx, ficandoId: string, saindoId: string): Promise<ArquivoDaFoto[]> {
+  const fotos = await tx
+    .select({
+      id: evidencias.id,
+      itemId: evidencias.itemRetiradaId,
+      tipo: evidencias.tipo,
+      caminho: evidencias.caminho,
+      provedor: evidencias.provedor,
+      temporario: evidencias.caminhoTemporario,
+      situacao: evidencias.situacaoProcessamento,
+    })
+    .from(evidencias)
+    .where(and(inArray(evidencias.itemRetiradaId, [ficandoId, saindoId]), inArray(evidencias.tipo, [...FOTOS_DO_ITEM_JUNTAVEIS])));
+  // (revisão da integração) Só a foto que vale (nem falhou nem foi apagada) vence: a boa da linha que sai não se perde por
+  // causa de uma que falhou na linha que fica (essa sai, e a boa é movida; uma por tipo e item, índice único).
+  const vale = (f: (typeof fotos)[number]) => f.situacao !== 'FALHOU' && f.situacao !== 'APAGADA';
+  const daQueFica = new Map(fotos.filter((f) => f.itemId === ficandoId).map((f) => [f.tipo, f]));
+  const apagar: typeof fotos = [];
+  const mover: typeof fotos = [];
+  for (const f of fotos.filter((x) => x.itemId === saindoId)) {
+    const ficando = daQueFica.get(f.tipo);
+    if (!ficando) mover.push(f);
+    else if (vale(ficando) || !vale(f)) apagar.push(f);
+    else {
+      apagar.push(ficando);
+      mover.push(f);
+    }
+  }
+  if (apagar.length > 0)
+    await tx.delete(evidencias).where(
+      inArray(
+        evidencias.id,
+        apagar.map((f) => f.id),
+      ),
+    );
+  if (mover.length > 0)
+    await tx
+      .update(evidencias)
+      .set({ itemRetiradaId: ficandoId })
+      .where(
+        inArray(
+          evidencias.id,
+          mover.map((f) => f.id),
+        ),
+      );
+  return apagar.map((f) => ({ caminho: f.caminho, provedor: f.provedor, temporario: f.temporario }));
+}
+
 /** "−" e "+" do item: a quantidade fica entre 1 e 9999 (para tirar o item, "Remover"). */
 export async function alterarQuantidade(db: Db, retiradaId: string, itemId: string, delta: 1 | -1, usuario: UsuarioSessao): Promise<void> {
   exigirOperador(usuario);
   await db.transaction(async (tx) => {
-    await travarAberta(tx, retiradaId);
+    await travarAberta(tx, retiradaId, usuario);
     const item = await itemDaRetirada(tx, retiradaId, itemId);
     await mudarQuantidade(tx, retiradaId, itemId, item.quantidade, novaQuantidade(item.quantidade, delta), usuario);
   });
@@ -409,7 +550,7 @@ export async function alterarQuantidade(db: Db, retiradaId: string, itemId: stri
 export async function removerItem(db: Db, retiradaId: string, itemId: string, usuario: UsuarioSessao): Promise<void> {
   exigirOperador(usuario);
   const arquivos = await db.transaction(async (tx) => {
-    await travarAberta(tx, retiradaId);
+    await travarAberta(tx, retiradaId, usuario);
     const item = await itemDaRetirada(tx, retiradaId, itemId);
     const fotos = await tx
       .select({ caminho: evidencias.caminho, provedor: evidencias.provedor, temporario: evidencias.caminhoTemporario })
@@ -425,20 +566,20 @@ export async function removerItem(db: Db, retiradaId: string, itemId: string, us
     });
     return fotos;
   });
-  for (const a of arquivos) {
-    if (a.caminho && a.provedor) await armazenamentoDoProvedor(a.provedor).apagar(a.caminho).catch(() => undefined);
-    if (a.temporario) await apagarTemporario(a.temporario);
-  }
+  await apagarArquivos(arquivos);
 }
 
 /**
  * "Concluir retirada": exige a foto da etiqueta (que não falhou no servidor) e pelo menos 1 item, ou (extra, E27) pelo
  * menos 1 chegada dada pela etiqueta amarela nesta retirada. Depois, só leitura.
+ * (extra, E35) Fluxo antigo. No fluxo novo, só a retirada sem item bipado e com chegadas da etiqueta amarela conclui direto
+ * (D19: nada a analisar nem a guardar); com item, ela vai ao Gestor ("Enviar para o Gestor analisar").
  */
 export async function concluirRetirada(db: Db, retiradaId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirOperador(usuario);
+  exigirTransicaoRetirada({ de: 'ABERTA', para: 'CONFERIDA', ator: usuario.perfil }, 'Seu perfil não pode registrar retiradas do Full.');
   await db.transaction(async (tx) => {
-    const codigo = await travarAberta(tx, retiradaId);
+    const r = await travarAberta(tx, retiradaId, usuario);
     const [foto] = await tx
       .select({ id: evidencias.id })
       .from(evidencias)
@@ -456,39 +597,163 @@ export async function concluirRetirada(db: Db, retiradaId: string, usuario: Usua
       .select({ total: sql<number>`count(*)::int` })
       .from(itensRetiradaFull)
       .where(eq(itensRetiradaFull.retiradaId, retiradaId));
+    if (r.fluxoVersao === FLUXO_RETIRADA_E35 && total > 0) throw new ErroRetirada(MENSAGEM_FLUXO_NOVO);
     // (extra, E30) Todo item precisa estar decidido (Bom ou Problema).
     const [{ semDestino }] = await tx
       .select({ semDestino: sql<number>`count(*)::int` })
       .from(itensRetiradaFull)
       .where(and(eq(itensRetiradaFull.retiradaId, retiradaId), sql`${itensRetiradaFull.destino} is null`));
     // A trava da retirada também segura "Dar chegada nesta devolução" (darChegadaPelaEtiquetaAmarela) até aqui.
-    const chegadasEtiquetaAmarela = total > 0 ? 0 : await contarChegadasEtiquetaAmarela(tx, codigo);
+    const chegadasEtiquetaAmarela = total > 0 ? 0 : await contarChegadasEtiquetaAmarela(tx, r.codigo);
     const faltas = pendenciasParaConcluir({ fotoEtiqueta: Boolean(foto), itens: total, chegadasEtiquetaAmarela, semDestino });
     if (faltas.length > 0) throw new ErroRetirada(faltas.join(' '));
     // (extra, E29, revisão) O item que já estava na planilha Volta ao armazém (retirada reaberta e concluída de novo) mantém a
-    // primeira data; o item novo entra com a desta conclusão.
-    // (extra, E30) Só o item Bom entra na planilha; o Problema fica sem data (como na devolução).
+    // primeira data; o item novo entra com a desta conclusão. (extra, E30) Só o item Bom entra na planilha.
+    await finalizarRetirada(tx, { retiradaId, usuario, agora, de: 'ABERTA', evento: { acao: 'retirada_full_concluida' } });
+  });
+}
+
+/**
+ * (extra, E35, §3.3) "Separar unidades" no fluxo novo: de um item com 2 ou mais unidades sai uma 2ª linha do mesmo produto, com a
+ * quantidade pedida, SEM destino (o Gestor decide cada linha) e SEM fotos (a linha nova precisa das suas 12). A soma das
+ * quantidades não muda. Só na retirada Aberta.
+ */
+export async function separarItem(
+  db: Db,
+  retiradaId: string,
+  itemId: string,
+  p: { quantidade: unknown },
+  usuario: UsuarioSessao,
+  agora: Date = new Date(),
+): Promise<{ novoItemId: string }> {
+  exigirOperador(usuario);
+  return db.transaction(async (tx) => {
+    exigirFluxo(await travarAberta(tx, retiradaId, usuario), FLUXO_RETIRADA_E35);
+    if (!ehUuid(itemId)) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    const [item] = await tx
+      .select()
+      .from(itensRetiradaFull)
+      .where(and(eq(itensRetiradaFull.id, itemId), eq(itensRetiradaFull.retiradaId, retiradaId)))
+      .for('update');
+    if (!item) throw new ErroRetirada('Item não encontrado nesta retirada.');
+    if (item.quantidade < 2) throw new ErroRetirada('Só dá para separar um item com 2 ou mais unidades.');
+    const q = validarDivisao(item.quantidade, p.quantidade);
+    if (typeof q !== 'number') throw new ErroRetirada(`Diga quantas unidades vão para a linha nova: de 1 até ${item.quantidade - 1}.`);
     await tx
       .update(itensRetiradaFull)
-      .set({ entrouNaPlanilhaEm: sql`coalesce(${itensRetiradaFull.entrouNaPlanilhaEm}, ${agora.toISOString()}::timestamptz)` })
-      .where(and(eq(itensRetiradaFull.retiradaId, retiradaId), eq(itensRetiradaFull.destino, 'BOM')));
-    // (extra, E30, revisão) O item que deixou de ser Bom (reaberta e mudado para Problema) perde a data: se o Gestor o trocar
-    // para Bom depois, ele entra na data da troca, não na da primeira conclusão.
-    await tx
-      .update(itensRetiradaFull)
-      .set({ entrouNaPlanilhaEm: null })
-      .where(and(eq(itensRetiradaFull.retiradaId, retiradaId), ne(itensRetiradaFull.destino, 'BOM')));
-    await tx.update(retiradasFull).set({ situacao: 'CONFERIDA', concluidaEm: agora }).where(eq(retiradasFull.id, retiradaId));
+      .set({ quantidade: item.quantidade - q })
+      .where(eq(itensRetiradaFull.id, item.id));
+    const [novo] = await tx
+      .insert(itensRetiradaFull)
+      .values({ retiradaId, produtoId: item.produtoId, eanLido: item.eanLido, descricao: item.descricao, quantidade: q })
+      .returning({ id: itensRetiradaFull.id });
     await registrarEvento(tx, {
       entidade: 'retirada_full',
       entidadeId: retiradaId,
-      acao: 'retirada_full_concluida',
-      de: 'ABERTA',
-      para: 'CONFERIDA',
+      acao: 'retirada_full_item_dividido',
       usuarioId: usuario.id,
       em: agora,
+      dados: {
+        itemId: item.id,
+        novoItemId: novo.id,
+        antes: { quantidade: item.quantidade, destino: item.destino },
+        depois: { quantidade: item.quantidade - q, destino: item.destino },
+        novaLinha: { quantidade: q, destino: null, motivo: null, observacao: null },
+      },
     });
+    return { novoItemId: novo.id };
   });
+}
+
+/**
+ * (extra, E35, §3.1) "Sem defeito" do item (fluxo novo, retirada Aberta): dispensa a foto do Defeito daquele item. Fica gravado
+ * (`itens_retirada_full.sem_defeito`) para sobreviver a recarregar e para o Gestor ver. O item que já tem a foto do Defeito
+ * não é marcado (a foto tirada depois desmarca, `aoMudarRetirada`).
+ */
+export async function marcarSemDefeito(db: Db, p: { retiradaId: string; itemId: string; semDefeito: boolean }, usuario: UsuarioSessao): Promise<void> {
+  exigirOperador(usuario);
+  await db.transaction(async (tx) => {
+    exigirFluxo(await travarAberta(tx, p.retiradaId, usuario), FLUXO_RETIRADA_E35);
+    await itemDaRetirada(tx, p.retiradaId, p.itemId);
+    if (p.semDefeito) {
+      const [defeito] = await tx
+        .select({ id: evidencias.id })
+        .from(evidencias)
+        .where(
+          and(
+            eq(evidencias.itemRetiradaId, p.itemId),
+            eq(evidencias.tipo, 'PROD_DEFEITO'),
+            ne(evidencias.situacaoProcessamento, 'FALHOU'),
+            ne(evidencias.situacaoProcessamento, 'APAGADA'),
+          ),
+        )
+        .limit(1);
+      if (defeito) throw new ErroRetirada('Este item já tem a foto do Defeito.');
+    }
+    await tx
+      .update(itensRetiradaFull)
+      .set({ semDefeito: p.semDefeito === true })
+      .where(eq(itensRetiradaFull.id, p.itemId));
+  });
+}
+
+/** (extra, E35) Os itens marcados "Sem defeito" (a tela do fluxo novo recebe junto com os itens). */
+export async function itensSemDefeito(db: DbOuTx, retiradaId: string): Promise<string[]> {
+  const linhas = await db
+    .select({ id: itensRetiradaFull.id })
+    .from(itensRetiradaFull)
+    .where(and(eq(itensRetiradaFull.retiradaId, retiradaId), eq(itensRetiradaFull.semDefeito, true)));
+  return linhas.map((l) => l.id);
+}
+
+/** (extra, E35) O processo do fluxo novo da retirada, para a tela do Operador (a página já conferiu o acesso). */
+export type ProcessoRetirada = {
+  fluxoVersao: number;
+  empresaId: string | null;
+  dadosVersao: number;
+  decisaoVersao: number;
+  enviadaAnaliseEm: Date | null;
+  analisadaEm: Date | null;
+  analisadaPorNome: string | null;
+  analiseObservacao: string | null;
+  editadaAposDecisaoEm: Date | null;
+  guardadaEm: Date | null;
+  guardadaPorNome: string | null;
+  correcaoPedidaMotivo: string | null;
+  semDefeito: string[];
+};
+
+export async function processoDaRetirada(db: DbOuTx, usuario: UsuarioSessao, retiradaId: string): Promise<ProcessoRetirada | null> {
+  if (!ehUuid(retiradaId)) return null;
+  try {
+    await exigirAcessoRetirada(db, usuario, retiradaId);
+  } catch (erro) {
+    if (erro instanceof ErroEmpresa) return null;
+    throw erro;
+  }
+  const analista = alias(usuarios, 'analista');
+  const guardador = alias(usuarios, 'guardador');
+  const [r] = await db
+    .select({
+      fluxoVersao: retiradasFull.fluxoVersao,
+      empresaId: retiradasFull.empresaId,
+      dadosVersao: retiradasFull.dadosVersao,
+      decisaoVersao: retiradasFull.decisaoVersao,
+      enviadaAnaliseEm: retiradasFull.enviadaAnaliseEm,
+      analisadaEm: retiradasFull.analisadaEm,
+      analisadaPorNome: analista.nome,
+      analiseObservacao: retiradasFull.analiseObservacao,
+      editadaAposDecisaoEm: retiradasFull.editadaAposDecisaoEm,
+      guardadaEm: retiradasFull.guardadaEm,
+      guardadaPorNome: guardador.nome,
+      correcaoPedidaMotivo: retiradasFull.correcaoPedidaMotivo,
+    })
+    .from(retiradasFull)
+    .leftJoin(analista, eq(analista.id, retiradasFull.analisadaPor))
+    .leftJoin(guardador, eq(guardador.id, retiradasFull.guardadaPor))
+    .where(eq(retiradasFull.id, retiradaId));
+  if (!r) return null;
+  return { ...r, semDefeito: await itensSemDefeito(db, retiradaId) };
 }
 
 /** Para a recepção das fotos (src/modules/midia/recepcao.ts): a retirada existe, está Aberta e o item é dela. */

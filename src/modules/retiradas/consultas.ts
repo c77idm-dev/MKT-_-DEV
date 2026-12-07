@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
 import { eventosHistorico, evidencias, itensRetiradaFull, produtos, retiradasFull, usuarios } from '@/db/schema';
@@ -38,8 +38,11 @@ const COLUNAS_LISTA = {
   totalItens: TOTAL_ITENS,
 };
 
-/** Lista "Retiradas do Full": a mais nova primeiro. (extra, E29) Sem as apagadas. (extra, E34) Da empresa do escopo. */
-type OpcoesListaRetiradas = { pagina: number; porPagina?: number };
+/**
+ * Lista "Retiradas do Full": a mais nova primeiro. (extra, E29) Sem as apagadas. (extra, E34) Da empresa do escopo.
+ * (extra, E35) Filtro opcional pela situação (inclusive as duas novas do fluxo 2).
+ */
+type OpcoesListaRetiradas = { pagina: number; porPagina?: number; situacao?: SituacaoRetirada | null };
 export async function listarRetiradas(
   db: DbOuTx,
   escopo: Escopo,
@@ -47,7 +50,7 @@ export async function listarRetiradas(
 ): Promise<{ retiradas: RetiradaLista[]; total: number }> {
   const porPagina = opcoes.porPagina ?? POR_PAGINA_RETIRADAS;
   const pagina = Math.max(1, opcoes.pagina);
-  const onde = retiradaNoEscopo(escopo);
+  const onde = and(retiradaNoEscopo(escopo), opcoes.situacao ? eq(retiradasFull.situacao, opcoes.situacao) : undefined);
   const [{ total }] = await db.select({ total: count() }).from(retiradasFull).where(onde);
   const retiradas = await db
     .select(COLUNAS_LISTA)
@@ -206,6 +209,8 @@ export type ItemProblemaRetirada = {
  * (extra, E30) "Estoque Problema das retiradas": os itens que o Operador mandou para o Estoque Problema numa retirada do
  * Full (Aberta ou Conferida; a apagada fica de fora), do mais novo ao mais antigo. Filtra por motivo e pelo código da
  * retirada (parte do RF-…). Só para os gestores decidirem depois: não vai a lote nem a NF.
+ * (extra, E35; R8) No fluxo 2 quem decide é o Gestor e o item só entra depois do "Guardei" (Conferida): a decisão ainda
+ * não guardada (ou desfeita ao reabrir) não aparece. O fluxo 1 segue como hoje (Aberta ou Conferida).
  */
 export async function listarProblemasDeRetiradas(
   db: DbOuTx,
@@ -219,6 +224,7 @@ export async function listarProblemasDeRetiradas(
     eq(itensRetiradaFull.destino, 'PROBLEMA'),
     // (extra, E34) Só a empresa do escopo (o filtro central já embute o das apagadas).
     retiradaNoEscopo(escopo),
+    or(eq(retiradasFull.fluxoVersao, 1), eq(retiradasFull.situacao, 'CONFERIDA')),
     opcoes.motivo ? eq(itensRetiradaFull.motivo, opcoes.motivo) : undefined,
     codigo ? sql`${retiradasFull.codigo} ilike ${`%${codigo}%`}` : undefined,
   );

@@ -7,14 +7,15 @@ import type { Escopo } from '@/modules/empresas/tipos';
 /**
  * (extra, E34) Página Histórico do Gestor (contrato §7.2): o que foi FINALIZADO na empresa do escopo. Devoluções decididas
  * pelo Gestor (ou já em Aguardando NF, Concluída, Cancelada, Extraviada: as do fluxo antigo entram pela conferência) e
- * Retiradas do Full conferidas (o Operador decide nelas). SQL parametrizado e escopado (devolucaoNoEscopo/retiradaNoEscopo).
+ * Retiradas do Full: as do fluxo antigo conferidas (o Operador decide nelas) e, (extra, E35) as do fluxo 2 decididas pelo
+ * Gestor, em qualquer situação. SQL parametrizado e escopado (devolucaoNoEscopo/retiradaNoEscopo).
  */
 export type LinhaHistorico = {
   tipo: 'DEVOLUCAO' | 'RETIRADA';
   id: string;
   codigo: string;
   status: string;
-  /** Data da decisão: a do Gestor; sem ela, a da conferência; na retirada, a da conclusão. */
+  /** Data da decisão: a do Gestor; sem ela, a da conferência; na retirada do fluxo antigo, a da conclusão. */
   decididaEm: Date | null;
   decisao: ResumoDecisao | null;
   decidiuNome: string | null;
@@ -27,7 +28,7 @@ export type FiltroHistorico = {
   de?: Date;
   ate?: Date;
   decisao?: ResumoDecisao;
-  /** Id do usuário que decidiu (o Gestor; na retirada, quem recebeu e conferiu). */
+  /** Id do usuário que decidiu (o Gestor; na retirada do fluxo antigo, quem recebeu e conferiu). */
   decididoPor?: string;
   pagina: number;
   porPagina: 15 | 30 | 50;
@@ -81,13 +82,17 @@ export async function historicoDoGestor(db: DbOuTx, escopo: Escopo, f: FiltroHis
         and ("devolucoes"."analisada_em" is not null or "devolucoes"."status"::text in ${FINALIZADAS})
       union all
       select 'RETIRADA'::text, "retiradas_full"."id", "retiradas_full"."codigo", "retiradas_full"."situacao"::text,
-        "retiradas_full"."concluida_em",
+        coalesce("retiradas_full"."analisada_em", "retiradas_full"."concluida_em"),
         ${decisaoSql(sql`"itens_retirada_full"`, sql`i."retirada_id" = "retiradas_full"."id"`)},
-        "retiradas_full"."recebida_por", ur."nome", ur."nome",
-        (extract(epoch from ("retiradas_full"."concluida_em" - "retiradas_full"."recebida_em")) * 1000)::bigint
+        coalesce("retiradas_full"."analisada_por", "retiradas_full"."recebida_por"), ua."nome", ug."nome",
+        (extract(epoch from (coalesce("retiradas_full"."analisada_em", "retiradas_full"."concluida_em")
+          - coalesce("retiradas_full"."enviada_analise_em", "retiradas_full"."recebida_em"))) * 1000)::bigint
       from "retiradas_full"
-      left join "usuarios" ur on ur."id" = "retiradas_full"."recebida_por"
-      where ${retiradaNoEscopo(escopo)} and "retiradas_full"."situacao" = 'CONFERIDA'
+      left join "usuarios" ua on ua."id" = coalesce("retiradas_full"."analisada_por", "retiradas_full"."recebida_por")
+      left join "usuarios" ug on ug."id" = case when "retiradas_full"."fluxo_versao" = 1 then "retiradas_full"."recebida_por" else "retiradas_full"."guardada_por" end
+      where ${retiradaNoEscopo(escopo)}
+        and (("retiradas_full"."fluxo_versao" = 1 and "retiradas_full"."situacao" = 'CONFERIDA')
+          or ("retiradas_full"."fluxo_versao" = 2 and "retiradas_full"."analisada_em" is not null))
     )
     select h.tipo, h.id, h.codigo, h.status, h.decidida_em, h.decisao, h.decidiu_nome, h.guardou_nome, h.tempo_ms, count(*) over () as total
     from h ${onde}
@@ -114,10 +119,14 @@ export async function historicoDoGestor(db: DbOuTx, escopo: Escopo, f: FiltroHis
 /** Quem decidiu alguma coisa na empresa (para o filtro "Quem decidiu"): id e nome, por nome. */
 export async function quemDecidiu(db: DbOuTx, escopo: Escopo): Promise<{ id: string; nome: string }[]> {
   const r = await db.execute<{ id: string; nome: string }>(sql`
-    select distinct u."id", u."nome" from "devolucoes"
+    select u."id", u."nome" from "devolucoes"
     join "usuarios" u on u."id" = "devolucoes"."analisada_por"
     where ${devolucaoNoEscopo(escopo)}
-    order by u."nome"
+    union
+    select u."id", u."nome" from "retiradas_full"
+    join "usuarios" u on u."id" = "retiradas_full"."analisada_por"
+    where ${retiradaNoEscopo(escopo)}
+    order by 2
   `);
   return [...r] as { id: string; nome: string }[];
 }

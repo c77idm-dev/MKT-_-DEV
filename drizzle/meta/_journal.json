@@ -190,6 +190,13 @@
       "when": 1796307267080,
       "tag": "0026_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796386707134,
+      "tag": "0027_retirada_processo",
+      "breakpoints": true
     }
   ]
 }

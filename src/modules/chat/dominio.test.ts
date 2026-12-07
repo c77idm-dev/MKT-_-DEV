@@ -3,6 +3,7 @@ import {
   LIMITE_TEXTO_MENSAGEM,
   lerDepois,
   normalizarCodigoConversa,
+  tipoDoCodigoConversa,
   limparTexto,
   partesDoTexto,
   perfilDaConversa,
@@ -148,6 +149,17 @@ describe('lerDepois (parâmetro do polling)', () => {
 describe('normalizarCodigoConversa', () => {
   it('aceita DEV- com 6 a 12 dígitos e recusa o resto', () => {
     expect(normalizarCodigoConversa('dev-000012')).toBe('DEV-000012');
-    for (const c of ['DEV-12', 'RF-000001', "DEV-000012' or 1=1", '../x', '']) expect(normalizarCodigoConversa(c)).toBeNull();
+    for (const c of ['DEV-12', "DEV-000012' or 1=1", '../x', '']) expect(normalizarCodigoConversa(c)).toBeNull();
+  });
+
+  it('(E35) aceita também RF- (a retirada do Full) com 6 a 12 dígitos', () => {
+    expect(normalizarCodigoConversa(' rf-000007 ')).toBe('RF-000007');
+    expect(normalizarCodigoConversa('RF-1234567')).toBe('RF-1234567');
+    for (const c of ['RF-12', 'RF-0000001234567', 'RFX-000001', "RF-000001' or 1=1", 'LOT-000001']) expect(normalizarCodigoConversa(c)).toBeNull();
+  });
+
+  it('(E35) tipoDoCodigoConversa diz de quem é a conversa pelo código', () => {
+    expect(tipoDoCodigoConversa('DEV-000012')).toBe('devolucao');
+    expect(tipoDoCodigoConversa('RF-000012')).toBe('retirada');
   });
 });

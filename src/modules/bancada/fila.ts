@@ -1,6 +1,6 @@
 import { and, asc, count, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
-import { devolucoes, evidencias, itensDevolucao, retiradasFull } from '@/db/schema';
+import { devolucoes, evidencias, itensDevolucao, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { destinoDoPacote, type DestinoDoPacote } from '@/modules/conferencia/regras-v2';
 import { buscarDevolucoes, type ResumoDevolucao } from '@/modules/devolucoes/busca';
@@ -11,6 +11,7 @@ import { devolucaoNoEscopo, escopoDe, retiradaNoEscopo } from '@/modules/empresa
 import type { Empresa, Escopo } from '@/modules/empresas/tipos';
 import { FOTOS_DO_PACOTE_V2 } from '@/modules/midia/dominio';
 import { SELO_URGENTE } from '@/modules/mercado-livre/dominio';
+import { ehCartaoRetirada } from './cartao-retirada';
 import { selosDaBancada } from './dominio';
 
 /**
@@ -53,16 +54,104 @@ export type CartaoParaGuardar = CartaoFila & {
   vencida: boolean;
 };
 
-export type RetiradaFila = { id: string; codigo: string; codigoEtiqueta: string; abertaEm: Date };
+/** (extra, E35, R9-1) A Aberta da retirada pode ter o pedido de correção do Gestor (motivo em destaque no cartão). */
+export type RetiradaFila = { id: string; codigo: string; codigoEtiqueta: string; abertaEm: Date; correcaoPedida: string | null };
+
+/** (extra, E35) A decisão do Gestor para a retirada inteira: todos Bom, todos Problema ou mista. */
+export type DecisaoRetiradaFila = 'BOM' | 'PROBLEMA' | 'MISTA';
+
+/**
+ * (extra, E35, D12) Cartão da retirada do Full nas seções "Aguardando o Gestor" e "Para guardar" da Bancada, com o selo
+ * "Retirada do Full" e o código RF (o pedido da E29: não confundir com devolução).
+ */
+export type CartaoRetiradaFila = {
+  tipo: 'RETIRADA';
+  id: string;
+  codigo: string;
+  codigoEtiqueta: string;
+  /** Soma das quantidades ("N itens"). */
+  itens: number;
+  enviadaEm: Date | null;
+  analisadaEm: Date | null;
+  /** Só em "Para guardar". */
+  decisao: DecisaoRetiradaFila | null;
+  observacao: string | null;
+  decisaoVersao: number;
+  /** Foto refeita depois da decisão: o "Guardei" espera o Gestor. */
+  editada: boolean;
+  /** Passou do dia da decisão sem guardar (cartão vermelho, D6). */
+  vencida: boolean;
+};
+
+export { ehCartaoRetirada };
 
 export type FilaBancada = {
   esperando: CartaoFila[];
   totalEsperando: number;
   continuar: CartaoFila[];
-  aguardandoGestor: CartaoAguardandoGestor[];
-  paraGuardar: CartaoParaGuardar[];
+  aguardandoGestor: (CartaoAguardandoGestor | CartaoRetiradaFila)[];
+  paraGuardar: (CartaoParaGuardar | CartaoRetiradaFila)[];
   retiradas: RetiradaFila[];
 };
+
+/** Bom, Problema ou mista, pelos destinos dos itens (null se falta decidir algum). */
+export function decisaoDaRetirada(destinos: ({ destino: string | null } | undefined)[]): DecisaoRetiradaFila | null {
+  if (destinos.length === 0 || destinos.some((d) => !d?.destino)) return null;
+  const tipos = new Set(destinos.map((d) => d!.destino));
+  if (tipos.size > 1) return 'MISTA';
+  return tipos.has('BOM') ? 'BOM' : 'PROBLEMA';
+}
+
+/**
+ * (extra, E35) As retiradas do fluxo novo enviadas ao Gestor e as decididas, da empresa do escopo, com o número de itens e os
+ * destinos (para o resumo da decisão).
+ */
+async function retiradasEmAnalise(db: DbOuTx, escopo: Escopo, agora: Date): Promise<{ aguardando: CartaoRetiradaFila[]; guardar: CartaoRetiradaFila[] }> {
+  const linhas = await db
+    .select({
+      id: retiradasFull.id,
+      codigo: retiradasFull.codigo,
+      codigoEtiqueta: retiradasFull.codigoEtiqueta,
+      situacao: retiradasFull.situacao,
+      enviadaEm: retiradasFull.enviadaAnaliseEm,
+      analisadaEm: retiradasFull.analisadaEm,
+      observacao: retiradasFull.analiseObservacao,
+      decisaoVersao: retiradasFull.decisaoVersao,
+      editadaEm: retiradasFull.editadaAposDecisaoEm,
+    })
+    .from(retiradasFull)
+    .where(and(inArray(retiradasFull.situacao, ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR']), retiradaNoEscopo(escopo)))
+    .orderBy(asc(retiradasFull.numero));
+  if (linhas.length === 0) return { aguardando: [], guardar: [] };
+  const itens = await db
+    .select({ retiradaId: itensRetiradaFull.retiradaId, quantidade: itensRetiradaFull.quantidade, destino: itensRetiradaFull.destino })
+    .from(itensRetiradaFull)
+    .where(inArray(itensRetiradaFull.retiradaId, linhas.map((l) => l.id)));
+  const cartao = (l: (typeof linhas)[number]): CartaoRetiradaFila => {
+    const daRetirada = itens.filter((i) => i.retiradaId === l.id);
+    const decidida = l.situacao === 'AGUARDANDO_GUARDAR';
+    return {
+      tipo: 'RETIRADA',
+      id: l.id,
+      codigo: l.codigo,
+      codigoEtiqueta: l.codigoEtiqueta,
+      itens: daRetirada.reduce((n, i) => n + i.quantidade, 0),
+      enviadaEm: l.enviadaEm,
+      analisadaEm: l.analisadaEm,
+      decisao: decidida ? decisaoDaRetirada(daRetirada) : null,
+      observacao: decidida ? l.observacao : null,
+      decisaoVersao: l.decisaoVersao,
+      editada: l.editadaEm !== null,
+      vencida: decidida && guardaVencida(l.analisadaEm, agora),
+    };
+  };
+  return {
+    aguardando: linhas.filter((l) => l.situacao === 'AGUARDANDO_ANALISE').map(cartao),
+    guardar: linhas.filter((l) => l.situacao === 'AGUARDANDO_GUARDAR').map(cartao),
+  };
+}
+
+const tempo = (d: Date | null) => d?.getTime() ?? Number.MAX_SAFE_INTEGER;
 
 function cartao(d: ResumoDevolucao): CartaoFila {
   const outras = d.unidades - 1;
@@ -118,12 +207,14 @@ function daPessoa(usuarioId: string) {
  * - `aguardandoGestor` (E34): AGUARDANDO_ANALISE, a enviada há mais tempo primeiro;
  * - `paraGuardar` (E34): AGUARDANDO_GUARDAR, primeiro as vencidas (passou do dia da decisão, R11-b), depois as urgentes do
  *   ML, depois a decidida há mais tempo;
- * - `retiradas`: as retiradas do Full ABERTAS da empresa, as mais antigas primeiro.
+ * - `retiradas`: as retiradas do Full ABERTAS da empresa, as mais antigas primeiro (extra, E35: com a correção pedida pelo Gestor).
+ * (extra, E35, D12) As retiradas do fluxo novo entram em `aguardandoGestor` (AGUARDANDO_ANALISE) e em `paraGuardar`
+ * (AGUARDANDO_GUARDAR), como cartões `tipo: 'RETIRADA'`, na mesma ordenação das devoluções (vencidas primeiro).
  * Nenhuma lista traz o que o Gestor apagou (E29): o escopo já embute o filtro das apagadas.
  */
 export async function listarFilaBancada(db: DbOuTx, escopo: Escopo, agora: Date = new Date()): Promise<FilaBancada> {
   const noEscopo = devolucaoNoEscopo(escopo);
-  const [minhas, aguardandoIds, analise, guardar, retiradas] = await Promise.all([
+  const [minhas, aguardandoIds, analise, guardar, retiradas, emAnalise] = await Promise.all([
     db
       .select({ id: devolucoes.id, correcao: devolucoes.correcaoPedidaMotivo, fluxo: devolucoes.fluxoVersao, conferenteId: devolucoes.conferenteId })
       .from(devolucoes)
@@ -149,10 +240,17 @@ export async function listarFilaBancada(db: DbOuTx, escopo: Escopo, agora: Date 
       .where(and(eq(devolucoes.status, 'AGUARDANDO_GUARDAR'), noEscopo))
       .orderBy(asc(devolucoes.analisadaEm), asc(devolucoes.numero)),
     db
-      .select({ id: retiradasFull.id, codigo: retiradasFull.codigo, codigoEtiqueta: retiradasFull.codigoEtiqueta, abertaEm: retiradasFull.recebidaEm })
+      .select({
+        id: retiradasFull.id,
+        codigo: retiradasFull.codigo,
+        codigoEtiqueta: retiradasFull.codigoEtiqueta,
+        abertaEm: retiradasFull.recebidaEm,
+        correcaoPedida: retiradasFull.correcaoPedidaMotivo,
+      })
       .from(retiradasFull)
       .where(and(eq(retiradasFull.situacao, 'ABERTA'), retiradaNoEscopo(escopo)))
       .orderBy(asc(retiradasFull.recebidaEm), asc(retiradasFull.numero)),
+    retiradasEmAnalise(db, escopo, agora),
   ]);
 
   const minhasIds = minhas.map((m) => m.id);
@@ -175,12 +273,15 @@ export async function listarFilaBancada(db: DbOuTx, escopo: Escopo, agora: Date 
     const m = minhas.find((x) => x.id === c.id);
     return m?.fluxo === FLUXO_E34 ? { ...c, fotosV2: fotos.get(c.id) ?? 0, correcaoPedida: m.correcao, semDono: m.conferenteId === null } : c;
   });
-  const aguardandoGestor = analise.flatMap((a) => {
-    const c = porId.get(a.id);
-    return c ? [{ ...c, enviadaEm: a.enviadaEm }] : [];
-  });
-  const paraGuardar = guardar
-    .flatMap((g) => {
+  const aguardandoGestor = [
+    ...analise.flatMap((a) => {
+      const c = porId.get(a.id);
+      return c ? [{ ...c, enviadaEm: a.enviadaEm }] : [];
+    }),
+    ...emAnalise.aguardando,
+  ].sort((a, b) => tempo(a.enviadaEm) - tempo(b.enviadaEm));
+  const paraGuardar = [
+    ...guardar.flatMap((g) => {
       const c = porId.get(g.id);
       if (!c) return [];
       return [
@@ -194,9 +295,16 @@ export async function listarFilaBancada(db: DbOuTx, escopo: Escopo, agora: Date 
           vencida: guardaVencida(g.analisadaEm, agora),
         },
       ];
-    })
-    // Vencidas primeiro (R11-b), depois as urgentes do ML; o resto já vem pela data da decisão (ordenação estável).
-    .sort((a, b) => Number(b.vencida) - Number(a.vencida) || Number(b.urgenteML) - Number(a.urgenteML));
+    }),
+    ...emAnalise.guardar,
+  ]
+    // Vencidas primeiro (R11-b), depois as urgentes do ML, depois a decidida há mais tempo.
+    .sort(
+      (a, b) =>
+        Number(b.vencida) - Number(a.vencida) ||
+        Number(!ehCartaoRetirada(b) && b.urgenteML) - Number(!ehCartaoRetirada(a) && a.urgenteML) ||
+        tempo(a.analisadaEm) - tempo(b.analisadaEm),
+    );
 
   return {
     esperando: esperando.devolucoes.map(cartao),
@@ -210,7 +318,8 @@ export async function listarFilaBancada(db: DbOuTx, escopo: Escopo, agora: Date 
 
 /**
  * (extra, E34, R9-8) O contador de cada aba de empresa da Bancada: o que espera a pessoa nela (conferir, continuar, guardar
- * e as retiradas abertas). Só das empresas dadas, que a página já conferiu contra as permitidas.
+ * e as retiradas abertas). Só das empresas dadas, que a página já conferiu contra as permitidas. (extra, E35, D12) Soma também
+ * as retiradas do fluxo novo para guardar.
  */
 export async function contagemDaBancada(db: DbOuTx, usuario: UsuarioSessao, empresas: Empresa[]): Promise<Record<string, number>> {
   const saida: Record<string, number> = {};
@@ -233,7 +342,7 @@ export async function contagemDaBancada(db: DbOuTx, usuario: UsuarioSessao, empr
       db
         .select({ total: count() })
         .from(retiradasFull)
-        .where(and(eq(retiradasFull.situacao, 'ABERTA'), retiradaNoEscopo(escopo))),
+        .where(and(inArray(retiradasFull.situacao, ['ABERTA', 'AGUARDANDO_GUARDAR']), retiradaNoEscopo(escopo))),
     ]);
     saida[empresa.id] = d.total + r.total;
   }

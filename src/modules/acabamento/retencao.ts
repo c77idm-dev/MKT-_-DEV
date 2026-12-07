@@ -59,6 +59,54 @@ export async function apagarMidiasDaDevolucao(db: Db, devolucaoId: string, agora
   const pendentes = (await db.select().from(evidencias).where(eq(evidencias.devolucaoId, devolucaoId))).filter(
     (e) => !SITUACOES_APAGAVEIS_FORA.includes(e.situacaoProcessamento),
   );
+  return apagarArquivos(db, { entidade: 'devolucao', id: devolucaoId }, pendentes, agora);
+}
+
+/**
+ * (extra, E35; D20) Retiradas do Full do fluxo 2 Conferidas (depois do "Guardei") há mais de `meses`, com mídia ainda não
+ * apagada: entram no mesmo prazo de guarda das devoluções (12 fotos por item pedem). O item no Estoque Problema não segura a
+ * retirada (não vai a lote nem a NF). As do fluxo 1 ficam como hoje, fora da retenção. Mesmas opções de `devolucoesParaRetencao`.
+ */
+export async function retiradasParaRetencao(
+  db: DbOuTx,
+  agora: Date,
+  meses: number,
+  limite: number,
+  opcoes: { id?: string; excluir?: string[] } = {},
+): Promise<string[]> {
+  const filtroId = opcoes.id ? sql`and r.id = ${opcoes.id}::uuid` : sql``;
+  const excluir = opcoes.excluir ?? [];
+  const filtroExcluir = excluir.length > 0 ? sql`and r.id <> all(${sql`array[${sql.join(excluir.map((i) => sql`${i}`), sql`, `)}]::uuid[]`})` : sql``;
+  const linhas = await db.execute<{ id: string }>(sql`
+    select r.id from retiradas_full r
+    where r.fluxo_versao = 2
+      and r.situacao = 'CONFERIDA'
+      ${filtroId}
+      ${filtroExcluir}
+      and r.concluida_em < ${agora.toISOString()}::timestamptz - make_interval(months => ${meses})
+      and exists (select 1 from evidencias e where e.retirada_id = r.id and e.situacao_processamento not in ('APAGADA', 'RECEBIDA', 'PROCESSANDO'))
+    order by r.concluida_em asc
+    limit ${limite}
+  `);
+  return Array.from(linhas, (l) => l.id);
+}
+
+/** (extra, E35; D20) Como `apagarMidiasDaDevolucao`, para a retirada do fluxo 2 (evento na entidade `retirada_full`). */
+export async function apagarMidiasDaRetirada(db: Db, retiradaId: string, agora: Date, meses: number): Promise<number> {
+  if ((await retiradasParaRetencao(db, agora, meses, 1, { id: retiradaId })).length === 0) return 0;
+  const pendentes = (await db.select().from(evidencias).where(eq(evidencias.retiradaId, retiradaId))).filter(
+    (e) => !SITUACOES_APAGAVEIS_FORA.includes(e.situacaoProcessamento),
+  );
+  return apagarArquivos(db, { entidade: 'retirada_full', id: retiradaId }, pendentes, agora);
+}
+
+/** Os arquivos e temporários das evidências (os hashes ficam); depois, na transação, marca APAGADA e grava o evento. */
+async function apagarArquivos(
+  db: Db,
+  dono: { entidade: 'devolucao' | 'retirada_full'; id: string },
+  pendentes: (typeof evidencias.$inferSelect)[],
+  agora: Date,
+): Promise<number> {
   if (pendentes.length === 0) return 0;
   for (const e of pendentes) {
     // apagar() é idempotente nos três provedores: arquivo que já sumiu não é erro.
@@ -73,8 +121,8 @@ export async function apagarMidiasDaDevolucao(db: Db, devolucaoId: string, agora
       .where(and(inArray(evidencias.id, ids), notInArray(evidencias.situacaoProcessamento, [...SITUACOES_APAGAVEIS_FORA])))
       .returning({ id: evidencias.id });
     await registrarEvento(tx, {
-      entidade: 'devolucao',
-      entidadeId: devolucaoId,
+      entidade: dono.entidade,
+      entidadeId: dono.id,
       acao: 'midia_apagada_retencao',
       usuarioId: null,
       dados: { evidencias: feitas.length },
@@ -84,45 +132,69 @@ export async function apagarMidiasDaDevolucao(db: Db, devolucaoId: string, agora
   });
 }
 
+type LacoRetencao = {
+  /** A chave do registro no log do erro ("devolucao" ou "retirada"). */
+  chave: string;
+  selecionar: (excluir: string[]) => Promise<string[]>;
+  apagar: (id: string) => Promise<number>;
+};
+
 /**
- * Uma devolução que falha não trava as outras: o id vai para a exclusão do laço, o erro é registrado
- * (sem dados pessoais) e, no fim, a tarefa lança para chegar a Falhas. O tempo é conferido antes de cada devolução.
+ * Um registro que falha não trava os outros: o id vai para a exclusão do laço, o erro é registrado
+ * (sem dados pessoais) e, no fim, a tarefa lança para chegar a Falhas. O tempo é conferido antes de cada registro.
+ * (extra, E35; D20) Primeiro as devoluções, depois as retiradas do fluxo 2, dentro do mesmo tempo máximo.
  */
 export async function aplicarRetencao(
   db: Db,
   opcoes: { agora: Date; rodada?: number; tempoMaximoMs?: number; relogio?: () => number },
-): Promise<{ devolucoes: number; evidencias: number }> {
+): Promise<{ devolucoes: number; retiradas: number; evidencias: number }> {
   const rodada = opcoes.rodada ?? RODADA_RETENCAO;
   const tempoMaximo = opcoes.tempoMaximoMs ?? TEMPO_MAXIMO_RETENCAO_MS;
   const relogio = opcoes.relogio ?? Date.now;
   const { mesesRetencaoMidia } = await lerConfiguracao(db);
   const inicio = relogio();
-  const falhos = new Set<string>();
-  let devolucoes = 0;
   let total = 0;
   let acabouOTempo = false;
-  while (!acabouOTempo) {
-    const ids = await devolucoesParaRetencao(db, opcoes.agora, mesesRetencaoMidia, rodada, { excluir: [...falhos] });
-    if (ids.length === 0) break;
-    for (const id of ids) {
-      if (relogio() - inicio >= tempoMaximo) {
-        acabouOTempo = true;
-        break;
-      }
-      try {
-        const n = await apagarMidiasDaDevolucao(db, id, opcoes.agora, mesesRetencaoMidia);
-        if (n > 0) {
-          devolucoes += 1;
-          total += n;
+
+  async function rodar(laco: LacoRetencao): Promise<{ registros: number; falhos: number }> {
+    const falhos = new Set<string>();
+    let registros = 0;
+    while (!acabouOTempo) {
+      const ids = await laco.selecionar([...falhos]);
+      if (ids.length === 0) break;
+      for (const id of ids) {
+        if (relogio() - inicio >= tempoMaximo) {
+          acabouOTempo = true;
+          break;
         }
-      } catch (erro) {
-        falhos.add(id);
-        console.error(JSON.stringify({ origem: 'worker', tarefa: 'midia.retencao', devolucao: id, mensagem: mensagemDoErro(erro) }));
+        try {
+          const n = await laco.apagar(id);
+          if (n > 0) {
+            registros += 1;
+            total += n;
+          }
+        } catch (erro) {
+          falhos.add(id);
+          console.error(JSON.stringify({ origem: 'worker', tarefa: 'midia.retencao', [laco.chave]: id, mensagem: mensagemDoErro(erro) }));
+        }
       }
     }
+    return { registros, falhos: falhos.size };
   }
-  if (falhos.size > 0) throw new Error(`Prazo de guarda: ${falhos.size} devolução(ões) não puderam ser limpas.`);
-  return { devolucoes, evidencias: total };
+
+  const devolucoes = await rodar({
+    chave: 'devolucao',
+    selecionar: (excluir) => devolucoesParaRetencao(db, opcoes.agora, mesesRetencaoMidia, rodada, { excluir }),
+    apagar: (id) => apagarMidiasDaDevolucao(db, id, opcoes.agora, mesesRetencaoMidia),
+  });
+  const retiradas = await rodar({
+    chave: 'retirada',
+    selecionar: (excluir) => retiradasParaRetencao(db, opcoes.agora, mesesRetencaoMidia, rodada, { excluir }),
+    apagar: (id) => apagarMidiasDaRetirada(db, id, opcoes.agora, mesesRetencaoMidia),
+  });
+  if (devolucoes.falhos > 0) throw new Error(`Prazo de guarda: ${devolucoes.falhos} devolução(ões) não puderam ser limpas.`);
+  if (retiradas.falhos > 0) throw new Error(`Prazo de guarda: ${retiradas.falhos} retirada(s) não puderam ser limpas.`);
+  return { devolucoes: devolucoes.registros, retiradas: retiradas.registros, evidencias: total };
 }
 
 /** LGPD (decisão 8): as linhas da planilha concluída há mais de 30 dias saem; o resumo fica. */

@@ -80,7 +80,9 @@ describe('autorizarEnvioChat (pelo despachante do upload)', () => {
     expect((await recusa(autorizarEnvio(db, meta(devA.id), 0, opA))).status).toBe(413);
     expect((await recusa(autorizarEnvio(db, meta(devA.id), 15 * 1024 * 1024 + 1, opA))).status).toBe(413);
     expect((await recusa(autorizarEnvio(db, meta(devA.id, { itemId: randomUUID() }), 1000, opA))).status).toBe(400);
-    expect((await recusa(autorizarEnvio(db, meta(devA.id, { devolucaoId: null, retiradaId: randomUUID() }), 1000, opA))).status).toBe(400);
+    // (E35) A foto do chat também pode ser da retirada do Full: com os dois donos é 400; retirada inexistente, o 404 de sempre.
+    expect((await recusa(autorizarEnvio(db, meta(devA.id, { retiradaId: randomUUID() }), 1000, opA))).status).toBe(400);
+    expect((await recusa(autorizarEnvio(db, meta(devA.id, { devolucaoId: null, retiradaId: randomUUID() }), 1000, opA))).status).toBe(404);
   });
 
   it('a foto do chat não substitui a anterior e não sobe a versão dos dados do pacote', async () => {

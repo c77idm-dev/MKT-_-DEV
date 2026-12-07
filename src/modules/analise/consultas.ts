@@ -10,6 +10,7 @@ import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
 import { ErroEmpresa, MENSAGEM_DEVOLUCAO_NAO_ENCONTRADA, type Escopo } from '@/modules/empresas/tipos';
 import { FOTOS_DO_PACOTE_V2, ROTULO_EVIDENCIA, type SituacaoProcessamento, type TipoEvidencia } from '@/modules/midia/dominio';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
+import { contagemParaDecidirRetiradas } from './consultas-retiradas';
 import { resumoDaDecisao, type ResumoDecisao } from './dominio';
 
 /** (extra, E34) Consultas da análise do Gestor (contrato §8.3). Listas e contagens sempre pelo Escopo da empresa. */
@@ -129,13 +130,16 @@ export async function filaDeAnalise(db: DbOuTx, escopo: Escopo, filtro: { urgent
   };
 }
 
-/** O atalho "N para decidir (bom ou problema)" da entrada do Gestor e as abas por empresa. */
+/**
+ * O atalho "N para decidir (bom ou problema)" da entrada do Gestor e as abas por empresa. (extra, E35) Soma as retiradas do
+ * Full aguardando a análise do Gestor.
+ */
 export async function contagemParaDecidir(db: DbOuTx, escopo: Escopo): Promise<number> {
   const [r] = await db
     .select({ n: count() })
     .from(devolucoes)
     .where(and(devolucaoNoEscopo(escopo), eq(devolucoes.status, 'AGUARDANDO_ANALISE')));
-  return r?.n ?? 0;
+  return (r?.n ?? 0) + (await contagemParaDecidirRetiradas(db, escopo));
 }
 
 // --- Detalhe da análise (painel de decisão). ---

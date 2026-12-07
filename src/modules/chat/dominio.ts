@@ -140,10 +140,18 @@ export function lerDepois(valor: string | null | undefined, agora: Date): Date |
   return data;
 }
 
-const CODIGO_DEVOLUCAO = /^DEV-\d{6,12}$/;
+const CODIGO_CONVERSA = /^(DEV|RF)-\d{6,12}$/;
 
-/** O código DEV-… da rota da conversa; fora do formato, null (a rota responde o mesmo 404). */
+/**
+ * O código da rota da conversa: DEV-… (devolução) ou, desde a E35, RF-… (retirada do Full). Fora do formato, null (a rota
+ * responde o mesmo 404).
+ */
 export function normalizarCodigoConversa(codigo: string): string | null {
   const limpo = codigo.trim().toUpperCase();
-  return CODIGO_DEVOLUCAO.test(limpo) ? limpo : null;
+  return CODIGO_CONVERSA.test(limpo) ? limpo : null;
+}
+
+/** (extra, E35) De quem é a conversa, pelo código já normalizado. */
+export function tipoDoCodigoConversa(codigo: string): 'devolucao' | 'retirada' {
+  return codigo.startsWith('RF-') ? 'retirada' : 'devolucao';
 }

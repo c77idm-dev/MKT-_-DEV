@@ -70,7 +70,8 @@ describe('ListaApagadas (E29)', () => {
     fireEvent.click(within(linha('DEV-000123')).getByRole('button', { name: 'Restaurar DEV-000123' }));
     await vi.waitFor(() => expect(screen.getByRole('status').textContent).toBe('DEV-000123 restaurada. Ela voltou para Aguardando NF.'));
     expect(restaurar).toHaveBeenCalledWith('devolucao', 'd1');
-    expect(document.activeElement).toBe(screen.getByRole('status'));
+    // O foco vem do efeito do MensagemSucesso, que o React roda depois de pintar: sob carga, um instante depois do texto.
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('status')));
     expect(screen.getByText('O pedido 123 também está na devolução DEV-000009, em andamento.')).toBeTruthy();
   });
 

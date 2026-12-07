@@ -11,7 +11,7 @@ import {
   criarUsuarioTeste,
   vincularUsuarioEmpresa,
 } from '../../../tests/helpers/fabricas';
-import { criarRetiradaTeste } from '../../../tests/helpers/fabricas-retiradas';
+import { criarRetiradaTeste, criarRetiradaV2, type EstadoRetiradaV2 } from '../../../tests/helpers/fabricas-retiradas';
 import {
   empresasDoUsuario,
   exigirAcessoDevolucao,
@@ -104,6 +104,46 @@ describe('vazamento entre empresas: funções do manifesto', () => {
     const f = FUNCOES_ESCOPADAS.find((x) => x.nome === 'idsDevolucoesNoEscopo')!;
     expect((await f.ids(db, await escopo(balde, gestor))).sort()).toEqual([solta.id, noBalde.id].sort());
     expect(await f.ids(db, await escopo(A, gestor))).toEqual([devA.id]);
+  });
+});
+
+describe('(extra, E35) retiradas do fluxo 2 em cada estado, espelhadas nas duas empresas', () => {
+  const ESTADOS: EstadoRetiradaV2[] = ['ABERTA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'CONFERIDA'];
+  const ontem = () => new Date(Date.now() - 36 * 60 * 60 * 1000);
+  let doA: Set<string>;
+  let doB: Set<string>;
+
+  beforeEach(async () => {
+    doA = new Set([retA.id]);
+    doB = new Set([retB.id]);
+    for (const situacao of ESTADOS) {
+      // Enviadas e decididas "ontem": entram também nos alertas (análise parada, decidida e não guardada).
+      const datas = { enviadaAnaliseEm: ontem(), analisadaEm: ontem() };
+      doA.add((await criarRetiradaV2(db, opA, { situacao, empresaId: A, gestor, ...datas })).id);
+      doB.add((await criarRetiradaV2(db, opB, { situacao, empresaId: B, gestor, ...datas })).id);
+    }
+  });
+
+  it.each(FUNCOES_ESCOPADAS.map((f) => [f.nome, f] as const))('%s: A e B disjuntos, e nenhuma retirada da outra empresa', async (_nome, f) => {
+    const vistoA = await f.ids(db, await escopo(A, gestor));
+    const vistoB = await f.ids(db, await escopo(B, gestor));
+    expect(vistoA.filter((id) => vistoB.includes(id) && id !== '')).toEqual([]);
+    expect(vistoA.filter((id) => doB.has(id))).toEqual([]);
+    expect(vistoB.filter((id) => doA.has(id))).toEqual([]);
+  });
+
+  it('idsRetiradasNoEscopo vê as v1 e as v2 de cada empresa, só elas', async () => {
+    const f = FUNCOES_ESCOPADAS.find((x) => x.nome === 'idsRetiradasNoEscopo')!;
+    expect(new Set(await f.ids(db, await escopo(A, opA)))).toEqual(doA);
+    expect(new Set(await f.ids(db, await escopo(B, opB)))).toEqual(doB);
+  });
+
+  it('acesso por id: a retirada v2 de B é "não encontrada" para o Operador de A, igual à inexistente', async () => {
+    const deB = [...doB].find((id) => id !== retB.id)!;
+    const fora = await exigirAcessoRetirada(db, opA, deB).catch((e) => e);
+    const inexistente = await exigirAcessoRetirada(db, opA, randomUUID()).catch((e) => e);
+    expect(fora).toBeInstanceOf(ErroEmpresa);
+    expect(fora.message).toBe(inexistente.message);
   });
 });
 

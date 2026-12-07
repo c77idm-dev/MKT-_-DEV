@@ -68,3 +68,24 @@ export function codigoConferido(valor: string): string | null {
   const codigo = valor.trim().toUpperCase();
   return CODIGO_DEVOLUCAO.test(codigo) ? codigo : null;
 }
+
+const CODIGO_DO_AVISO = /^(DEV|RF)-\d+$/;
+
+/**
+ * (extra, E35) O código dos avisos "enviada" e "guardada" (`?enviada=`, `?guardada=`): devolução (DEV-…) ou retirada do Full
+ * (RF-…). Só o código vem da URL; o texto é do sistema.
+ */
+export function codigoDoAviso(valor: string): string | null {
+  const codigo = valor.trim().toUpperCase();
+  return CODIGO_DO_AVISO.test(codigo) ? codigo : null;
+}
+
+/**
+ * (extra, E35) Depois de "Enviar para o Gestor analisar" e do "Guardei" da retirada do Full: o Operador volta à Bancada (da
+ * empresa da retirada) com o aviso; quem acompanha vai ao detalhe da retirada.
+ */
+export function destinoDepoisDaRetiradaV2(perfil: Perfil, codigo: string, aviso: 'enviada' | 'guardada', empresaId: string | null): string {
+  if (paginaInicial(perfil) !== '/bancada') return `/fluxo/retiradas-full/${codigo}`;
+  const empresa = empresaId ? `&empresa=${encodeURIComponent(empresaId)}` : '';
+  return `/bancada?${aviso}=${encodeURIComponent(codigo)}${empresa}`;
+}

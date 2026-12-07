@@ -11,6 +11,7 @@ import {
   ehFotoDoChat,
   ehFotoDoPacoteV2,
   tiposAceitosPorFluxo,
+  tiposAceitosRetiradaPorFluxo,
   ehTipoEvidencia,
 } from './dominio';
 
@@ -57,5 +58,26 @@ describe('vocabulário das evidências (nomes do PDF)', () => {
     expect(ehFoto('FOTO_4_CODIGO_SERIAL')).toBe(true);
     expect(ehFoto('VIDEO_PROVA')).toBe(false);
     expect(SITUACOES_PROCESSAMENTO).toEqual(['RECEBIDA', 'PROCESSANDO', 'PRONTA', 'FALHOU', 'APAGADA']);
+  });
+});
+
+describe('(extra, E35) tiposAceitosRetiradaPorFluxo: lista fechada por fluxo da retirada', () => {
+  it('v1: a etiqueta (sem item) e a foto opcional do item', () => {
+    expect(tiposAceitosRetiradaPorFluxo(1)).toEqual({ semItem: ['FOTO_1_ETIQUETA'], comItem: ['FOTO_3_PRODUTO'] });
+  });
+
+  it('v2: a etiqueta e o GUARDADO sem item; as 12 com item', () => {
+    expect(tiposAceitosRetiradaPorFluxo(2)).toEqual({ semItem: ['FOTO_1_ETIQUETA', 'GUARDADO'], comItem: [...FOTOS_DO_PACOTE_V2] });
+  });
+
+  it('nenhum fluxo aceita vídeo, EXTRA nem CHAT (o chat tem autorizador próprio); outro fluxo = nada', () => {
+    for (const f of [1, 2]) {
+      const { semItem, comItem } = tiposAceitosRetiradaPorFluxo(f);
+      for (const t of ['VIDEO_PROVA', 'EXTRA', 'CHAT', 'FOTO_2_EMBALAGEM', 'FOTO_4_CODIGO_SERIAL'] as const) {
+        expect([...semItem, ...comItem]).not.toContain(t);
+      }
+    }
+    expect(tiposAceitosRetiradaPorFluxo(0)).toEqual({ semItem: [], comItem: [] });
+    expect(tiposAceitosRetiradaPorFluxo(3)).toEqual({ semItem: [], comItem: [] });
   });
 });

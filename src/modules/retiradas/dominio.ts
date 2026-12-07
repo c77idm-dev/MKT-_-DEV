@@ -5,13 +5,38 @@
 
 import { DESTINOS_ITEM, MOTIVOS_ITEM, type DestinoItem, type MotivoItem } from '../devolucoes/dominio';
 
-export const SITUACOES_RETIRADA = ['ABERTA', 'CONFERIDA'] as const;
+/**
+ * (extra, E35) As duas situações do fluxo 2 entram no FIM (ordem física do enum `situacao_retirada_full`, migração 0027):
+ * ABERTA → AGUARDANDO_ANALISE (o Gestor decide) → AGUARDANDO_GUARDAR (o Operador guarda) → CONFERIDA (guardada).
+ */
+export const SITUACOES_RETIRADA = ['ABERTA', 'CONFERIDA', 'AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const;
 export type SituacaoRetirada = (typeof SITUACOES_RETIRADA)[number];
 
 export const ROTULO_SITUACAO_RETIRADA: Record<SituacaoRetirada, string> = {
   ABERTA: 'Aberta',
   CONFERIDA: 'Conferida',
+  AGUARDANDO_ANALISE: 'Aguardando análise do Gestor',
+  AGUARDANDO_GUARDAR: 'Aguardando guardar',
 };
+
+/** (extra, E35) Versão do processo da retirada (`retiradas_full.fluxo_versao`): 1 = antigo (E30), 2 = mesmo processo da devolução. */
+export const FLUXO_RETIRADA_ANTIGO = 1;
+export const FLUXO_RETIRADA_E35 = 2;
+export type FluxoRetirada = typeof FLUXO_RETIRADA_ANTIGO | typeof FLUXO_RETIRADA_E35;
+
+/** (extra, E35) Lê a chave do ambiente: só o texto "2" liga o fluxo novo; ausente, vazio ou qualquer outro valor fica no antigo. */
+export function lerFluxoDasRetiradas(valor: string | undefined): FluxoRetirada {
+  return valor?.trim() === String(FLUXO_RETIRADA_E35) ? FLUXO_RETIRADA_E35 : FLUXO_RETIRADA_ANTIGO;
+}
+
+/**
+ * (extra, E35) CHAVE: o fluxo em que as retiradas NOVAS nascem, lida da variável de ambiente do servidor
+ * `FLUXO_DAS_RETIRADAS` (separada da `FLUXO_DAS_NOVAS` das devoluções, D16). Sem a variável, ou com qualquer valor diferente
+ * de "2", vale 1 (antigo). Ligar: `FLUXO_DAS_RETIRADAS=2` no .env.producao e reiniciar web e worker; voltar: tirar a linha
+ * (as retiradas já criadas seguem no fluxo delas). O default da coluna no banco é 2, mas o código sempre grava o valor daqui
+ * (`criarRetirada`). Só o servidor usa este valor.
+ */
+export const FLUXO_DAS_RETIRADAS: FluxoRetirada = lerFluxoDasRetiradas(typeof process === 'undefined' ? undefined : process.env.FLUXO_DAS_RETIRADAS);
 
 export const QUANTIDADE_MAXIMA = 9999;
 export const TAMANHO_DESCRICAO = 120;
