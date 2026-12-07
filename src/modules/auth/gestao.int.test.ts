@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { sessoes, usuarios } from '@/db/schema';
+import { sessoes, usuarios, usuariosEmpresas } from '@/db/schema';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarEmpresaTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { autenticar } from './autenticar';
 import { alterarPerfil, criarUsuarioPeloGestor, definirAtivo, ErroGestaoUsuario, listarUsuarios } from './gestao';
 import { criarSessao, validarSessao } from './sessoes';
@@ -152,5 +152,47 @@ describe('Trava contra ficar sem Gestor', () => {
 
   it('dois Gestores se desativando ao mesmo tempo: um passa, o outro é recusado, sem deadlock', async () => {
     await corrida((alvo, ator) => definirAtivo(db, alvo.id, false, ator));
+  });
+});
+
+// (extra, 07/12) O Operador trabalha com todas as empresas: nasce vinculado a todas as ativas (o Gestor pode desmarcar depois).
+describe('Operador novo nasce com todas as empresas ativas (extra)', () => {
+  async function empresasDe(usuarioId: string): Promise<string[]> {
+    const linhas = await db.select({ id: usuariosEmpresas.empresaId }).from(usuariosEmpresas).where(eq(usuariosEmpresas.usuarioId, usuarioId));
+    return linhas.map((l) => l.id).sort();
+  }
+
+  it('vincula às empresas ativas, fora do balde "A classificar" e das inativas, e registra no histórico', async () => {
+    const a = await criarEmpresaTeste(db, { nome: 'Loja A' });
+    const b = await criarEmpresaTeste(db, { nome: 'Loja B' });
+    await criarEmpresaTeste(db, { nome: 'Loja Inativa', ativa: false });
+    await criarEmpresaTeste(db, { nome: 'A classificar', aClassificar: true });
+    const novo = await criarUsuarioPeloGestor(db, { nome: 'Otto', email: 'otto@empresa.com', senha: 'senha-otto-123', perfil: 'OPERADOR' }, gestor);
+    expect(await empresasDe(novo.id)).toEqual([a, b].sort());
+    expect(await listarEventos(db, 'usuario', novo.id)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ acao: 'usuario_empresas_alteradas', usuarioNome: gestor.nome })]),
+    );
+  });
+
+  it('Gestor e Fiscal não ganham vínculo (já veem todas pelo perfil)', async () => {
+    await criarEmpresaTeste(db, { nome: 'Loja A' });
+    const g = await criarUsuarioPeloGestor(db, { nome: 'Gil', email: 'gil@empresa.com', senha: 'senha-gil-1234', perfil: 'GESTOR' }, gestor);
+    const f = await criarUsuarioPeloGestor(db, { nome: 'Fia', email: 'fia@empresa.com', senha: 'senha-fia-1234', perfil: 'FISCAL' }, gestor);
+    expect(await empresasDe(g.id)).toEqual([]);
+    expect(await empresasDe(f.id)).toEqual([]);
+  });
+
+  it('quem vira Operador sem nenhuma empresa ganha todas as ativas; quem já tinha vínculo fica como estava', async () => {
+    const a = await criarEmpresaTeste(db, { nome: 'Loja A' });
+    const b = await criarEmpresaTeste(db, { nome: 'Loja B' });
+    const fiscal = await criarUsuarioPeloGestor(db, { nome: 'Fia', email: 'fia@empresa.com', senha: 'senha-fia-1234', perfil: 'FISCAL' }, gestor);
+    await alterarPerfil(db, fiscal.id, 'OPERADOR', gestor);
+    expect(await empresasDe(fiscal.id)).toEqual([a, b].sort());
+
+    const op = await criarUsuarioPeloGestor(db, { nome: 'Otto', email: 'otto@empresa.com', senha: 'senha-otto-123', perfil: 'OPERADOR' }, gestor);
+    await db.delete(usuariosEmpresas).where(eq(usuariosEmpresas.empresaId, b));
+    await alterarPerfil(db, op.id, 'FISCAL', gestor);
+    await alterarPerfil(db, op.id, 'OPERADOR', gestor);
+    expect(await empresasDe(op.id)).toEqual([a]);
   });
 });

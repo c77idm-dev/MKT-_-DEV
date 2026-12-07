@@ -3,13 +3,12 @@ import { entrar, entrarComo, semRolagemLateral } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
 /**
- * (E34) O Operador novo ainda não tem empresa (o Gestor libera depois, em Empresas do cartão): o login leva à tela
- * "Nenhuma empresa liberada", e não à Bancada.
+ * (extra, 07/12) O Operador trabalha com todas as empresas: nasce vinculado a todas as ativas e o login leva à Bancada.
+ * Sem nenhuma marcada (o Gestor desmarca em Empresas do cartão), ele cai em "Nenhuma empresa liberada".
  */
-async function entrarSemEmpresa(page: Page, usuario: { email: string; senha: string }) {
+async function entrarNaBancada(page: Page, usuario: { email: string; senha: string }) {
   await entrar(page, usuario);
-  await expect(page).toHaveURL(/\/empresa\/sem-empresa$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Nenhuma empresa liberada' })).toBeVisible();
+  await expect(page).toHaveURL(/\/bancada$/);
 }
 
 test('gestor cria, desativa, reativa e muda o perfil de um usuário; desativar encerra a sessão na hora', async ({ page, browser }, testInfo) => {
@@ -61,7 +60,9 @@ test('gestor cria, desativa, reativa e muda o perfil de um usuário; desativar e
 
   const contexto = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
   const paginaCarla = await contexto.newPage();
-  await entrarSemEmpresa(paginaCarla, { email, senha });
+  await entrarNaBancada(paginaCarla, { email, senha });
+  // Nasceu com as empresas ativas marcadas (a Empresa Teste dos e2e é uma delas).
+  await expect(cartao.getByRole('checkbox', { name: 'Empresa Teste' })).toBeChecked();
 
   // Desativar pede um segundo toque (confirmação) e avisa o resultado.
   // O primeiro toque pode chegar antes da hidratação (não faz nada); repete até o botão pedir a confirmação.
@@ -80,7 +81,7 @@ test('gestor cria, desativa, reativa e muda o perfil de um usuário; desativar e
   await cartao.getByRole('button', { name: `Reativar ${nome}` }).click();
   await expect(cartao).toContainText('Operador · Ativo');
   await expect(cartao.getByRole('status')).toHaveText(`${nome} reativado.`);
-  await entrarSemEmpresa(paginaCarla, { email, senha });
+  await entrarNaBancada(paginaCarla, { email, senha });
 
   await cartao.getByLabel(`Perfil de ${nome}`, { exact: true }).selectOption('FISCAL');
   await cartao.getByRole('button', { name: `Salvar perfil de ${nome}` }).click();
