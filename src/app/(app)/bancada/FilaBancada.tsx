@@ -5,7 +5,8 @@ import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, LINK_VOLTAR, VAZIO } from '@/componen
 import { FotoProduto } from '@/components/FotoProduto';
 import { Selo } from '@/components/Selo';
 import { formatarDataHora } from '@/lib/formatar';
-import { ehCartaoRetirada, type CartaoFila, type CartaoParaGuardar, type CartaoRetiradaFila, type DecisaoRetiradaFila, type FilaBancada as Fila } from '@/modules/bancada/fila';
+import { ehCartaoRetirada } from '@/modules/bancada/cartao-retirada';
+import type { CartaoFila, CartaoParaGuardar, CartaoRetiradaFila, DecisaoRetiradaFila, FilaBancada as Fila } from '@/modules/bancada/fila';
 import { ROTULO_DESTINO_PACOTE, type DestinoDoPacote } from '@/modules/conferencia/regras-v2';
 import { LIMITE_FOTOS_V2 } from '@/modules/midia/dominio';
 import type { TomSelo } from '@/modules/devolucoes/selos';

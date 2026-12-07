@@ -11,6 +11,7 @@ import { devolucaoNoEscopo, escopoDe, retiradaNoEscopo } from '@/modules/empresa
 import type { Empresa, Escopo } from '@/modules/empresas/tipos';
 import { FOTOS_DO_PACOTE_V2 } from '@/modules/midia/dominio';
 import { SELO_URGENTE } from '@/modules/mercado-livre/dominio';
+import { ehCartaoRetirada } from './cartao-retirada';
 import { selosDaBancada } from './dominio';
 
 /**
@@ -82,9 +83,7 @@ export type CartaoRetiradaFila = {
   vencida: boolean;
 };
 
-export function ehCartaoRetirada(c: object): c is CartaoRetiradaFila {
-  return (c as { tipo?: unknown }).tipo === 'RETIRADA';
-}
+export { ehCartaoRetirada };
 
 export type FilaBancada = {
   esperando: CartaoFila[];
