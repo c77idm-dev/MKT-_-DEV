@@ -97,17 +97,20 @@ describe('(E35) reabrirRetirada dos estados novos (fluxo 2)', () => {
     expect((await ultimoEvento(r.id, 'retirada_reaberta')).dados).toMatchObject({ antes: { situacao: 'CONFERIDA', guardadaPor: operador.id } });
   });
 
-  it('(revisão da integração) a foto do guardado sai ao reabrir: o próximo "Guardei" pede uma foto nova; o histórico guarda os hashes', async () => {
+  it('(M2) a foto do guardado fica como apagada ao reabrir, com o arquivo: o próximo "Guardei" pede foto nova; o histórico guarda os hashes', async () => {
     const r = await criarRetiradaV2(db, operador, { situacao: 'CONFERIDA' });
     const guardado = r.fotos.guardado!;
     const [antes] = await db.select().from(evidencias).where(eq(evidencias.id, guardado));
     await reabrirRetirada(db, r.id, gestor, AGORA);
-    expect(await db.select().from(evidencias).where(eq(evidencias.id, guardado))).toHaveLength(0);
-    // As outras fotos (etiqueta e as 12 de cada item) ficam.
-    expect((await db.select().from(evidencias).where(eq(evidencias.retiradaId, r.id))).length).toBeGreaterThan(0);
+    const [depois] = await db.select().from(evidencias).where(eq(evidencias.id, guardado));
+    // A prova do "Guardei" anterior não se perde: a linha fica APAGADA (fora das telas e do "Guardei") e o arquivo continua.
+    expect(depois).toMatchObject({ situacaoProcessamento: 'APAGADA', caminho: antes.caminho, sha256Final: antes.sha256Final });
+    // As outras fotos (etiqueta e as 12 de cada item) ficam como estavam.
+    const outras = await db.select().from(evidencias).where(eq(evidencias.retiradaId, r.id));
+    expect(outras.filter((e) => e.id !== guardado).every((e) => e.situacaoProcessamento !== 'APAGADA')).toBe(true);
     expect(await ultimoEvento(r.id, 'evidencia_removida')).toMatchObject({
       usuarioNome: gestor.nome,
-      dados: { evidenciaId: guardado, tipo: 'GUARDADO', sha256_original: antes.sha256Original, sha256_final: antes.sha256Final, reaberta: true },
+      dados: { evidenciaId: guardado, tipo: 'GUARDADO', sha256_original: antes.sha256Original, sha256_final: antes.sha256Final, reaberta: true, arquivoMantido: true },
     });
   });
 

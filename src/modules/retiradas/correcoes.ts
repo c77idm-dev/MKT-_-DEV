@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
@@ -9,8 +9,6 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { empresasPorId, exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { registrarEvento } from '@/modules/historico/eventos';
-import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
-import { apagarTemporario } from '@/modules/midia/temporarios';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import { validarDecisaoItem, type SituacaoRetirada } from './dominio';
 import { ErroRetirada } from './erros';
@@ -62,7 +60,7 @@ const iso = (d: Date | null) => d?.toISOString() ?? null;
  */
 export async function reabrirRetirada(db: Db, retiradaId: string, usuario: UsuarioSessao, agora: Date = new Date()): Promise<void> {
   exigirGestor(usuario, 'Só o Gestor reabre retiradas.');
-  const apagar = await db.transaction(async (tx): Promise<(typeof evidencias.$inferSelect)[]> => {
+  await db.transaction(async (tx) => {
     const r = await travar(tx, retiradaId, usuario);
     if (r.situacao === 'ABERTA') throw new ErroRetirada('Esta retirada já está Aberta.');
     const de: SituacaoRetirada = r.situacao;
@@ -96,7 +94,7 @@ export async function reabrirRetirada(db: Db, retiradaId: string, usuario: Usuar
         em: agora,
         dados: { antes: { situacao: de, concluidaEm: iso(r.concluidaEm) }, depois: { situacao: 'ABERTA', concluidaEm: null } },
       });
-      return [];
+      return;
     }
 
     const itens = await tx
@@ -123,11 +121,20 @@ export async function reabrirRetirada(db: Db, retiradaId: string, usuario: Usuar
       })
       .where(eq(retiradasFull.id, r.id));
     await tx.update(itensRetiradaFull).set({ destino: null, motivo: null }).where(eq(itensRetiradaFull.retiradaId, r.id));
-    // (revisão da integração) A foto do guardado era do "Guardei" que a reabertura desfaz: sai (linha agora, arquivo depois
-    // do commit), para o próximo "Guardei" pedir uma foto nova. O histórico guarda os hashes (`evidencia_removida`).
+    // (M2, revisão da E35) A foto do guardado era do "Guardei" que a reabertura desfaz: fica APAGADA (sai das telas e não vale
+    // para o próximo "Guardei", que pede foto nova), mas a linha e o arquivo continuam: é a prova de que o estoque foi guardado
+    // (como as fotos refeitas, R8). O prazo de guarda (D20) apaga o arquivo junto com as outras. O histórico guarda os hashes.
     const removidas = await tx
-      .delete(evidencias)
-      .where(and(eq(evidencias.retiradaId, r.id), eq(evidencias.tipo, 'GUARDADO'), eq(evidencias.origemChat, false)))
+      .update(evidencias)
+      .set({ situacaoProcessamento: 'APAGADA' })
+      .where(
+        and(
+          eq(evidencias.retiradaId, r.id),
+          eq(evidencias.tipo, 'GUARDADO'),
+          eq(evidencias.origemChat, false),
+          ne(evidencias.situacaoProcessamento, 'APAGADA'),
+        ),
+      )
       .returning();
     for (const e of removidas) {
       await registrarEvento(tx, {
@@ -136,7 +143,7 @@ export async function reabrirRetirada(db: Db, retiradaId: string, usuario: Usuar
         acao: 'evidencia_removida',
         usuarioId: usuario.id,
         em: agora,
-        dados: { evidenciaId: e.id, tipo: e.tipo, itemId: e.itemRetiradaId, sha256_original: e.sha256Original, sha256_final: e.sha256Final, reaberta: true },
+        dados: { evidenciaId: e.id, tipo: e.tipo, itemId: e.itemRetiradaId, sha256_original: e.sha256Original, sha256_final: e.sha256Final, reaberta: true, arquivoMantido: true },
       });
     }
     await registrarEvento(tx, {
@@ -166,12 +173,7 @@ export async function reabrirRetirada(db: Db, retiradaId: string, usuario: Usuar
         depois: { situacao: 'ABERTA' },
       },
     });
-    return removidas;
   });
-  for (const e of apagar) {
-    if (e.caminho && e.provedor) await armazenamentoDoProvedor(e.provedor).apagar(e.caminho).catch(() => undefined);
-    if (e.caminhoTemporario) await apagarTemporario(e.caminhoTemporario);
-  }
 }
 
 /**
