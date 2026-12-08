@@ -1,0 +1,1 @@
+ALTER TABLE "retiradas_full" ALTER COLUMN "fluxo_versao" SET DEFAULT 1;

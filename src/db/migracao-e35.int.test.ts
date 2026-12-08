@@ -40,15 +40,15 @@ describe('0027: enum, fluxo da retirada e chave', () => {
     expect(valores).toBe('{ABERTA,CONFERIDA,AGUARDANDO_ANALISE,AGUARDANDO_GUARDAR}');
   });
 
-  it('as novas nascem 2 pelo banco (default trocado depois do ADD COLUMN com 1); a fábrica antiga grava 1', async () => {
+  it('(M1, 0028) sem valor explícito, a retirada nasce 1 pelo banco: uma imagem antiga (que não grava a coluna) não cria v2 por engano; a fábrica antiga grava 1', async () => {
     const [{ column_default: padrao }] = await sql<{ column_default: string }[]>`
       select column_default from information_schema.columns where table_name = 'retiradas_full' and column_name = 'fluxo_versao'`;
-    expect(padrao).toBe('2');
+    expect(padrao).toBe('1');
     const [pelBanco] = await db
       .insert(retiradasFull)
       .values({ codigoEtiqueta: 'PELO-BANCO', recebidaEm: new Date(), empresaId: await empresaPadraoTeste(db) })
       .returning({ fluxo: retiradasFull.fluxoVersao });
-    expect(pelBanco.fluxo).toBe(2);
+    expect(pelBanco.fluxo).toBe(1);
     const antiga = await criarRetiradaTeste(db, operador, { itens: [{ descricao: 'Item', quantidade: 1 }] });
     expect((await db.select({ f: retiradasFull.fluxoVersao }).from(retiradasFull).where(eq(retiradasFull.id, antiga.id)))[0].f).toBe(1);
   });
