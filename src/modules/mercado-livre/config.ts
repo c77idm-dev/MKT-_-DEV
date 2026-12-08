@@ -72,12 +72,7 @@ export function chaveCriptografia(c: ConfigML): Buffer {
 export function faltasConfigML(c: ConfigML): string[] {
   if (c.modo === 'falso') return [];
   if (c.modo === 'bitbrain') return [...(c.bitbrainUrl ? [] : ['BITBRAIN_URL']), ...(c.bitbrainToken ? [] : ['BITBRAIN_TOKEN'])];
-  const faltas: string[] = [];
-  if (!c.clientId) faltas.push('ML_CLIENT_ID');
-  if (!c.clientSecret) faltas.push('ML_CLIENT_SECRET');
-  if (!c.redirectUri) faltas.push('ML_REDIRECT_URI');
-  if (!c.chaveBase64) faltas.push('CHAVE_CRIPTOGRAFIA');
-  return faltas;
+  return faltasConexaoDireta(c);
 }
 
 /** (extra) Conexão direta: o que falta, entre as quatro variáveis, para ligar uma conta direto ao ML. */
