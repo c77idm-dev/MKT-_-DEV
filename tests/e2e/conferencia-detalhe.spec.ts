@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ehCelular, entrarComo, recarregar, semRolagemLateral } from './apoio';
+import { abrirHistorico, ehCelular, entrarComo, recarregar, semRolagemLateral } from './apoio';
 import { esperarEnviada, fotoDeTeste, prepararConferencia } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -67,6 +67,8 @@ test('o Gestor vê quem está conferindo e libera a trava', async ({ page }, tes
   await secao.getByRole('button', { name: 'Liberar trava' }).click();
   await secao.getByRole('button', { name: 'Confirmar liberação' }).click();
   await expect(secao).toContainText('Aguardando conferência.');
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(page.getByText('Trava da conferência liberada pelo Gestor')).toBeVisible();
 });
 

@@ -4,6 +4,7 @@ import { devolucoes } from '../../src/db/schema';
 import { criarDevolucaoTeste, criarEmpresaTeste } from '../helpers/fabricas';
 import {
   abrirBusca,
+  abrirHistorico,
   aguardarHidratacao,
   codigoUnico,
   comBanco,
@@ -56,6 +57,8 @@ test('Gestor cadastra uma devolução à mão e acha pela Busca Avançada', asyn
   const codigo = page.url().split('/').pop() ?? '';
   await expect(page.getByRole('heading', { level: 1, name: codigo })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Itens (3 unidades)' })).toBeVisible();
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(page.getByText('Devolução cadastrada')).toBeVisible();
   await expect(page.getByText(rastreio, { exact: true })).toBeVisible();
   await semRolagemLateral(page);
@@ -200,6 +203,8 @@ test('gestor cancela uma devolução pendente no "Corrigir (Gestor) (extra)", co
   await expect(page.getByRole('status')).toHaveText('Devolução cancelada.');
   await expect(page.getByRole('status')).toBeFocused();
   await expect(page.getByRole('link', { name: '← Fluxo' })).toBeVisible();
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(page.getByText('Pendente de chegada → Cancelada')).toBeVisible();
   await expect(page.getByText('Motivo: Cliente desistiu da devolução')).toBeVisible();
   // Cancelada, o bloco do cancelamento some (o Corrigir continua, com o que vale para a cancelada).
@@ -229,6 +234,8 @@ test('gestor marca como extraviada: "Voltar" não envia, e só o "Sim" muda o st
   await lerPergunta(page);
   await bloco.getByRole('button', { name: 'Sim, marcar como extraviada' }).click();
   await expect(page.getByRole('status')).toHaveText('Devolução marcada como extraviada.');
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(page.getByText('Pendente de chegada → Extraviada')).toBeVisible();
   await expect(page.getByText('Motivo: Correios confirmaram o extravio')).toBeVisible();
   await semRolagemLateral(page);

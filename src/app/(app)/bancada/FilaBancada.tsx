@@ -161,7 +161,8 @@ export function FilaBancada({ fila }: { fila: Fila }) {
   const tituloEsperando = `Esperando conferência (${fila.totalEsperando})`;
   const nada = fila.continuar.length === 0 && fila.esperando.length === 0;
   return (
-    <div className="flex flex-col gap-6">
+    // (extra, 08/12) Em tela larga (xl), as quatro listas em duas colunas.
+    <div className="flex flex-col gap-6 xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-6">
       <section aria-labelledby="titulo-esperando" className="flex flex-col gap-2">
         <h2 id="titulo-esperando" className="text-base font-bold">
           {tituloEsperando}

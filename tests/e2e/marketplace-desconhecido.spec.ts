@@ -10,7 +10,7 @@ import { CANAIS, ROTULO_CANAL } from '../../src/modules/devolucoes/dominio';
 import { identificarDevolucao } from '../../src/modules/devolucoes/excecoes';
 import { criarNaoIdentificada } from '../../src/modules/devolucoes/recebimento';
 import { criarProdutoTeste, empresaPadraoTeste } from '../helpers/fabricas';
-import { abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirHistorico, abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { conferirDevolucao } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -156,6 +156,8 @@ test('o Gestor corrige o marketplace em Corrigir (Gestor), com o histórico', as
   await bloco.getByRole('button', { name: 'Salvar correções' }).click();
   await expect(page).toHaveURL(new RegExp(`/fluxo/devolucoes/${codigo}\\?ok=dados_corrigidos`));
   expect(await canalDe(rastreio)).toEqual({ canal: 'MAGALU', naoIdentificada: true, status: 'AGUARDANDO_CONFERENCIA' });
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(page.getByText('Dados corrigidos (Gestor)')).toBeVisible();
   await expect(page.getByText('Magalu', { exact: true }).first()).toBeVisible();
   // O formulário de identificar passa a trazer o canal corrigido.

@@ -12,7 +12,7 @@ import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { FLUXO_DAS_RETIRADAS, FLUXO_RETIRADA_E35 } from '../../src/modules/retiradas/dominio';
 import { hojeEmBrasilia } from '../../src/modules/volta-armazem/dominio';
 import { criarProdutoTeste } from '../helpers/fabricas';
-import { abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral } from './apoio';
+import { abrirHistorico, abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral } from './apoio';
 import { esperarEnviada, fotoDeTeste, ROTULOS_DAS_12_FOTOS, tirarFotoV2 } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -200,7 +200,8 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
   await expect(noHistorico).toBeVisible();
   await noHistorico.click();
   await expect(page).toHaveURL(new RegExp(`linha=${codigo}`));
-  const linhaDoTempo = page.getByTestId('secao-historico-retirada');
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  const linhaDoTempo = await abrirHistorico(page.getByTestId('secao-historico-retirada'));
   for (const rotulo of [
     'Retirada do Full registrada',
     'Retirada enviada para o Gestor analisar',
@@ -214,7 +215,7 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
   // Na página da retirada (Conferida): a linha do tempo e a conversa com as duas mensagens.
   await page.goto(`/fluxo/retiradas-full/${codigo}`);
   await expect(page.getByText('Conferida', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('secao-historico-retirada').getByText('Operador guardou a retirada no estoque').first()).toBeVisible();
+  await expect((await abrirHistorico(page.getByTestId('secao-historico-retirada'))).getByText('Operador guardou a retirada no estoque').first()).toBeVisible();
   const conversa = page.getByTestId('conversa-retirada');
   await expect(conversa.getByTestId('mensagem').filter({ hasText: 'grade solta' })).toBeVisible();
   await expect(conversa.getByTestId('mensagem').filter({ hasText: 'Pode guardar' })).toBeVisible();

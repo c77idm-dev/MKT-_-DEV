@@ -45,7 +45,8 @@ export default async function PaginaBancada({ searchParams }: { searchParams: Pr
   const guardada = codigoDoAviso(primeiroValor(params.guardada));
   const aviso = conferida ? mensagemConferida(conferida) : enviada ? mensagemEnviada(enviada) : guardada ? mensagemGuardada(guardada) : null;
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    // (extra, 08/12) No computador (lg), mais larga: o "Chegou um pacote" à esquerda e a fila à direita.
+    <div className="mx-auto flex w-full max-w-md flex-col gap-4 lg:max-w-6xl">
       <RegistrarServiceWorker />
       {pode(usuario.perfil, 'acompanhar') && (
         <Link href="/fluxo" className={`${LINK_VOLTAR} -mb-2 self-start`}>
@@ -59,8 +60,13 @@ export default async function PaginaBancada({ searchParams }: { searchParams: Pr
       <AbasEmpresa empresas={abas} ativaId={ativa.id} contagem={contagem} />
       {aviso && <MensagemSucesso texto={aviso} />}
       {aviso && <TirarConferidaDaUrl />}
-      <FormularioRecebimento empresaId={ativa.id} empresas={paraReceber.map((e) => ({ id: e.id, nome: e.nome }))} />
-      <FilaBancada fila={fila} />
+      {/* (extra, 08/12) Abaixo de lg os dois divs são `contents`: o celular fica como era. */}
+      <div className="contents lg:grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-start lg:gap-8">
+        <div className="contents lg:flex lg:flex-col lg:gap-4">
+          <FormularioRecebimento empresaId={ativa.id} empresas={paraReceber.map((e) => ({ id: e.id, nome: e.nome }))} />
+        </div>
+        <FilaBancada fila={fila} />
+      </div>
     </div>
   );
 }

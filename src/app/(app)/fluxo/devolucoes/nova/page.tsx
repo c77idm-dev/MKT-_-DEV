@@ -11,7 +11,8 @@ export default async function PaginaNovaDevolucao() {
   // (E29) Só o Gestor cria devolução; o Operador vai para a Bancada.
   await exigirOuBancada('cadastrar_devolucoes');
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    // (extra, 08/12) No computador (lg), mais larga: os campos em duas colunas.
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-3 lg:max-w-4xl">
       <Link href="/fluxo/etapa/1" className={LINK_VOLTAR}>
         ← {ETAPAS[0].titulo}
       </Link>

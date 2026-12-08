@@ -50,7 +50,7 @@ export default async function PaginaContestacao({ params, searchParams }: Props)
   const video = modoBitbrain && podeEditar ? await linkDoVideoDeProva(obterDb(), c.devolucaoId) : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 lg:max-w-5xl">
       <div className="flex flex-col gap-1">
         <Link href={`/contestacoes?status=${c.status}`} className={LINK_VOLTAR}>
           ← Contestações ML

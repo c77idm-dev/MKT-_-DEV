@@ -13,7 +13,8 @@ export default async function PaginaNovoProduto() {
   await exigirPermissao('gerir_catalogo');
   const fornecedores = await opcoesFornecedores(obterDb());
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    // (extra, 08/12) No computador (lg), mais larga: os campos em duas colunas.
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-3 lg:max-w-4xl">
       <Link href="/cadastros/produtos" className={LINK_VOLTAR}>
         ← Produtos
       </Link>

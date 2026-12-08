@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AbrirPorAncora } from '@/components/AbrirPorAncora';
+import { HistoricoRecolhido } from '@/components/HistoricoRecolhido';
 import type { EvidenciaServidor } from '@/components/conferencia/estadoSlot';
 import { ALERTA_ATENCAO, CARTAO, LINK_VOLTAR, ROTULO } from '@/components/estilos';
 import { MensagemSucesso } from '@/components/MensagemSucesso';
@@ -220,7 +221,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
 
   if (modo) {
     return (
-      <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+      // (extra, 08/12) No computador (lg), mais larga: a TelaRetiradaV2 vira duas colunas.
+      <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-6xl">
         <RegistrarServiceWorker />
         {cabecalho}
         <TelaRetiradaV2
@@ -258,8 +260,11 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao, criarEDarChegada: criarPeloPedidoMLEtiquetaAmarelaAcao },
           }}
         />
-        {modo !== 'aberta' && <SecaoLinhaDoTempoRetirada retiradaId={r.id} codigo={r.codigo} />}
-        {conversa}
+        {/* (extra, 08/12) No computador, o histórico e a conversa lado a lado; abaixo de lg o div é `contents`. */}
+        <div className="contents lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-8">
+          {modo !== 'aberta' && <SecaoLinhaDoTempoRetirada retiradaId={r.id} codigo={r.codigo} />}
+          {conversa}
+        </div>
         {corrigir}
       </div>
     );
@@ -272,73 +277,80 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     const fotoGuardado = r.evidencias.find((e) => e.tipo === 'GUARDADO' && valida(e));
     const unidades = r.itens.reduce((n, i) => n + i.quantidade, 0);
     return (
-      <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+      // (extra, 08/12) No computador (lg), mais larga; os itens em duas colunas.
+      <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-5xl">
         {cabecalho}
         <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">Isto não é devolução: é mercadoria da empresa voltando do Full.</p>
-        <section aria-labelledby="titulo-dados" className={CARTAO}>
-          <h2 id="titulo-dados" className="sr-only">
-            Dados da retirada
-          </h2>
-          <dl className="flex flex-col gap-3">
-            <Dado rotulo="Recebida em">{formatarDataHora(r.recebidaEm)}</Dado>
-            <Dado rotulo="Recebida por">{r.recebidaPorNome ?? 'usuário removido'}</Dado>
-            {processo.enviadaAnaliseEm && <Dado rotulo="Enviada ao Gestor em">{formatarDataHora(processo.enviadaAnaliseEm)}</Dado>}
-            {processo.analisadaEm && (
-              <Dado rotulo="Decidida">{`${formatarDataHora(processo.analisadaEm)}${processo.analisadaPorNome ? ` por ${processo.analisadaPorNome}` : ''}`}</Dado>
-            )}
-            {processo.analiseObservacao && <Dado rotulo="Observação do Gestor">{processo.analiseObservacao}</Dado>}
-            {processo.guardadaEm && (
-              <Dado rotulo="Guardada">{`${formatarDataHora(processo.guardadaEm)}${processo.guardadaPorNome ? ` por ${processo.guardadaPorNome}` : ''}`}</Dado>
-            )}
-            {!processo.guardadaEm && r.concluidaEm && <Dado rotulo="Conferida em">{formatarDataHora(r.concluidaEm)}</Dado>}
-            <Dado rotulo="Foto da etiqueta">
-              {fotoEtiqueta ? <Foto url={links.get(fotoEtiqueta.id)} alt={`Foto da etiqueta ${r.codigoEtiqueta}`} /> : 'Sem foto'}
-            </Dado>
-            {fotoGuardado && (
-              <Dado rotulo={ROTULO_EVIDENCIA.GUARDADO}>
-                <Foto url={links.get(fotoGuardado.id)} alt={`${ROTULO_EVIDENCIA.GUARDADO} ${r.codigo}`} />
-              </Dado>
-            )}
-          </dl>
-        </section>
-        {mostraOperar ? (
-          <section aria-labelledby="titulo-itens" className="flex flex-col gap-3">
-            <h2 id="titulo-itens" className="text-base font-bold">
-              Itens ({unidades})
+        {/* (extra, 08/12) No computador, os dados numa coluna estreita e os itens (ou a análise) ao lado; abaixo de lg o div é `contents`. */}
+        <div className="contents lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start lg:gap-x-8">
+          <section aria-labelledby="titulo-dados" className={CARTAO}>
+            <h2 id="titulo-dados" className="sr-only">
+              Dados da retirada
             </h2>
-            {r.itens.length === 0 && <p className="text-sm text-texto-2">Nenhum produto bipado.</p>}
-            {r.itens.map((item, n) => {
-              const rotulo = rotuloDoItemRetirada(n + 1, { sku: item.sku, descricao: item.descricao });
-              const fotos = r.evidencias.filter((e) => e.itemId === item.id && valida(e) && (FOTOS_DO_PACOTE_V2 as readonly string[]).includes(e.tipo));
-              return (
-                <article key={item.id} aria-labelledby={`item-${item.id}`} className={`${CARTAO} flex flex-col gap-2`}>
-                  <p className="text-[13px] font-semibold text-texto-2">{rotulo}</p>
-                  <h3 id={`item-${item.id}`} className="min-w-0 break-words text-base font-bold">
-                    {item.descricao}
-                  </h3>
-                  <p className="break-all font-mono text-[13px] text-texto-2">
-                    {item.sku ? `${item.sku} · ` : ''}EAN {item.eanLido ?? '—'}
-                  </p>
-                  <p className="text-[15px]">
-                    Quantidade: <span className="font-bold">{item.quantidade}</span>
-                    {semDefeito.has(item.id) && <span className="text-texto-2"> · sem defeito</span>}
-                  </p>
-                  <div className="flex flex-col gap-1" data-testid={`destino-${item.id}`}>
-                    <span className="w-fit">
-                      {item.destino ? <SeloDestino destino={item.destino} /> : <Selo texto="Aguardando a decisão do Gestor" tom="atencao" />}
-                    </span>
-                    {item.destino === 'PROBLEMA' && item.motivo && <p className="text-sm">Motivo: {ROTULO_MOTIVO[item.motivo]}</p>}
-                  </div>
-                  <Fotos fotos={fotos} links={links} rotulo={`do ${rotulo.charAt(0).toLowerCase()}${rotulo.slice(1)}`} />
-                </article>
-              );
-            })}
+            <dl className="flex flex-col gap-3">
+              <Dado rotulo="Recebida em">{formatarDataHora(r.recebidaEm)}</Dado>
+              <Dado rotulo="Recebida por">{r.recebidaPorNome ?? 'usuário removido'}</Dado>
+              {processo.enviadaAnaliseEm && <Dado rotulo="Enviada ao Gestor em">{formatarDataHora(processo.enviadaAnaliseEm)}</Dado>}
+              {processo.analisadaEm && (
+                <Dado rotulo="Decidida">{`${formatarDataHora(processo.analisadaEm)}${processo.analisadaPorNome ? ` por ${processo.analisadaPorNome}` : ''}`}</Dado>
+              )}
+              {processo.analiseObservacao && <Dado rotulo="Observação do Gestor">{processo.analiseObservacao}</Dado>}
+              {processo.guardadaEm && (
+                <Dado rotulo="Guardada">{`${formatarDataHora(processo.guardadaEm)}${processo.guardadaPorNome ? ` por ${processo.guardadaPorNome}` : ''}`}</Dado>
+              )}
+              {!processo.guardadaEm && r.concluidaEm && <Dado rotulo="Conferida em">{formatarDataHora(r.concluidaEm)}</Dado>}
+              <Dado rotulo="Foto da etiqueta">
+                {fotoEtiqueta ? <Foto url={links.get(fotoEtiqueta.id)} alt={`Foto da etiqueta ${r.codigoEtiqueta}`} /> : 'Sem foto'}
+              </Dado>
+              {fotoGuardado && (
+                <Dado rotulo={ROTULO_EVIDENCIA.GUARDADO}>
+                  <Foto url={links.get(fotoGuardado.id)} alt={`${ROTULO_EVIDENCIA.GUARDADO} ${r.codigo}`} />
+                </Dado>
+              )}
+            </dl>
           </section>
-        ) : (
-          <SecaoAnaliseRetirada retiradaId={r.id} codigo={r.codigo} />
-        )}
-        <SecaoLinhaDoTempoRetirada retiradaId={r.id} codigo={r.codigo} />
-        {conversa}
+          {mostraOperar ? (
+            <section aria-labelledby="titulo-itens" className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
+              <h2 id="titulo-itens" className="text-base font-bold lg:col-span-2">
+                Itens ({unidades})
+              </h2>
+              {r.itens.length === 0 && <p className="text-sm text-texto-2 lg:col-span-2">Nenhum produto bipado.</p>}
+              {r.itens.map((item, n) => {
+                const rotulo = rotuloDoItemRetirada(n + 1, { sku: item.sku, descricao: item.descricao });
+                const fotos = r.evidencias.filter((e) => e.itemId === item.id && valida(e) && (FOTOS_DO_PACOTE_V2 as readonly string[]).includes(e.tipo));
+                return (
+                  <article key={item.id} aria-labelledby={`item-${item.id}`} className={`${CARTAO} flex flex-col gap-2`}>
+                    <p className="text-[13px] font-semibold text-texto-2">{rotulo}</p>
+                    <h3 id={`item-${item.id}`} className="min-w-0 break-words text-base font-bold">
+                      {item.descricao}
+                    </h3>
+                    <p className="break-all font-mono text-[13px] text-texto-2">
+                      {item.sku ? `${item.sku} · ` : ''}EAN {item.eanLido ?? '—'}
+                    </p>
+                    <p className="text-[15px]">
+                      Quantidade: <span className="font-bold">{item.quantidade}</span>
+                      {semDefeito.has(item.id) && <span className="text-texto-2"> · sem defeito</span>}
+                    </p>
+                    <div className="flex flex-col gap-1" data-testid={`destino-${item.id}`}>
+                      <span className="w-fit">
+                        {item.destino ? <SeloDestino destino={item.destino} /> : <Selo texto="Aguardando a decisão do Gestor" tom="atencao" />}
+                      </span>
+                      {item.destino === 'PROBLEMA' && item.motivo && <p className="text-sm">Motivo: {ROTULO_MOTIVO[item.motivo]}</p>}
+                    </div>
+                    <Fotos fotos={fotos} links={links} rotulo={`do ${rotulo.charAt(0).toLowerCase()}${rotulo.slice(1)}`} />
+                  </article>
+                );
+              })}
+            </section>
+          ) : (
+            <SecaoAnaliseRetirada retiradaId={r.id} codigo={r.codigo} />
+          )}
+        </div>
+        {/* (extra, 08/12) No computador, o histórico e a conversa lado a lado; abaixo de lg o div é `contents`. */}
+        <div className="contents lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-8">
+          <SecaoLinhaDoTempoRetirada retiradaId={r.id} codigo={r.codigo} />
+          {conversa}
+        </div>
         {corrigir}
       </div>
     );
@@ -346,7 +358,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
 
   if (aberta && mostraOperar) {
     return (
-      <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+      // (extra, 08/12) Fluxo antigo: um pouco mais larga no computador (lg).
+      <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-3xl">
         <RegistrarServiceWorker />
         {cabecalho}
         <TelaRetirada
@@ -375,67 +388,69 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   const eventos = await listarEventos(db, 'retirada_full', r.id);
   const unidades = r.itens.reduce((n, i) => n + i.quantidade, 0);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    // (extra, 08/12) No computador (lg), mais larga; os itens em duas colunas.
+    <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-5xl">
       {cabecalho}
       {/* (E36) A instrução de conferir é para o Operador; o Gestor e o Fiscal só veem que não é devolução. */}
       <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">
         {mostraOperar ? 'Isto não é devolução. Confira os itens e guarde no estoque.' : 'Isto não é devolução: é mercadoria da empresa voltando do Full.'}
       </p>
-      <section aria-labelledby="titulo-dados" className={CARTAO}>
-        <h2 id="titulo-dados" className="sr-only">
-          Dados da retirada
-        </h2>
-        <dl className="flex flex-col gap-3">
-          <Dado rotulo="Recebida em">{formatarDataHora(r.recebidaEm)}</Dado>
-          <Dado rotulo="Recebida por">{r.recebidaPorNome ?? 'usuário removido'}</Dado>
-          {r.concluidaEm && <Dado rotulo="Conferida em">{formatarDataHora(r.concluidaEm)}</Dado>}
-          <Dado rotulo="Foto da etiqueta">
-            {fotoEtiqueta ? <Foto url={links.get(fotoEtiqueta.id)} alt={`Foto da etiqueta ${r.codigoEtiqueta}`} /> : 'Sem foto'}
-          </Dado>
-        </dl>
-      </section>
-      <section aria-labelledby="titulo-itens" className="flex flex-col gap-3">
-        <h2 id="titulo-itens" className="text-base font-bold">
-          Itens ({unidades})
-        </h2>
-        {r.itens.length === 0 && <p className="text-sm text-texto-2">Nenhum produto bipado.</p>}
-        {r.itens.map((item) => {
-          const foto = r.evidencias.find((e) => e.itemId === item.id && e.situacao !== 'FALHOU');
-          return (
-            <article key={item.id} aria-labelledby={`item-${item.id}`} className={`${CARTAO} flex flex-col gap-2`}>
-              <div className="flex items-start justify-between gap-2">
-                <h3 id={`item-${item.id}`} className="min-w-0 break-words text-base font-bold">
-                  {item.descricao}
-                </h3>
-                {item.semCadastro && (
-                  <span className="shrink-0 whitespace-nowrap">
-                    <Selo texto="sem cadastro" tom="atencao" />
+      {/* (extra, 08/12) No computador, os dados numa coluna estreita e os itens ao lado; abaixo de lg o div é `contents`. */}
+      <div className="contents lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start lg:gap-x-8">
+        <section aria-labelledby="titulo-dados" className={CARTAO}>
+          <h2 id="titulo-dados" className="sr-only">
+            Dados da retirada
+          </h2>
+          <dl className="flex flex-col gap-3">
+            <Dado rotulo="Recebida em">{formatarDataHora(r.recebidaEm)}</Dado>
+            <Dado rotulo="Recebida por">{r.recebidaPorNome ?? 'usuário removido'}</Dado>
+            {r.concluidaEm && <Dado rotulo="Conferida em">{formatarDataHora(r.concluidaEm)}</Dado>}
+            <Dado rotulo="Foto da etiqueta">
+              {fotoEtiqueta ? <Foto url={links.get(fotoEtiqueta.id)} alt={`Foto da etiqueta ${r.codigoEtiqueta}`} /> : 'Sem foto'}
+            </Dado>
+          </dl>
+        </section>
+        <section aria-labelledby="titulo-itens" className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
+          <h2 id="titulo-itens" className="text-base font-bold lg:col-span-2">
+            Itens ({unidades})
+          </h2>
+          {r.itens.length === 0 && <p className="text-sm text-texto-2 lg:col-span-2">Nenhum produto bipado.</p>}
+          {r.itens.map((item) => {
+            const foto = r.evidencias.find((e) => e.itemId === item.id && e.situacao !== 'FALHOU');
+            return (
+              <article key={item.id} aria-labelledby={`item-${item.id}`} className={`${CARTAO} flex flex-col gap-2`}>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 id={`item-${item.id}`} className="min-w-0 break-words text-base font-bold">
+                    {item.descricao}
+                  </h3>
+                  {item.semCadastro && (
+                    <span className="shrink-0 whitespace-nowrap">
+                      <Selo texto="sem cadastro" tom="atencao" />
+                    </span>
+                  )}
+                </div>
+                <p className="break-all font-mono text-[13px] text-texto-2">
+                  {item.sku ? `${item.sku} · ` : ''}EAN {item.eanLido ?? '—'}
+                </p>
+                <p className="text-[15px]">
+                  Quantidade: <span className="font-bold">{item.quantidade}</span>
+                </p>
+                {/* (extra, E30) O que o Operador decidiu: o destino, o motivo e a observação. */}
+                <div className="flex flex-col gap-1" data-testid={`destino-${item.id}`}>
+                  <span className="w-fit">
+                    {item.destino ? <SeloDestino destino={item.destino} /> : <Selo texto="Destino não decidido" tom="atencao" />}
                   </span>
-                )}
-              </div>
-              <p className="break-all font-mono text-[13px] text-texto-2">
-                {item.sku ? `${item.sku} · ` : ''}EAN {item.eanLido ?? '—'}
-              </p>
-              <p className="text-[15px]">
-                Quantidade: <span className="font-bold">{item.quantidade}</span>
-              </p>
-              {/* (extra, E30) O que o Operador decidiu: o destino, o motivo e a observação. */}
-              <div className="flex flex-col gap-1" data-testid={`destino-${item.id}`}>
-                <span className="w-fit">
-                  {item.destino ? <SeloDestino destino={item.destino} /> : <Selo texto="Destino não decidido" tom="atencao" />}
-                </span>
-                {item.destino === 'PROBLEMA' && item.motivo && <p className="text-sm">Motivo: {ROTULO_MOTIVO[item.motivo]}</p>}
-                {item.observacao && <p className="break-words text-sm text-texto-2">Observação: {item.observacao}</p>}
-              </div>
-              {foto && <Foto url={links.get(foto.id)} alt={`Foto do item ${item.descricao}`} />}
-            </article>
-          );
-        })}
-      </section>
-      <section aria-labelledby="titulo-historico" className={CARTAO}>
-        <h2 id="titulo-historico" className="mb-3 text-base font-bold">
-          Histórico
-        </h2>
+                  {item.destino === 'PROBLEMA' && item.motivo && <p className="text-sm">Motivo: {ROTULO_MOTIVO[item.motivo]}</p>}
+                  {item.observacao && <p className="break-words text-sm text-texto-2">Observação: {item.observacao}</p>}
+                </div>
+                {foto && <Foto url={links.get(foto.id)} alt={`Foto do item ${item.descricao}`} />}
+              </article>
+            );
+          })}
+        </section>
+      </div>
+      {/* (extra, 08/12) Recolhido: toca em "Histórico (N)" para ver. */}
+      <HistoricoRecolhido idTitulo="titulo-historico" titulo="Histórico" total={eventos.length}>
         <ol className="flex flex-col gap-3">
           {eventos.map((e) => (
             <li key={e.id} className="flex flex-col text-sm">
@@ -450,7 +465,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             </li>
           ))}
         </ol>
-      </section>
+      </HistoricoRecolhido>
       {conversa}
       {corrigir}
     </div>

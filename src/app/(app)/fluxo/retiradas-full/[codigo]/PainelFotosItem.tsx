@@ -86,7 +86,8 @@ export function PainelFotosItem({
   return (
     <div ref={painelRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-titulo`} className="fixed inset-0 z-50 flex flex-col bg-fundo">
       <div className="flex-1 overflow-y-auto px-4 pb-4 pt-4">
-        <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+        {/* (extra, 08/12) No computador (lg), o painel usa a largura: oito fotos por linha. */}
+        <div className="mx-auto flex w-full max-w-md flex-col gap-4 lg:max-w-5xl">
           <div className="flex flex-col gap-1">
             <h2 id={`${id}-titulo`} ref={tituloRef} tabIndex={-1} className="text-lg font-bold outline-none">
               {`Fotos do ${rotulo.charAt(0).toLowerCase()}${rotulo.slice(1)}`}
@@ -101,6 +102,7 @@ export function PainelFotosItem({
           </ul>
           {aviso && <p className="rounded-lg bg-destaque-suave px-3 py-2 text-sm font-medium text-destaque">{aviso}</p>}
           <GradeFotos12
+            largaNoPc
             estadoDe={estadoDe}
             baixaResolucao={baixaResolucao}
             desabilitada={desabilitado}

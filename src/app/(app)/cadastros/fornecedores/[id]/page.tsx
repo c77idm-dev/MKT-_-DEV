@@ -17,7 +17,8 @@ export default async function PaginaEditarFornecedor({ params }: { params: Promi
   const f = await obterFornecedor(obterDb(), id);
   if (!f) notFound();
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    // (extra, 08/12) No computador (lg), mais larga: os campos em duas colunas.
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-3 lg:max-w-4xl">
       <Link href="/cadastros/fornecedores" className={LINK_VOLTAR}>
         ← Fornecedores
       </Link>

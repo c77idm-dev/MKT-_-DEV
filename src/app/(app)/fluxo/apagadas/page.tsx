@@ -35,7 +35,7 @@ export default async function PaginaApagadas({ searchParams }: { searchParams: P
     href: i.tipo === 'devolucao' ? `/fluxo/devolucoes/${i.codigo}` : `/fluxo/retiradas-full/${i.codigo}`,
   }));
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 lg:max-w-4xl">
       <Link href="/fluxo" className={LINK_VOLTAR}>
         ← Fluxo
       </Link>

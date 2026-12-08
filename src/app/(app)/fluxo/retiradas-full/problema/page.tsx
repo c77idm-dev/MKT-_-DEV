@@ -33,7 +33,8 @@ export default async function PaginaProblemaRetiradas({ searchParams }: { search
   if (codigo) filtros.codigo = codigo;
   const filtrado = Boolean(motivo || codigo);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    // (extra, 08/12) No computador (lg), mais larga: o filtro numa linha e a lista em duas colunas.
+    <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-5xl">
       <Link href="/fluxo/retiradas-full" className={LINK_VOLTAR}>
         ← Retiradas do Full
       </Link>
@@ -45,7 +46,7 @@ export default async function PaginaProblemaRetiradas({ searchParams }: { search
         </p>
       </div>
       {/* A chave refaz os campos quando o filtro muda (o "Limpar" é navegação do cliente: sem ela os campos guardariam o valor antigo). */}
-      <form key={`${motivo}|${codigo}`} method="get" className={`${CARTAO} flex flex-col gap-3`} aria-label="Filtrar">
+      <form key={`${motivo}|${codigo}`} method="get" className={`${CARTAO} flex flex-col gap-3 lg:grid lg:grid-cols-[1fr_1fr_auto] lg:items-end`} aria-label="Filtrar">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="filtro-motivo" className={ROTULO}>
             Motivo
@@ -82,7 +83,7 @@ export default async function PaginaProblemaRetiradas({ searchParams }: { search
       {itens.length === 0 ? (
         <p className={VAZIO}>{filtrado ? 'Nenhum item com esse filtro.' : 'Nenhum item no Estoque Problema das retiradas.'}</p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-2 lg:grid lg:grid-cols-2">
           {itens.map((i) => (
             <li key={i.itemId}>
               <article aria-labelledby={`problema-${i.itemId}`} className={`${CARTAO} flex flex-col gap-1.5 p-3`}>

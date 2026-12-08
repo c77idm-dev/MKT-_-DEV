@@ -60,7 +60,7 @@ export function FormularioContestacao({ acao, motivo, mensagem, limiteMensagem, 
         {fotos.length === 0 ? (
           <p className="text-sm text-texto-2">Nenhuma foto desta devolução.</p>
         ) : (
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             {fotos.map((f) => (
               <li key={f.id}>
                 <label className="flex cursor-pointer flex-col gap-1 rounded-lg border border-borda bg-superficie p-2 has-[:checked]:border-destaque">

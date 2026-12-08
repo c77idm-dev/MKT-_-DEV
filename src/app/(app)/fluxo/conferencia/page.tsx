@@ -15,7 +15,8 @@ export default async function PaginaConferirPacote() {
   // (revisão da E29) O Operador não abre a etapa 2: o "voltar" dele é a Bancada.
   const voltar = voltarPara(usuario.perfil, { href: '/fluxo/etapa/2', rotulo: 'Pedidos Chegados - Aguardando Conferência' });
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    // (extra, 08/12) Mais larga no computador (lg).
+    <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-2xl">
       <RegistrarServiceWorker />
       <Link href={voltar.href} className={`${LINK_VOLTAR} self-start`}>
         ← {voltar.rotulo}

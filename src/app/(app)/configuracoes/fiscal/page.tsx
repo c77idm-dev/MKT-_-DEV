@@ -48,7 +48,8 @@ export default async function PaginaConfiguracaoFiscal({ searchParams }: { searc
     .join(', ');
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    // (extra, 08/12) No computador (lg), mais larga (os dados da empresa em duas colunas).
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 lg:max-w-5xl">
       <div className="flex flex-col gap-1">
         <Link href={podeEditar ? '/configuracoes' : '/fluxo/etapa/4'} className={LINK_VOLTAR}>
           {podeEditar ? '← Configurações' : '← Destinação Fiscal e Estoque'}
@@ -125,7 +126,7 @@ export default async function PaginaConfiguracaoFiscal({ searchParams }: { searc
           CFOP, CST/CSOSN e natureza de cada nota. Os valores sugeridos (spec §8.3) só valem depois de salvos, e o contador valida antes.
         </p>
         {!regime && <p className={ALERTA_ATENCAO}>Escolha o regime tributário nos dados da empresa: ele define se o ICMS usa CSOSN ou CST.</p>}
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           {regras.map((r) => (
             <li key={`${r.tipoNota}-${r.operacao}`}>
               <Link href={`/configuracoes/fiscal/regras/${r.tipoNota}/${r.operacao}`} className={ITEM_LISTA}>

@@ -15,7 +15,7 @@ export default async function PaginaImportar({ params }: { params: Promise<{ tip
   if (!def) notFound();
   await exigirDaImportacao(def);
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 lg:max-w-4xl">
       <Link href={def.voltarPara} className={LINK_VOLTAR}>
         ← {def.rotuloVoltar}
       </Link>

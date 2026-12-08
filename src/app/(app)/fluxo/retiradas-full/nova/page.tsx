@@ -9,7 +9,8 @@ export const metadata: Metadata = { title: 'Retirada do Full · Gestão de Devol
 export default async function PaginaNovaRetirada() {
   await exigirPermissao('operar_devolucoes');
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    // (extra, 08/12) Um pouco mais larga no computador (lg).
+    <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-2xl">
       <Link href="/bancada" className={LINK_VOLTAR}>
         ← Bancada
       </Link>

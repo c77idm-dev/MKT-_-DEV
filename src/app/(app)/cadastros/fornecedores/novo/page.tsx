@@ -25,7 +25,8 @@ const SEM_VALORES = {
 export default async function PaginaNovoFornecedor() {
   await exigirPermissao('gerir_catalogo');
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+    // (extra, 08/12) No computador (lg), mais larga: os campos em duas colunas.
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-3 lg:max-w-4xl">
       <Link href="/cadastros/fornecedores" className={LINK_VOLTAR}>
         ← Fornecedores
       </Link>

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { HistoricoRecolhido } from '@/components/HistoricoRecolhido';
 import { PainelLote } from '@/components/lotes/PainelLote';
 import { Selo } from '@/components/Selo';
 import { ALERTA_ERRO, CARTAO, LINK_VOLTAR, ROTULO } from '@/components/estilos';
@@ -97,10 +98,8 @@ export default async function PaginaLoteDetalhe({ params, searchParams }: Props)
       <PainelLote detalhe={d} podeGerir={podeGerir} links={links} acao={acaoLote.bind(null, d.id, d.codigo)} />
 
       {/* (extra) Histórico do lote e das NF dele. */}
-      <section aria-labelledby="titulo-historico" className={CARTAO}>
-        <h2 id="titulo-historico" className="mb-3 text-base font-bold">
-          Histórico
-        </h2>
+      {/* (extra, 08/12) Recolhido: toca em "Histórico (N)" para ver. */}
+      <HistoricoRecolhido idTitulo="titulo-historico" titulo="Histórico" total={d.historico.length}>
         {d.historico.length === 0 ? (
           <p className="text-sm text-texto-2">Nenhum evento ainda.</p>
         ) : (
@@ -113,7 +112,7 @@ export default async function PaginaLoteDetalhe({ params, searchParams }: Props)
             ))}
           </ol>
         )}
-      </section>
+      </HistoricoRecolhido>
     </div>
   );
 }

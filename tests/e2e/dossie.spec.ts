@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { ehCelular, entrarComo, semRolagemLateral } from './apoio';
+import { abrirHistorico, ehCelular, entrarComo, semRolagemLateral } from './apoio';
 import { conferirDevolucao, prepararConferencia } from './apoio-conferencia';
 import { URL_E2E, USUARIOS_E2E } from './dados';
 
@@ -57,7 +57,8 @@ test('dossiê de provas (extra): o botão só aparece depois da conferência e b
   // O histórico registra quem gerou o dossiê: o Gestor vê (E34: visão completa).
   await entrarComo(page, USUARIOS_E2E.gestor);
   await page.goto(`/fluxo/devolucoes/${d.codigo}`);
-  const doGestor = page.getByRole('region', { name: 'Histórico desta devolução' });
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  const doGestor = await abrirHistorico(page.getByRole('region', { name: 'Histórico desta devolução' }));
   await expect(doGestor.getByText('Dossiê de provas (PDF) gerado')).toBeVisible();
   await expect(doGestor.getByRole('listitem').filter({ hasText: 'Dossiê de provas (PDF) gerado' })).toContainText(USUARIOS_E2E.operador.nome);
 });

@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { criarRetirada } from '../../src/modules/retiradas/retiradas';
 import { criarProdutoTeste, empresaPadraoTeste } from '../helpers/fabricas';
-import { abrirMenuAcoes, abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirHistorico, abrirMenuAcoes, abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -118,6 +118,8 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
   await expect(page.getByText('Conferida', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Concluir retirada' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Histórico' })).toBeVisible();
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByRole('region', { name: /^Histórico/ }));
   await expect(page.getByText('Retirada conferida')).toBeVisible();
   // (extra, E30) O que o Operador decidiu aparece no detalhe, com o motivo e a observação, e no histórico.
   await expect(page.getByTestId(/^destino-/).filter({ hasText: 'Estoque Problema' })).toContainText('Motivo: Avariado');

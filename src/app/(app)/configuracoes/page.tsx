@@ -23,9 +23,10 @@ const CARTOES: { titulo: string; href: string; descricao: string }[] = [
 export default async function PaginaConfiguracoes() {
   await exigirPermissao('administrar');
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
+    // (extra, 08/12) No computador (lg), mais larga e os cartões em duas colunas.
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 lg:max-w-5xl">
       <h1 className="text-xl font-bold">Configurações</h1>
-      <ul className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-3 lg:grid lg:grid-cols-2">
         {CARTOES.map((c) => (
           <li key={c.href}>
             <Link href={c.href} className={`${CARTAO} flex min-h-11 flex-col gap-1 hover:border-destaque`}>
