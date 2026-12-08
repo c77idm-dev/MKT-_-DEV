@@ -6,9 +6,10 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import type { Fila } from '@/modules/fila/fila';
 import { chaveCriptografia, ErroConfiguracaoML, type ConfigML } from './config';
 import { conectarConta, ErroContaML } from './contas';
+import { conectarContaDireta, ErroContaDireta } from './contas-diretas';
 import { lerEstadoOAuth, mesmoState } from './oauth-estado';
 
-export const ERROS_CONEXAO = ['estado', 'negada', 'sem_codigo', 'colaborador', 'outra_conta', 'troca', 'configuracao'] as const;
+export const ERROS_CONEXAO = ['estado', 'negada', 'sem_codigo', 'colaborador', 'outra_conta', 'troca', 'configuracao', 'conta_errada', 'conta_desconhecida', 'vendedor_repetido'] as const;
 export type ErroConexao = (typeof ERROS_CONEXAO)[number];
 
 export const MENSAGEM_ERRO_CONEXAO: Record<ErroConexao, string> = {
@@ -19,18 +20,24 @@ export const MENSAGEM_ERRO_CONEXAO: Record<ErroConexao, string> = {
   outra_conta: 'Já existe outra conta do Mercado Livre conectada. Desconecte-a antes.',
   troca: 'O Mercado Livre recusou a autorização. Tente de novo em alguns minutos.',
   configuracao: 'A integração não está configurada no servidor (veja CHAVE_CRIPTOGRAFIA no .env).',
+  conta_errada: 'Você entrou no Mercado Livre com outra conta. Saia do Mercado Livre neste navegador, entre com a conta certa e tente de novo.',
+  conta_desconhecida: 'Esta conta não está na lista. Toque em "Atualizar contas" e tente de novo.',
+  vendedor_repetido: 'Duas contas da lista têm o mesmo vendedor do ML. Fale com o suporte antes de ligar direto.',
 };
 
 export function ehErroConexao(texto: string): texto is ErroConexao {
   return (ERROS_CONEXAO as readonly string[]).includes(texto);
 }
 
+/** (extra) `conta_errada` com os dados para a tela dizer qual conta era e com qual vendedor o Gestor entrou. */
+export type ContaErradaConexao = { erro: 'conta_errada'; conta: string; vendedor: string };
+
 /** Retorno do OAuth (spec §7.1): confere o state, troca o código, grava a conta cifrada e pede a primeira varredura. */
 export async function concluirConexaoML(
   db: DbOuTx,
   fila: Fila,
   p: { cookie: string | undefined; parametros: URLSearchParams; usuario: UsuarioSessao; config: ConfigML; fetchFn: typeof fetch; agora: Date },
-): Promise<'conectada' | ErroConexao> {
+): Promise<'conectada' | 'conectada_direta' | ErroConexao | ContaErradaConexao> {
   let chave: Buffer;
   try {
     chave = chaveCriptografia(p.config);
@@ -58,6 +65,19 @@ export async function concluirConexaoML(
     if (!(erro instanceof ErroML)) throw erro;
     logErroML('trocar o código do OAuth', erro);
     return codigoErroML(erro) === 'invalid_operator_user_id' ? 'colaborador' : 'troca';
+  }
+  if (estado.conta !== null) {
+    try {
+      await conectarContaDireta(db, { tokens, conta: estado.conta, usuario: p.usuario, config: p.config, agora: p.agora });
+    } catch (erro) {
+      if (erro instanceof ErroContaML) return 'outra_conta';
+      if (erro instanceof ErroContaDireta) {
+        return erro.motivo === 'conta_errada' ? { erro: 'conta_errada', conta: estado.conta, vendedor: erro.vendedor } : erro.motivo;
+      }
+      throw erro;
+    }
+    await fila.enviar('ml.varredura', {});
+    return 'conectada_direta';
   }
   try {
     await conectarConta(db, tokens, p.usuario, p.config, p.agora);

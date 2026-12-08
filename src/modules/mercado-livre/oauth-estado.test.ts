@@ -11,7 +11,16 @@ describe('estado do OAuth no cookie cifrado (pendência da Fase 0: conferir o st
     const { cookie, state, challenge } = criarEstadoOAuth({ usuarioId: 'u1', usarPkce: false, chave: CHAVE, agora: AGORA });
     expect(cookie).not.toContain(state);
     expect(challenge).toBeNull();
-    expect(lerEstadoOAuth(cookie, CHAVE, AGORA)).toEqual({ state, verifier: null, usuarioId: 'u1', expiraEm: AGORA.getTime() + VALIDADE_ESTADO_MS });
+    expect(lerEstadoOAuth(cookie, CHAVE, AGORA)).toEqual({ state, verifier: null, usuarioId: 'u1', conta: null, expiraEm: AGORA.getTime() + VALIDADE_ESTADO_MS });
+  });
+
+  it('(extra) guarda a conta pedida; sem conta, ou em cookie antigo sem o campo, a conta é null', () => {
+    const { cookie } = criarEstadoOAuth({ usuarioId: 'u1', usarPkce: false, chave: CHAVE, agora: AGORA, conta: 'loja-a' });
+    expect(lerEstadoOAuth(cookie, CHAVE, AGORA)?.conta).toBe('loja-a');
+    const semConta = criarEstadoOAuth({ usuarioId: 'u1', usarPkce: false, chave: CHAVE, agora: AGORA });
+    expect(lerEstadoOAuth(semConta.cookie, CHAVE, AGORA)?.conta).toBeNull();
+    const antigo = cifrar(JSON.stringify({ state: 's', verifier: null, usuarioId: 'u1', expiraEm: AGORA.getTime() + 1000 }), CHAVE);
+    expect(lerEstadoOAuth(antigo, CHAVE, AGORA)?.conta).toBeNull();
   });
 
   it('com PKCE, guarda o verifier e devolve o challenge S256 dele', () => {

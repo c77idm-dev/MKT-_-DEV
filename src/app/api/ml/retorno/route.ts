@@ -31,5 +31,8 @@ export async function GET(requisicao: Request) {
     fetchFn: fetchDoML(config),
     agora: new Date(),
   });
-  redirect(resultado === 'conectada' ? `${PAGINA}?ok=conectada` : `${PAGINA}?erro=${resultado}`);
+  if (typeof resultado === 'object') {
+    redirect(`${PAGINA}?erro=${resultado.erro}&conta=${encodeURIComponent(resultado.conta)}&vendedor=${encodeURIComponent(resultado.vendedor)}`);
+  }
+  redirect(resultado === 'conectada' || resultado === 'conectada_direta' ? `${PAGINA}?ok=${resultado}` : `${PAGINA}?erro=${resultado}`);
 }

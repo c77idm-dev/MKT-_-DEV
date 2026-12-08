@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchFalsoML } from '@/conectores/marketplace/mercadolivre/falso';
+import { contasBitbrain, contasMarketplace } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { FilaMemoria } from '@/modules/fila/fila';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
@@ -41,6 +42,50 @@ describe('concluirConexaoML (retorno do OAuth, spec §7.1)', () => {
     expect(await concluir(cookie, { code: 'TG-FALSO-abc', state })).toBe('conectada');
     expect(await obterContaML(db)).toMatchObject({ sellerId: '123456789', situacao: 'ATIVA' });
     expect(fila.enviadas.map((e) => e.nome)).toEqual(['ml.varredura']);
+  });
+
+  describe('(extra) conta pedida pelo Gestor (conexão direta)', () => {
+    const estadoDa = (conta: string) => criarEstadoOAuth({ usuarioId: gestor.id, usarPkce: false, chave: chaveCriptografia(config), agora: AGORA, conta });
+
+    it('conta certa: grava a conta direta, devolve "conectada_direta" e enfileira a varredura', async () => {
+      await db.insert(contasBitbrain).values({ empresa: 'loja-a', nome: 'Loja A', sellerId: '123456789' });
+      const { cookie, state } = estadoDa('loja-a');
+      expect(await concluir(cookie, { code: 'TG-FALSO-abc', state })).toBe('conectada_direta');
+      expect(await obterContaML(db)).toMatchObject({ sellerId: '123456789', situacao: 'ATIVA' });
+      expect((await db.select({ conta: contasMarketplace.conta }).from(contasMarketplace)).map((l) => l.conta)).toEqual(['loja-a']);
+      expect(fila.enviadas.map((e) => e.nome)).toEqual(['ml.varredura']);
+    });
+
+    it('conta errada: devolve a conta pedida e o vendedor de quem entrou, sem gravar nem enfileirar', async () => {
+      await db.insert(contasBitbrain).values({ empresa: 'loja-b', nome: 'Loja B', sellerId: '222' });
+      const { cookie, state } = estadoDa('loja-b');
+      expect(await concluir(cookie, { code: 'TG-FALSO-abc', state })).toEqual({ erro: 'conta_errada', conta: 'loja-b', vendedor: '123456789' });
+      expect(await db.select().from(contasMarketplace)).toEqual([]);
+      expect(fila.enviadas).toEqual([]);
+    });
+
+    it('conta fora da lista: "conta_desconhecida"', async () => {
+      const { cookie, state } = estadoDa('loja-x');
+      expect(await concluir(cookie, { code: 'TG-FALSO-abc', state })).toBe('conta_desconhecida');
+      expect(fila.enviadas).toEqual([]);
+    });
+
+    it('vendedor repetido na lista: "vendedor_repetido"', async () => {
+      await db.insert(contasBitbrain).values([
+        { empresa: 'loja-a', nome: 'Loja A', sellerId: '123456789' },
+        { empresa: 'loja-c', nome: 'Loja C', sellerId: '123456789' },
+      ]);
+      const { cookie, state } = estadoDa('loja-a');
+      expect(await concluir(cookie, { code: 'TG-FALSO-abc', state })).toBe('vendedor_repetido');
+    });
+
+    it('usuário sem permissão: segue o tratamento de hoje ("outra_conta")', async () => {
+      await db.insert(contasBitbrain).values({ empresa: 'loja-a', nome: 'Loja A', sellerId: '123456789' });
+      const colaborador = await criarUsuarioTeste(db, 'OPERADOR');
+      const { cookie, state } = criarEstadoOAuth({ usuarioId: colaborador.id, usarPkce: false, chave: chaveCriptografia(config), agora: AGORA, conta: 'loja-a' });
+      const r = await concluirConexaoML(db, fila, { cookie, parametros: new URLSearchParams({ code: 'TG-FALSO-abc', state }), usuario: colaborador, config, fetchFn: fetchFalsoML, agora: AGORA });
+      expect(r).toBe('outra_conta');
+    });
   });
 
   it('state errado, cookie ausente, vencido ou de outro usuário: "estado", sem chamar o ML', async () => {
