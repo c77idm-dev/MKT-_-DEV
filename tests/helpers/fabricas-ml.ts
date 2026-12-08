@@ -4,7 +4,7 @@ import { asc, eq } from 'drizzle-orm';
 import { ErroML } from '@/conectores/marketplace/mercadolivre/cliente';
 import { ErroReclamacaoSemDevolucao } from '@/conectores/marketplace/mercadolivre/conector';
 import { EXTRAS_VAZIOS } from '@/conectores/marketplace/mercadolivre/mapeamento';
-import type { ConectorMercadoLivre, DadosDevolucaoML, ReclamacaoAtualizada } from '@/conectores/marketplace/mercadolivre/tipos';
+import type { ConectorMercadoLivre, DadosDevolucaoML, ReclamacaoAtualizada, VendaML } from '@/conectores/marketplace/mercadolivre/tipos';
 import type { DevolucaoExterna, ResultadoConferencia } from '@/conectores/marketplace/tipos';
 import type { TokensML } from '@/conectores/marketplace/mercadolivre/oauth';
 import type { DbOuTx } from '@/db/client';
@@ -120,6 +120,10 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
   readonly motivos = new Map<string, string>();
   readonly consultasMotivo: string[] = [];
   falhaNoMotivo: unknown = null;
+  /** (extra, etiqueta amarela pelo pedido do ML) Os pedidos da conta (pedidoId → venda), as consultas feitas e a falha a lançar. */
+  readonly vendas = new Map<string, VendaML>();
+  readonly consultasVenda: string[] = [];
+  falhaNaVenda: unknown = null;
 
   guardar(dados: DadosDevolucaoML): this {
     this.reclamacoes.set(dados.reclamacaoId, dados);
@@ -136,6 +140,12 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
     this.consultasMotivo.push(motivoId);
     if (this.falhaNoMotivo) throw this.falhaNoMotivo;
     return this.motivos.get(motivoId) ?? null;
+  }
+
+  async obterVenda(pedidoId: string): Promise<VendaML | null> {
+    this.consultasVenda.push(pedidoId);
+    if (this.falhaNaVenda) throw this.falhaNaVenda;
+    return this.vendas.get(pedidoId) ?? null;
   }
 
   async obter(reclamacaoId: string): Promise<DevolucaoExterna> {

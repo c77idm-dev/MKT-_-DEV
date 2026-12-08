@@ -2,10 +2,11 @@
  * (extra, emenda E27) Apoio dos e2e da ficha da venda no Receber pacote, no Conferir pacote e na Retirada do Full:
  * devoluções do ML com o mesmo pedido, a venda gravada em vendas_ml e o status lido do banco.
  */
-import { eq, inArray } from 'drizzle-orm';
-import { devolucoes, vendasMl } from '../../src/db/schema';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { idsFalsos, vendedorFalso } from '../../src/conectores/marketplace/mercadolivre/falso';
+import { contasBitbrain, devolucoes, empresas, vendasMl } from '../../src/db/schema';
 import type { StatusDevolucao } from '../../src/modules/devolucoes/dominio';
-import { criarDevolucaoTeste, criarProdutoTeste } from '../helpers/fabricas';
+import { criarDevolucaoTeste, criarProdutoTeste, empresaPadraoTeste } from '../helpers/fabricas';
 import { codigoUnico, comBanco, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
@@ -65,4 +66,32 @@ export async function gravarVenda(pedido: string, item: { titulo: string; sku: s
 export async function statusDas(codigos: string[]): Promise<StatusDevolucao[]> {
   const linhas = await comBanco((db) => db.select({ codigo: devolucoes.codigo, status: devolucoes.status }).from(devolucoes).where(inArray(devolucoes.codigo, codigos)));
   return codigos.map((c) => linhas.find((l) => l.codigo === c)?.status ?? ('?' as StatusDevolucao));
+}
+
+/**
+ * (extra, 08/12) Pedido de um cenário do ML falso (o 1: um fone, SKU MLF-FONE-01) que não está no sistema: o GET /orders do
+ * falso responde a venda. Único na execução (os dois projetos usam o mesmo banco).
+ */
+export function pedidoDoMLFalso(): string {
+  return idsFalsos(1, digitos(8)).pedidos[0];
+}
+
+const CONTA_E2E = 'e2e-etiqueta-amarela';
+
+/**
+ * (extra, 08/12) A empresa das retiradas do e2e ganha uma conta do ML só enquanto `fn` roda (sem conta, a etiqueta amarela
+ * não lê o ML). No modo falso o conector é o da conta ATIVA (garantirContaFalsa); a conta da empresa só precisa existir.
+ */
+export async function comContaMLNaEmpresa<T>(fn: () => Promise<T>): Promise<T> {
+  const empresaId = await comBanco(async (db) => {
+    await db.insert(contasBitbrain).values({ empresa: CONTA_E2E, nome: 'Conta e2e', sellerId: vendedorFalso() }).onConflictDoNothing();
+    const id = await empresaPadraoTeste(db);
+    await db.update(empresas).set({ contaBitbrain: CONTA_E2E }).where(eq(empresas.id, id));
+    return id;
+  });
+  try {
+    return await fn();
+  } finally {
+    await comBanco((db) => db.update(empresas).set({ contaBitbrain: null }).where(sql`${empresas.id} = ${empresaId}`));
+  }
 }

@@ -12,7 +12,6 @@ import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { rotuloStatus } from '@/modules/devolucoes/dominio';
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
-import type { ResultadoRecebimento } from '@/modules/devolucoes/recebimento';
 import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/ficha-venda';
 import { listarItensRetirada, type ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from '@/modules/retiradas/correcoes';
@@ -24,6 +23,7 @@ import {
   alterarQuantidade,
   biparProduto,
   concluirRetirada,
+  criarPeloPedidoMLEDarChegada,
   decidirDestinoItem,
   dividirItem,
   itensSemDefeito,
@@ -34,6 +34,7 @@ import {
   processoDaRetirada,
   removerItem,
   separarItem,
+  type ResultadoEtiquetaAmarelaML,
 } from '@/modules/retiradas/retiradas';
 import { textoDoForm } from '@/lib/formulario';
 import { mensagemChegada } from '../../recebimento/mensagens';
@@ -48,13 +49,27 @@ export type ResultadoAcaoRetirada = { ok: true; itens: ItemRetiradaVista[]; semD
  */
 export type ResultadoEtiquetaAmarela =
   | { tipo: 'escolher'; codigoLido: string; lidaEm: number; fichas: FichaVenda[] }
-  | { tipo: 'chegada'; codigos: string[]; mensagem: string }
+  /**
+   * (extra, 08/12) O pedido não está no sistema e foi lido no ML pela conta da empresa da retirada: o cartão "Pedido N no
+   * Mercado Livre", com "Criar a devolução e dar chegada" (`lidaEm` remonta o cartão, para a trava do toque duplo). Só o
+   * que a tela mostra: a data já no horário de Brasília e cada linha (título, SKU e quantidade).
+   */
+  | {
+      tipo: 'pedido_no_ml';
+      codigoLido: string;
+      lidaEm: number;
+      pedido: string;
+      vendidaEm: string | null;
+      itens: { titulo: string | null; sku: string | null; quantidade: number | null }[];
+    }
+  /** `criada` (extra, 08/12): a devolução nasceu agora, pelo pedido do ML, junto com a chegada. */
+  | { tipo: 'chegada'; codigos: string[]; mensagem: string; criada?: boolean }
   | { tipo: 'aviso'; titulo: string; mensagem: string; codigos: string[] }
   | { tipo: 'erro'; mensagem: string };
 
 const MENSAGEM_MUDOU = 'A situação desta devolução mudou agora. Procure o pedido de novo.';
 
-async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoRecebimento): Promise<ResultadoEtiquetaAmarela> {
+async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoEtiquetaAmarelaML, criada = false): Promise<ResultadoEtiquetaAmarela> {
   switch (r.tipo) {
     case 'escolher': {
       const fichas = await fichasDasDevolucoes(db, r.ids);
@@ -63,7 +78,12 @@ async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoRe
     }
     case 'recebidas':
       revalidatePath('/fluxo');
-      return { tipo: 'chegada', codigos: r.codigos, mensagem: mensagemChegada(r.codigos, r.doArmazemML ?? [], formatarDataHora(r.em)) };
+      return {
+        tipo: 'chegada',
+        codigos: r.codigos,
+        mensagem: mensagemChegada(r.codigos, r.doArmazemML ?? [], formatarDataHora(r.em)),
+        ...(criada ? { criada: true } : {}),
+      };
     case 'ja_recebida':
       return {
         tipo: 'aviso',
@@ -90,6 +110,23 @@ async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoRe
       };
     case 'escolher_empresa':
       return { tipo: 'erro', mensagem: MENSAGEM_MUDOU };
+    // (extra, 08/12) O pedido lido no ML pela conta da empresa da retirada.
+    case 'pedido_no_ml':
+      return {
+        tipo: 'pedido_no_ml',
+        codigoLido: r.codigoLido,
+        lidaEm: Date.now(),
+        pedido: r.venda.pedidoId,
+        vendidaEm: r.venda.vendidaEm ? formatarDataHora(r.venda.vendidaEm) : null,
+        itens: r.venda.itens.map((i) => ({ titulo: i.titulo, sku: i.sku, quantidade: i.quantidade })),
+      };
+    case 'pedido_fora_da_conta':
+      return {
+        tipo: 'erro',
+        mensagem: `O pedido ${r.pedido} não é da conta ${r.empresa} no Mercado Livre. Confira o número na etiqueta amarela e a empresa da retirada.`,
+      };
+    case 'ml_indisponivel':
+      return { tipo: 'erro', mensagem: 'O Mercado Livre não respondeu agora. Tente de novo em 1 minuto.' };
   }
 }
 
@@ -106,10 +143,13 @@ async function exigirRetiradaDaPessoa(retiradaId: string, usuario: UsuarioSessao
   }
 }
 
-async function naEtiqueta(fazer: (db: ReturnType<typeof obterDb>) => Promise<ResultadoRecebimento>): Promise<ResultadoEtiquetaAmarela> {
+async function naEtiqueta(
+  fazer: (db: ReturnType<typeof obterDb>) => Promise<ResultadoEtiquetaAmarelaML>,
+  criada = false,
+): Promise<ResultadoEtiquetaAmarela> {
   const db = obterDb();
   try {
-    return await respostaDaEtiqueta(db, await fazer(db));
+    return await respostaDaEtiqueta(db, await fazer(db), criada);
   } catch (erro) {
     if (erro instanceof ErroRetirada || erro instanceof ErroDevolucao) return { tipo: 'erro', mensagem: erro.message };
     throw erro;
@@ -132,6 +172,18 @@ export async function darChegadaEtiquetaAmarelaAcao(retiradaId: string, devoluca
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     return darChegadaPelaEtiquetaAmarela(db, String(retiradaId), { devolucaoId: String(devolucaoId), codigoLido: String(codigoLido ?? '') }, usuario);
   });
+}
+
+/**
+ * (extra, 08/12) "Criar a devolução e dar chegada": a tela manda só a retirada e o número do pedido; o serviço relê o pedido
+ * no ML. A chegada que volta daqui é sempre de uma devolução criada agora (a busca de sempre nunca registra a chegada).
+ */
+export async function criarPeloPedidoMLEtiquetaAmarelaAcao(retiradaId: string, numero: string): Promise<ResultadoEtiquetaAmarela> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  return naEtiqueta(async (db) => {
+    await exigirRetiradaDaPessoa(retiradaId, usuario);
+    return criarPeloPedidoMLEDarChegada(db, String(retiradaId), String(numero ?? ''), usuario);
+  }, true);
 }
 
 /** Toda ação da tela devolve a lista de itens atualizada (a tela não precisa recarregar a página). */

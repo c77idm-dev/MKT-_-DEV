@@ -84,6 +84,12 @@ export interface ConectorMercadoLivre extends MarketplaceConnector {
   reclamacoesAtualizadasDesde(desde: Date): AsyncIterable<ReclamacaoAtualizada>;
   /** Texto do motivo da reclamação. Erro do ML ou da rede lança (quem chama decide); formato desconhecido → null. */
   obterMotivoReclamacao(motivoId: string): Promise<string | null>;
+  /**
+   * (extra, etiqueta amarela pelo pedido do ML) O básico de um pedido da conta (GET /orders/{id}), sem dados do comprador.
+   * Pedido que não existe ou não é da conta (403 not_owned_order, 404 e as outras recusas definitivas) → null; 429, 5xx
+   * e erro de rede lançam (quem chama decide).
+   */
+  obterVenda(pedidoId: string): Promise<VendaML | null>;
 }
 
 export function ehConectorML(c: MarketplaceConnector | null): c is ConectorMercadoLivre {

@@ -208,7 +208,15 @@ export type DadosCanal = {
  * por quem chama; o ML resolve pela conta com `empresaDaConta`).
  */
 export type OpcoesCriacao =
-  | { origem: 'MANUAL' | 'PLANILHA'; usuario: UsuarioSessao; empresaId: string }
+  | {
+      origem: 'MANUAL' | 'PLANILHA';
+      usuario: UsuarioSessao;
+      empresaId: string;
+      /** (extra, 08/12) A hora da criação (a etiqueta amarela cria e registra a chegada no mesmo instante). */
+      agora?: Date;
+      /** (extra, 08/12) O que mais o evento `criada` guarda (a etiqueta amarela: o pedido do ML e a retirada). */
+      dadosEvento?: Record<string, unknown>;
+    }
   | { origem: 'API'; usuario: null; canal: DadosCanal; agora?: Date; empresaId: string };
 
 /**
@@ -240,7 +248,7 @@ export async function criarDevolucao(db: DbOuTx, dados: DadosNovaDevolucao, opco
   const unidades = expandirUnidades(dados.itens);
   if (unidades.length > LIMITE_UNIDADES_DEVOLUCAO) throw new ErroDevolucao(mensagemLimiteUnidades(unidades.length));
   const produtosPorSku = await idsDosProdutos(db, [...new Set(unidades)]);
-  const agora = opcoes.origem === 'API' ? (opcoes.agora ?? null) : null;
+  const agora = opcoes.agora ?? null;
   const doCanal =
     opcoes.origem === 'API'
       ? {
@@ -253,7 +261,7 @@ export async function criarDevolucao(db: DbOuTx, dados: DadosNovaDevolucao, opco
           criadoPor: null,
           ...(agora ? { criadaEm: agora, atualizadaEm: agora } : {}),
         }
-      : { pedidosExternos: [dados.pedido], criadoPor: opcoes.usuario.id };
+      : { pedidosExternos: [dados.pedido], criadoPor: opcoes.usuario.id, ...(agora ? { criadaEm: agora, atualizadaEm: agora } : {}) };
 
   return db.transaction(async (tx) => {
     const [criada] = await tx
@@ -289,7 +297,7 @@ export async function criarDevolucao(db: DbOuTx, dados: DadosNovaDevolucao, opco
       de: null,
       para: 'PENDENTE_CHEGADA',
       usuarioId: opcoes.origem === 'API' ? null : opcoes.usuario.id,
-      dados: { origem: opcoes.origem, unidades: unidades.length },
+      dados: { origem: opcoes.origem, unidades: unidades.length, ...(opcoes.origem !== 'API' ? opcoes.dadosEvento : {}) },
       ...(agora ? { em: agora } : {}),
     });
     return { id: criada.id, codigo: criada.codigo, unidades: unidades.length };

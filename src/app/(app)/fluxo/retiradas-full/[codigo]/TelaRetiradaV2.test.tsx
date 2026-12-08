@@ -54,7 +54,7 @@ function acoesDe(parcial: Partial<AcoesRetiradaV2> = {}): AcoesRetiradaV2 {
     concluir: vi.fn(ok),
     enviar: vi.fn(async () => ({ ok: true as const, destino: '/bancada?enviada=RF-000001' })),
     guardar: vi.fn(async () => ({ ok: true as const, destino: '/bancada?guardada=RF-000001' })),
-    etiquetaAmarela: { procurar: vi.fn(), darChegada: vi.fn() },
+    etiquetaAmarela: { procurar: vi.fn(), darChegada: vi.fn(), criarEDarChegada: vi.fn() },
     ...parcial,
   };
 }

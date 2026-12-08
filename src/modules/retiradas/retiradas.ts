@@ -10,6 +10,11 @@ import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from '@/modules/devolucoes/codigo-interno';
 import { exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa, MENSAGEM_RETIRADA_NAO_ENCONTRADA } from '@/modules/empresas/tipos';
+import type { VendaML } from '@/conectores/marketplace/mercadolivre/tipos';
+import { criarDevolucao } from '@/modules/devolucoes/criar';
+import { ErroDevolucao, ErroDevolucaoDuplicada } from '@/modules/devolucoes/erros';
+import { pedidosDoCodigo } from '@/modules/devolucoes/etiqueta-ml';
+import { normalizarRastreio } from '@/modules/devolucoes/rastreio';
 import { darChegadaPeloPedido, procurarPeloPedidoML, type ResultadoRecebimento } from '@/modules/devolucoes/recebimento';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { armazenamentoDoProvedor } from '@/modules/midia/armazenamento';
@@ -34,6 +39,7 @@ import {
 import { contarChegadasEtiquetaAmarela } from './consultas';
 import { ErroRetirada } from './erros';
 import { finalizarRetirada } from './guardar';
+import { dadosDaDevolucaoDoPedido, lerPedidoNoML, type LeituraPedidoML } from './pedido-ml';
 import { exigirTransicaoRetirada } from './transicoes';
 
 /** (extra, E35, R2) Cada caminho recusa o fluxo que não é o dele, com a mensagem pronta para a tela. */
@@ -124,15 +130,96 @@ function exigirFluxo(r: RetiradaTravada, fluxo: typeof FLUXO_RETIRADA_ANTIGO | t
 }
 
 /**
+ * (extra, 08/12) O que a etiqueta amarela responde além da busca do Recebimento, quando o pedido não está no sistema e foi
+ * lido no ML pela conta da empresa da retirada: `pedido_no_ml` (a venda, para "Criar a devolução e dar chegada"), o
+ * pedido que não é desta conta e o ML que não respondeu. Nada disso registra coisa alguma.
+ */
+export type ResultadoEtiquetaAmarelaML =
+  | ResultadoRecebimento
+  | { tipo: 'pedido_no_ml'; codigoLido: string; venda: VendaML }
+  | { tipo: 'pedido_fora_da_conta'; pedido: string; empresa: string }
+  | { tipo: 'ml_indisponivel'; pedido: string };
+
+/** (extra, 08/12) A leitura no ML que não achou a venda, como resposta; sem conta do ML, a "não encontrada" de antes. */
+function semVendaNoML(leitura: Exclude<LeituraPedidoML, { tipo: 'achado' }>, codigo: string): ResultadoEtiquetaAmarelaML {
+  switch (leitura.tipo) {
+    case 'sem_conta':
+      return { tipo: 'nao_encontrada', rastreio: codigo };
+    case 'fora_da_conta':
+      return { tipo: 'pedido_fora_da_conta', pedido: codigo, empresa: leitura.empresa };
+    case 'indisponivel':
+      return { tipo: 'ml_indisponivel', pedido: codigo };
+  }
+}
+
+/**
  * (extra, emenda E27) Etiqueta amarela: no meio da retirada vem um pacote com a etiqueta amarela do ML, que é devolução,
  * não estoque. A pessoa digita o número do pedido impresso nela; a busca é a mesma do Recebimento pelo pedido (regra 2
  * da E25, só nas devoluções do ML) e nada é registrado.
+ * (extra, 08/12) Sem nenhuma devolução do pedido no sistema, o pedido é lido no ML pela conta da empresa da retirada
+ * (`lerPedidoNoML`): achado, a resposta é `pedido_no_ml`. Continua sem registrar nada.
  */
-export async function procurarPelaEtiquetaAmarela(db: DbOuTx, retiradaId: string, numeroBruto: string, usuario: UsuarioSessao): Promise<ResultadoRecebimento> {
+export async function procurarPelaEtiquetaAmarela(db: DbOuTx, retiradaId: string, numeroBruto: string, usuario: UsuarioSessao): Promise<ResultadoEtiquetaAmarelaML> {
   exigirOperador(usuario);
   const { empresaId } = await travarAberta(db, retiradaId, usuario, false);
   // (extra, E34) A devolução da etiqueta amarela é procurada na empresa da retirada (e no balde dos dados antigos).
-  return procurarPeloPedidoML(db, numeroBruto, usuario, empresaId ? { ativaId: empresaId } : undefined);
+  const r = await procurarPeloPedidoML(db, numeroBruto, usuario, empresaId ? { ativaId: empresaId } : undefined);
+  if (r.tipo !== 'nao_encontrada' || !empresaId) return r;
+  const leitura = await lerPedidoNoML(db, empresaId, r.rastreio);
+  return leitura.tipo === 'achado' ? { tipo: 'pedido_no_ml', codigoLido: r.rastreio, venda: leitura.venda } : semVendaNoML(leitura, r.rastreio);
+}
+
+/**
+ * (extra, 08/12) "Criar a devolução e dar chegada": a devolução do pedido que não está no sistema nasce pelo pedido relido
+ * no ML agora (a tela manda só a retirada e o número; os itens vêm do ML) e chega pela retirada, como "Dar chegada nesta
+ * devolução". Numa transação, com a retirada travada e Aberta:
+ * 1. a busca de sempre de novo: se a devolução apareceu no sistema (a sincronização, outro celular), a resposta é a da busca
+ *    e nada é criado;
+ * 2. `criarDevolucao`: canal Mercado Livre, origem MANUAL, o pedido do ML, a empresa da retirada e as linhas com SKU; o evento
+ *    `criada` guarda `pedidoML` (o pedido, o código da retirada e a situação do pedido no ML);
+ * 3. `darChegadaPeloPedido`: Pendente de chegada → Aguardando conferência, evento `recebida` com `retiradaFull`.
+ * Sem id externo e com o pedido em `pedidos_externos`, a reclamação que a sincronização trouxer depois se liga a ela
+ * (`manualDoPedido`) em vez de criar outra.
+ */
+export async function criarPeloPedidoMLEDarChegada(
+  db: Db,
+  retiradaId: string,
+  numeroBruto: string,
+  usuario: UsuarioSessao,
+  agora: Date = new Date(),
+): Promise<ResultadoEtiquetaAmarelaML> {
+  exigirOperador(usuario);
+  const codigo = normalizarRastreio(numeroBruto);
+  if (!codigo) throw new ErroDevolucao('Digite o número do pedido.');
+  if (pedidosDoCodigo(codigo).length === 0) throw new ErroDevolucao('O número do pedido tem só algarismos.');
+  // A leitura no ML fica fora da transação: a retirada não fica travada esperando a rede.
+  const { empresaId } = await travarAberta(db, retiradaId, usuario, false);
+  if (!empresaId) return { tipo: 'nao_encontrada', rastreio: codigo };
+  const leitura = await lerPedidoNoML(db, empresaId, codigo);
+  if (leitura.tipo !== 'achado') return semVendaNoML(leitura, codigo);
+  const { venda } = leitura;
+  const dados = dadosDaDevolucaoDoPedido(venda);
+  return db.transaction(async (tx): Promise<ResultadoEtiquetaAmarelaML> => {
+    const r = await travarAberta(tx, retiradaId, usuario);
+    if (r.empresaId !== empresaId) throw new ErroRetirada('A situação desta retirada mudou agora. Procure o pedido de novo.');
+    const local = await procurarPeloPedidoML(tx, codigo, usuario, { ativaId: empresaId });
+    if (local.tipo !== 'nao_encontrada') return local;
+    let criada: { id: string };
+    try {
+      criada = await criarDevolucao(tx, dados, {
+        origem: 'MANUAL',
+        usuario,
+        empresaId,
+        agora,
+        dadosEvento: { pedidoML: { pedido: venda.pedidoId, retiradaFull: r.codigo, situacao: venda.situacao } },
+      });
+    } catch (erro) {
+      // A do mesmo pedido em outra empresa (fora do acesso da pessoa): o código dela não aparece.
+      if (erro instanceof ErroDevolucaoDuplicada) throw new ErroRetirada(`Já existe uma devolução do pedido ${codigo} no sistema. Separe o pacote e avise o Gestor.`);
+      throw erro;
+    }
+    return darChegadaPeloPedido(tx, { devolucaoId: criada.id, codigoLido: codigo, retiradaFull: r.codigo, empresaId }, usuario, agora);
+  });
 }
 
 /**

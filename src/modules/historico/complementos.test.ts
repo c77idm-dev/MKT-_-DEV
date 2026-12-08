@@ -36,3 +36,20 @@ describe('complementoDoEvento: chegada pela Retirada do Full (extra, emenda E27)
     expect(complementoDoEvento('conferencia_iniciada', { retiradaFull: 'RF-000012' })).toBeNull();
   });
 });
+
+describe('complementoDoEvento: devolução criada pelo pedido do ML na etiqueta amarela (extra, 08/12)', () => {
+  it('diz o pedido, a retirada e a situação do pedido no ML', () => {
+    expect(complementoDoEvento('criada', { origem: 'MANUAL', unidades: 1, pedidoML: { pedido: '2000018490532372', retiradaFull: 'RF-000012', situacao: 'paid' } })).toBe(
+      '(pelo pedido 2000018490532372 do Mercado Livre, na etiqueta amarela da Retirada do Full RF-000012; venda: Paga)',
+    );
+    expect(complementoDoEvento('criada', { pedidoML: { pedido: '2000018490532372', retiradaFull: 'RF-000012', situacao: null } })).toBe(
+      '(pelo pedido 2000018490532372 do Mercado Livre, na etiqueta amarela da Retirada do Full RF-000012)',
+    );
+  });
+
+  it('a criada de sempre, ou dados fora do formato, ficam sem complemento', () => {
+    expect(complementoDoEvento('criada', { origem: 'MANUAL', unidades: 1 })).toBeNull();
+    expect(complementoDoEvento('criada', { pedidoML: { pedido: 12, retiradaFull: 'RF-000012' } })).toBeNull();
+    expect(complementoDoEvento('criada', { pedidoML: { pedido: '2000018490532372', retiradaFull: 'x' } })).toBeNull();
+  });
+});

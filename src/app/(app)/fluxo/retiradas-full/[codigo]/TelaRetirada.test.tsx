@@ -29,7 +29,7 @@ function acoesDe(parcial: Partial<AcoesRetirada> = {}): AcoesRetirada {
     destino: vi.fn(async () => ({ ok: true as const, itens: [item({ destino: 'BOM' })] })),
     dividir: vi.fn(async () => ({ ok: true as const, itens: [item()] })),
     juntar: vi.fn(async () => ({ ok: true as const, itens: [item()] })),
-    etiquetaAmarela: { procurar: vi.fn(), darChegada: vi.fn() },
+    etiquetaAmarela: { procurar: vi.fn(), darChegada: vi.fn(), criarEDarChegada: vi.fn() },
     ...parcial,
   };
 }

@@ -22,8 +22,12 @@ function ficha(devolucaoId: string, codigo: string): FichaVenda {
   };
 }
 
-function acoesDe(procurar: ResultadoEtiquetaAmarela, darChegada?: ResultadoEtiquetaAmarela): AcoesEtiquetaAmarela {
-  return { procurar: vi.fn(async () => procurar), darChegada: vi.fn(async () => darChegada ?? procurar) };
+function acoesDe(procurar: ResultadoEtiquetaAmarela, darChegada?: ResultadoEtiquetaAmarela, criar?: ResultadoEtiquetaAmarela): AcoesEtiquetaAmarela {
+  return {
+    procurar: vi.fn(async () => procurar),
+    darChegada: vi.fn(async () => darChegada ?? procurar),
+    criarEDarChegada: vi.fn(async () => criar ?? procurar),
+  };
 }
 
 /** (extra) A região role="status" que anuncia a ficha (ou a lista), sempre no DOM. */
@@ -125,5 +129,72 @@ describe('EtiquetaAmarela (Retirada do Full, extra, E27)', () => {
     await procurarPedido('  ');
     expect(screen.getByRole('alert').textContent).toBe('Digite o número do pedido.');
     expect(acoes.procurar).not.toHaveBeenCalled();
+  });
+});
+
+describe('EtiquetaAmarela: o pedido que não está no sistema, lido no ML (extra, 08/12)', () => {
+  const PEDIDO_ML = '2000018490532372';
+  const NO_ML: ResultadoEtiquetaAmarela = {
+    tipo: 'pedido_no_ml',
+    codigoLido: PEDIDO_ML.slice(1),
+    lidaEm: 1,
+    pedido: PEDIDO_ML,
+    vendidaEm: '16/09/2026 10:20',
+    itens: [
+      { titulo: 'Brinquedo dinossauro', sku: '104824', quantidade: 1 },
+      { titulo: 'Brinde', sku: null, quantidade: 2 },
+    ],
+  };
+
+  it('o cartão do pedido no ML: a data, cada linha e o aviso; o foco fica no campo e a região role="status" anuncia', async () => {
+    render(<EtiquetaAmarela retiradaId="r1" acoes={acoesDe(NO_ML)} />);
+    await procurarPedido(PEDIDO_ML.slice(1));
+    const cartao = screen.getByText(`Pedido ${PEDIDO_ML} no Mercado Livre`).closest('div') as HTMLElement;
+    expect(cartao.textContent).toContain('16/09/2026 10:20');
+    const linhas = within(screen.getByRole('list', { name: 'Itens do pedido' })).getAllByRole('listitem');
+    expect(linhas.map((l) => l.textContent)).toEqual(['Brinquedo dinossauroSKU 104824Quantidade: 1', 'BrindeSem SKU: não entra na devolução (extra)Quantidade: 2']);
+    expect(cartao.textContent).toContain('Esta devolução ainda não está no sistema.');
+    expect(anuncio().textContent).toBe(
+      `Pedido ${PEDIDO_ML} achado no Mercado Livre. Esta devolução ainda não está no sistema. Confira os itens e toque em “Criar a devolução e dar chegada”.`,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('Número do pedido (impresso na etiqueta)'));
+  });
+
+  it('"Criar a devolução e dar chegada": o toque logo que o cartão aparece não vale; depois, só a retirada e o número vão ao servidor', async () => {
+    const acoes = acoesDe(NO_ML, undefined, { tipo: 'chegada', codigos: ['DEV-000900'], mensagem: 'DEV-000900 · 08/12/2026 11:00', criada: true });
+    const aoDarChegada = vi.fn();
+    render(<EtiquetaAmarela retiradaId="r1" acoes={acoes} aoDarChegada={aoDarChegada} />);
+    await procurarPedido(PEDIDO_ML.slice(1));
+    const criar = screen.getByRole('button', { name: 'Criar a devolução e dar chegada' });
+    await act(async () => fireEvent.click(criar));
+    expect(acoes.criarEDarChegada).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(TRAVA_TOQUE_DUPLO_MS));
+    await act(async () => fireEvent.click(criar));
+    expect(acoes.criarEDarChegada).toHaveBeenCalledWith('r1', PEDIDO_ML.slice(1));
+    expect(aoDarChegada).toHaveBeenCalledWith(1);
+    const aviso = screen.getByText('Devolução criada e chegada registrada').closest('[role="status"]') as HTMLElement;
+    expect(aviso.textContent).toContain('DEV-000900 · 08/12/2026 11:00');
+    expect(aviso.textContent).toContain('não entra nos itens desta retirada');
+    expect(document.activeElement).toBe(aviso);
+    expect(screen.getByRole('link', { name: 'DEV-000900' }).getAttribute('href')).toBe('/fluxo/devolucoes/DEV-000900');
+    expect((screen.getByLabelText('Número do pedido (impresso na etiqueta)') as HTMLInputElement).value).toBe('');
+  });
+
+  it('pedido de outra conta, o ML fora do ar ou a recusa ao criar: a mensagem em alerta, com o foco nela', async () => {
+    const fora = `O pedido ${PEDIDO_ML} não é da conta Megadino 2 no Mercado Livre. Confira o número na etiqueta amarela e a empresa da retirada.`;
+    render(<EtiquetaAmarela retiradaId="r1" acoes={acoesDe({ tipo: 'erro', mensagem: fora })} />);
+    await procurarPedido(PEDIDO_ML);
+    expect(screen.getByRole('alert').textContent).toBe(fora);
+    expect(document.activeElement).toBe(screen.getByRole('alert'));
+    cleanup();
+
+    const semResposta = 'O Mercado Livre não respondeu agora. Tente de novo em 1 minuto.';
+    render(<EtiquetaAmarela retiradaId="r1" acoes={acoesDe(NO_ML, undefined, { tipo: 'erro', mensagem: semResposta })} />);
+    await procurarPedido(PEDIDO_ML);
+    act(() => vi.advanceTimersByTime(TRAVA_TOQUE_DUPLO_MS));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Criar a devolução e dar chegada' })));
+    expect(screen.getByRole('alert').textContent).toBe(semResposta);
+    expect(document.activeElement).toBe(screen.getByRole('alert'));
+    expect(screen.queryByRole('button', { name: 'Criar a devolução e dar chegada' })).toBeNull();
   });
 });
