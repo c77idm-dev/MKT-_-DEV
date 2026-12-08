@@ -36,10 +36,11 @@ export const retiradasFull = pgTable(
     empresaId: uuid('empresa_id').references(() => empresas.id, { onDelete: 'restrict' }),
     /**
      * (extra, E35) Versão do processo: 1 = antigo (o Operador decide e conclui), 2 = o mesmo processo da devolução (12 fotos
-     * por item, o Gestor decide, "Guardei" com foto). As que já existiam ficaram 1 (ADD COLUMN com default 1); o default
-     * passou a 2 na mesma migração, mas o código sempre grava o valor da chave `FLUXO_DAS_RETIRADAS` (`criarRetirada`).
+     * por item, o Gestor decide, "Guardei" com foto). As que já existiam ficaram 1 (ADD COLUMN com default 1). O código
+     * sempre grava o valor da chave `FLUXO_DAS_RETIRADAS` (`criarRetirada`). A 0027 tinha posto o default em 2; a 0028 o
+     * volta a 1 (M1 da revisão da E35): uma imagem antiga, que não grava a coluna, não cria retirada v2 por engano.
      */
-    fluxoVersao: smallint('fluxo_versao').notNull().default(2),
+    fluxoVersao: smallint('fluxo_versao').notNull().default(1),
     /** (extra, E35) O último envio para o Gestor analisar. */
     enviadaAnaliseEm: timestamp('enviada_analise_em', { withTimezone: true }),
     enviadaAnalisePor: uuid('enviada_analise_por').references(() => usuarios.id, { onDelete: 'set null' }),
