@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ErroCifra, lerChave } from '@/lib/cifra';
-import { lerEnv } from '@/lib/env';
+import { lerEnv, URL_BITBRAIN_FALSO } from '@/lib/env';
 
 export type ModoML = 'api' | 'bitbrain' | 'falso';
 export type ConfigML = {
@@ -78,4 +78,24 @@ export function faltasConfigML(c: ConfigML): string[] {
   if (!c.redirectUri) faltas.push('ML_REDIRECT_URI');
   if (!c.chaveBase64) faltas.push('CHAVE_CRIPTOGRAFIA');
   return faltas;
+}
+
+/** (extra) Conexão direta: o que falta, entre as quatro variáveis, para ligar uma conta direto ao ML. */
+export function faltasConexaoDireta(c: ConfigML): string[] {
+  const faltas: string[] = [];
+  if (!c.clientId) faltas.push('ML_CLIENT_ID');
+  if (!c.clientSecret) faltas.push('ML_CLIENT_SECRET');
+  if (!c.redirectUri) faltas.push('ML_REDIRECT_URI');
+  if (!c.chaveBase64) faltas.push('CHAVE_CRIPTOGRAFIA');
+  return faltas;
+}
+
+/** (extra) Só o modo bitbrain com as quatro variáveis oferece conectar conta direto ao ML. */
+export function podeConectarDireto(c: ConfigML): boolean {
+  return c.modo === 'bitbrain' && faltasConexaoDireta(c).length === 0;
+}
+
+/** (extra) O ML é falso: modo falso, ou Bitbrain falso liberado por PERMITIR_FALSOS=1 (só o e2e). */
+export function usaMLFalso(c: ConfigML): boolean {
+  return c.modo === 'falso' || (c.bitbrainUrl === URL_BITBRAIN_FALSO && c.permitirFalsos);
 }

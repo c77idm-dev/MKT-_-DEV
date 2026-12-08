@@ -24,13 +24,18 @@ export const contasMarketplace = pgTable(
     expiraEm: timestamp('expira_em', { withTimezone: true }).notNull(),
     situacao: situacaoContaEnum('situacao').notNull().default('ATIVA'),
     escopo: text('escopo'),
+    /** (extra) Conta do Bitbrain que esta conexão direta ao ML substitui; nula = conta única antiga. */
+    conta: text('conta').references(() => contasBitbrain.empresa, { onDelete: 'restrict' }),
     /** Última varredura bem-sucedida: alerta "sincronização parada há mais de 1h" (spec §11). */
     ultimaSincronizacaoEm: timestamp('ultima_sincronizacao_em', { withTimezone: true }),
     conectadaPor: uuid('conectada_por').references(() => usuarios.id, { onDelete: 'set null' }),
     conectadaEm: timestamp('conectada_em', { withTimezone: true }).notNull().defaultNow(),
     atualizadaEm: timestamp('atualizada_em', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('contas_marketplace_canal_seller_uq').on(t.canal, t.sellerId)],
+  (t) => [
+    uniqueIndex('contas_marketplace_canal_seller_uq').on(t.canal, t.sellerId),
+    uniqueIndex('contas_marketplace_conta_uq').on(t.conta).where(sql`"conta" is not null`),
+  ],
 );
 
 /** Spec §5.1 (ContestacaoCanal): uma por devolução (D8). `evidencias` = ids das fotos (o vídeo não vai ao ML). */

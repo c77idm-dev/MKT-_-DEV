@@ -9,12 +9,12 @@ import type { DbOuTx } from '@/db/client';
 import { contasBitbrain, contasMarketplace, reclamacoesMl } from '@/db/schema';
 import { URL_BITBRAIN_FALSO } from '@/lib/env';
 import { ehUuid } from '@/lib/uuid';
-import { configML, type ConfigML } from './config';
+import { configML, usaMLFalso, type ConfigML } from './config';
 import { tokenValido } from './contas';
 
 /** ML_CONECTOR=falso troca só o fetch (D17: o lerEnv recusa o falso em produção). */
 export function fetchDoML(config: ConfigML): typeof fetch {
-  return config.modo === 'falso' ? fetchFalsoML : fetch;
+  return usaMLFalso(config) ? fetchFalsoML : fetch;
 }
 
 /** O ConectorML da conta ATIVA, com o token renovado sob demanda (e uma vez no 401). Null sem conta ATIVA. */

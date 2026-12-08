@@ -32,6 +32,18 @@ describe('tabelas do Mercado Livre (contrato §4.2)', () => {
     expect(restricao(erro)).toBe('contas_marketplace_canal_seller_uq');
   });
 
+  it('conta (extra): única quando preenchida, várias nulas, e precisa existir em contas_bitbrain', async () => {
+    await db.insert(contasBitbrain).values({ empresa: 'megadino', nome: 'IDM Shop', sellerId: '25255785' });
+    const base = { canal: 'MERCADO_LIVRE' as const, accessToken: 'a', refreshToken: 'r', expiraEm: new Date() };
+    await db.insert(contasMarketplace).values({ ...base, sellerId: '1', conta: 'megadino' });
+    const duplicada = await db.insert(contasMarketplace).values({ ...base, sellerId: '2', conta: 'megadino' }).catch((e: unknown) => e);
+    expect(restricao(duplicada)).toBe('contas_marketplace_conta_uq');
+    await db.insert(contasMarketplace).values({ ...base, sellerId: '3' });
+    await db.insert(contasMarketplace).values({ ...base, sellerId: '4' });
+    const inexistente = await db.insert(contasMarketplace).values({ ...base, sellerId: '5', conta: 'nao-existe' }).catch((e: unknown) => e);
+    expect(restricao(inexistente)).toBe('contas_marketplace_conta_contas_bitbrain_empresa_fk');
+  });
+
   it('conta do Bitbrain: nasce sem receber devoluções e disponível', async () => {
     const [conta] = await db.insert(contasBitbrain).values({ empresa: 'megadino', nome: 'IDM Shop', sellerId: '25255785' }).returning();
     expect(conta).toMatchObject({ recebeDevolucoes: false, disponivel: true, ultimaSincronizacaoEm: null, atualizadaPor: null });

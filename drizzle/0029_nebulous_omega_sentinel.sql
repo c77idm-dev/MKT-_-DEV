@@ -1,0 +1,3 @@
+ALTER TABLE "contas_marketplace" ADD COLUMN "conta" text;--> statement-breakpoint
+ALTER TABLE "contas_marketplace" ADD CONSTRAINT "contas_marketplace_conta_contas_bitbrain_empresa_fk" FOREIGN KEY ("conta") REFERENCES "public"."contas_bitbrain"("empresa") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "contas_marketplace_conta_uq" ON "contas_marketplace" USING btree ("conta") WHERE "conta" is not null;
