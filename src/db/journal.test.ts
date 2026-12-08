@@ -36,9 +36,8 @@ describe('journal do drizzle', () => {
     expect(arquivos.sort()).toEqual([...tags].sort());
   });
 
-  it('a migração de empresa obrigatória (NOT NULL) é a última e fica fora do journal até o E34.1', () => {
+  it('a migração de empresa obrigatória (NOT NULL) fica fora do journal até o E34.1 (sem número: ganha o próximo ao ser gerada)', () => {
     expect(journal.entries.some((e) => e.tag.includes('empresa_obrigatoria'))).toBe(false);
-    expect(existsSync('scripts/e34/0028_empresa_obrigatoria.sql')).toBe(true);
-    expect(journal.entries.at(-1)!.idx).toBeLessThan(28);
+    expect(existsSync('scripts/e34/empresa_obrigatoria.sql')).toBe(true);
   });
 });

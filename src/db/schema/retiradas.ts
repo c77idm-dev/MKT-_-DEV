@@ -32,7 +32,7 @@ export const retiradasFull = pgTable(
     /** (extra, emenda E29) Apagar esconde, não exclui (`retiradaVisivel`); o Gestor restaura pela lista Apagadas. */
     apagadaEm: timestamp('apagada_em', { withTimezone: true }),
     apagadaPor: uuid('apagada_por').references(() => usuarios.id, { onDelete: 'set null' }),
-    /** (extra, E34) A empresa dona da retirada; nula só até a 0028 (E34.1). */
+    /** (extra, E34) A empresa dona da retirada; nula só até a migração do E34.1 (`scripts/e34/empresa_obrigatoria.sql`). */
     empresaId: uuid('empresa_id').references(() => empresas.id, { onDelete: 'restrict' }),
     /**
      * (extra, E35) Versão do processo: 1 = antigo (o Operador decide e conclui), 2 = o mesmo processo da devolução (12 fotos
