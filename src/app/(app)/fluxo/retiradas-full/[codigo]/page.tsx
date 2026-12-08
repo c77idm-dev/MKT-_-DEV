@@ -35,6 +35,7 @@ import {
   enviarParaAnaliseAcao,
   guardarAcao,
   juntarAcao,
+  criarPeloPedidoMLEtiquetaAmarelaAcao,
   darChegadaEtiquetaAmarelaAcao,
   procurarEtiquetaAmarelaAcao,
   quantidadeAcao,
@@ -254,7 +255,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             concluir: concluirAcao,
             enviar: enviarParaAnaliseAcao,
             guardar: guardarAcao,
-            etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao },
+            etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao, criarEDarChegada: criarPeloPedidoMLEtiquetaAmarelaAcao },
           }}
         />
         {modo !== 'aberta' && <SecaoLinhaDoTempoRetirada retiradaId={r.id} codigo={r.codigo} />}
@@ -361,7 +362,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             destino: destinoAcao,
             dividir: dividirAcao,
             juntar: juntarAcao,
-            etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao },
+            etiquetaAmarela: { procurar: procurarEtiquetaAmarelaAcao, darChegada: darChegadaEtiquetaAmarelaAcao, criarEDarChegada: criarPeloPedidoMLEtiquetaAmarelaAcao },
           }}
         />
         {conversa}

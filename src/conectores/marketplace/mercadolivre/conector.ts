@@ -2,9 +2,9 @@ import type { DevolucaoExterna, ResultadoConferencia } from '../tipos';
 import type { ClienteML } from './cliente';
 import { formatarDataML } from './datas';
 import { ehRecusaDefinitiva, ErroMotivoIndisponivel, logErroML } from './erros';
-import { esquemaArquivoEnviado, esquemaBuscaReclamacoes, esquemaDevolucao, esquemaMotivos, esquemaNotaVenda, esquemaReclamacao } from './esquemas';
-import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, temDevolucao, textoMotivoReclamacao } from './mapeamento';
-import type { ConectorMercadoLivre, DadosDevolucaoML, ReclamacaoAtualizada } from './tipos';
+import { esquemaArquivoEnviado, esquemaBuscaReclamacoes, esquemaDevolucao, esquemaMotivos, esquemaNotaVenda, esquemaPedido, esquemaReclamacao } from './esquemas';
+import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, temDevolucao, textoMotivoReclamacao, vendasDosPedidos } from './mapeamento';
+import type { ConectorMercadoLivre, DadosDevolucaoML, ReclamacaoAtualizada, VendaML } from './tipos';
 
 /** Spec §7.2: `limit` no máximo 100 e `offset + limit` abaixo de 10000. */
 export const ITENS_POR_PAGINA = 100;
@@ -95,6 +95,21 @@ export class ConectorML implements ConectorMercadoLivre {
 
   async obterMotivoReclamacao(motivoId: string): Promise<string | null> {
     return textoMotivoReclamacao(await this.cliente.get(`/post-purchase/v1/claims/reasons/${encodeURIComponent(motivoId)}`));
+  }
+
+  /**
+   * (extra, etiqueta amarela pelo pedido do ML) GET /orders/{id}, com o mesmo esquema e o mesmo mapeamento da ficha da venda
+   * (sem o envio da venda: a situação do envio fica nula). Recusa definitiva (403 not_owned_order, 404...) → null.
+   */
+  async obterVenda(pedidoId: string): Promise<VendaML | null> {
+    let json: unknown;
+    try {
+      json = await this.cliente.get(`/orders/${encodeURIComponent(pedidoId)}`);
+    } catch (erro) {
+      if (ehRecusaDefinitiva(erro)) return null;
+      throw erro;
+    }
+    return vendasDosPedidos([analisar(esquemaPedido, json, 'pedido')], null)[0] ?? null;
   }
 
   async *reclamacoesAtualizadasDesde(desde: Date): AsyncGenerator<ReclamacaoAtualizada> {

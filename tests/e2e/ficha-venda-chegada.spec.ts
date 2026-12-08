@@ -8,8 +8,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { criarRetiradaTeste } from '../helpers/fabricas-retiradas';
 import { abrirReceberPacote, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
-import { alvosDeToque44 } from './apoio-ml';
-import { devolucoesDoPedido, gravarVenda, pedidoML, statusDas } from './apoio-pedido-ml';
+import { alvosDeToque44, garantirContaFalsa } from './apoio-ml';
+import { comContaMLNaEmpresa, devolucoesDoPedido, gravarVenda, pedidoDoMLFalso, pedidoML, statusDas } from './apoio-pedido-ml';
 import { USUARIOS_E2E } from './dados';
 
 /** E27: o botão da ficha só vale 0,7 s depois de ela aparecer (TRAVA_TOQUE_DUPLO_MS, em useTravaToqueDuplo.ts). */
@@ -236,5 +236,39 @@ test.describe('Retirada do Full: etiqueta amarela (devolução do ML)', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Chegada registrada' })).toContainText(a.codigo);
     expect(await statusDas([a.codigo, b.codigo])).toEqual(['AGUARDANDO_CONFERENCIA', 'NO_CD_MARKETPLACE']);
     await expect(page.getByRole('heading', { name: 'Itens (0)' })).toBeVisible();
+  });
+
+  test('(extra, 08/12) pedido que não está no sistema: lido no ML, "Criar a devolução e dar chegada" cria e registra a chegada', async ({ page }) => {
+    await garantirContaFalsa();
+    const pedido = pedidoDoMLFalso();
+    await comContaMLNaEmpresa(async () => {
+      const rf = await abrirRetirada(page);
+      await procurarPedido(page, pedido.slice(1));
+
+      const secao = page.getByRole('region', { name: /Devolução do ML no pacote/ });
+      await expect(secao).toContainText(`Pedido ${pedido} no Mercado Livre`);
+      await expect(secao).toContainText('Esta devolução ainda não está no sistema.');
+      const linhas = secao.getByRole('list', { name: 'Itens do pedido' }).getByRole('listitem');
+      await expect(linhas).toHaveCount(1);
+      await expect(linhas.first()).toContainText('Fone de Ouvido Bluetooth MLF');
+      await expect(linhas.first()).toContainText('SKU MLF-FONE-01');
+      await expect(linhas.first()).toContainText('Quantidade: 1');
+      await alvosDeToque44(secao);
+      await semRolagemLateral(page);
+
+      await tocarDepoisDaTrava(page, secao.getByRole('button', { name: 'Criar a devolução e dar chegada' }));
+      const aviso = page.getByRole('status').filter({ hasText: 'Devolução criada e chegada registrada' });
+      await expect(aviso).toContainText('não entra nos itens desta retirada');
+      const codigo = (await aviso.getByRole('link').first().textContent()) ?? '';
+      expect(codigo).toMatch(/^DEV-\d+$/);
+      expect(await statusDas([codigo])).toEqual(['AGUARDANDO_CONFERENCIA']);
+      await expect(page.getByRole('heading', { name: 'Itens (0)' })).toBeVisible();
+      await semRolagemLateral(page);
+
+      await page.goto(`/fluxo/devolucoes/${codigo}`);
+      const historico = page.getByRole('region', { name: 'Histórico desta devolução' });
+      await expect(historico).toContainText(`(pelo pedido ${pedido} do Mercado Livre, na etiqueta amarela da Retirada do Full ${rf}; venda: Paga)`);
+      await expect(historico).toContainText(`(pela Retirada do Full ${rf})`);
+    });
   });
 });

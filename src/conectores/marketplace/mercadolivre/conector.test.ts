@@ -256,3 +256,39 @@ describe('ConectorML.obterXmlNotaVenda (spec §7.5, contrato §5.8, suposição 
     expect(await conector.obterXmlNotaVenda('2000008003035430')).toBeNull();
   });
 });
+
+describe('ConectorML.obterVenda (extra, etiqueta amarela pelo pedido do ML)', () => {
+  function comResposta(resposta: () => Response) {
+    const fetchFn = vi.fn(async () => resposta());
+    const cliente = criarClienteML({ accessToken: 'TOKEN', fetchFn, esperar: async () => {} });
+    return { conector: new ConectorML({ sellerId: '123456789', cliente }), fetchFn };
+  }
+
+  it('200: GET /orders/{id} vira a venda (data, situação e itens com SKU e quantidade)', async () => {
+    const { conector, fetchFn } = comResposta(json(pedido));
+    expect(await conector.obterVenda('2000008003035430')).toEqual({
+      pedidoId: '2000008003035430',
+      vendidaEm: new Date('2026-10-28T12:00:00.000Z'),
+      situacao: 'paid',
+      situacaoEnvio: null,
+      itens: [{ anuncioId: 'MLB3456789012', titulo: 'Fone de Ouvido Bluetooth', sku: 'fone-01', variacaoId: '178234567890', quantidade: 1, valorUnitario: 129.9 }],
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(new URL(String((fetchFn.mock.calls[0] as unknown[])[0])).pathname).toBe('/orders/2000008003035430');
+  });
+
+  it('403 (not_owned_order) e 404: null, sem nova tentativa', async () => {
+    for (const status of [403, 404]) {
+      const { conector, fetchFn } = comResposta(json({ message: 'Caller is not the owner', error: 'not_owned_order', status }, status));
+      expect(await conector.obterVenda('2000008003035430')).toBeNull();
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('429 (depois das novas tentativas do cliente) e 5xx: lança', async () => {
+    const limite = comResposta(json({ message: 'local_rate_limited', error: 'local_rate_limited', status: 429 }, 429));
+    await expect(limite.conector.obterVenda('2000008003035430')).rejects.toMatchObject({ name: 'ErroML', status: 429 });
+    const fora = comResposta(json({ message: 'internal', status: 503 }, 503));
+    await expect(fora.conector.obterVenda('2000008003035430')).rejects.toMatchObject({ name: 'ErroML', status: 503 });
+  });
+});

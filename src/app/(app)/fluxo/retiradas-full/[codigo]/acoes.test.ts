@@ -4,6 +4,7 @@ import type { FichaVenda } from '@/modules/mercado-livre/ficha-venda';
 const mocks = vi.hoisted(() => ({
   procurar: vi.fn(),
   darChegada: vi.fn(),
+  criarPeloPedido: vi.fn(),
   fichas: vi.fn(),
   revalidar: vi.fn(),
   decidir: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => (
 vi.mock('@/modules/retiradas/retiradas', () => ({
   procurarPelaEtiquetaAmarela: mocks.procurar,
   darChegadaPelaEtiquetaAmarela: mocks.darChegada,
+  criarPeloPedidoMLEDarChegada: mocks.criarPeloPedido,
   alterarQuantidade: vi.fn(),
   biparProduto: vi.fn(),
   concluirRetirada: vi.fn(),
@@ -45,6 +47,7 @@ import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { ErroRetirada } from '@/modules/retiradas/erros';
 import { ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
 import {
+  criarPeloPedidoMLEtiquetaAmarelaAcao,
   darChegadaEtiquetaAmarelaAcao,
   destinoAcao,
   dividirAcao,
@@ -118,6 +121,59 @@ describe('etiqueta amarela na Retirada do Full (extra, E27)', () => {
     expect(await darChegadaEtiquetaAmarelaAcao('r1', 'a', PEDIDO)).toEqual({ tipo: 'erro', mensagem: 'Esta retirada já foi conferida.' });
     mocks.procurar.mockRejectedValueOnce(new ErroDevolucao('O número do pedido tem só algarismos.'));
     expect(await procurarEtiquetaAmarelaAcao('r1', 'AB')).toEqual({ tipo: 'erro', mensagem: 'O número do pedido tem só algarismos.' });
+  });
+});
+
+describe('etiqueta amarela pelo pedido do ML (extra, 08/12)', () => {
+  const PEDIDO_ML = '2000018490532372';
+  const venda = {
+    pedidoId: PEDIDO_ML,
+    vendidaEm: new Date('2026-09-16T13:20:00Z'),
+    situacao: 'paid',
+    situacaoEnvio: null,
+    itens: [{ anuncioId: 'MLB111', titulo: 'Brinquedo dinossauro', sku: '104824', variacaoId: null, quantidade: 1, valorUnitario: 99.9 }],
+  };
+
+  it('procurar: o pedido lido no ML vira o cartão (data em Brasília, título, SKU e quantidade), sem o valor', async () => {
+    mocks.procurar.mockResolvedValue({ tipo: 'pedido_no_ml', codigoLido: PEDIDO_ML.slice(1), venda });
+    expect(await procurarEtiquetaAmarelaAcao('r1', PEDIDO_ML.slice(1))).toEqual({
+      tipo: 'pedido_no_ml',
+      codigoLido: PEDIDO_ML.slice(1),
+      lidaEm: expect.any(Number),
+      pedido: PEDIDO_ML,
+      vendidaEm: '16/09/2026 10:20',
+      itens: [{ titulo: 'Brinquedo dinossauro', sku: '104824', quantidade: 1 }],
+    });
+  });
+
+  it('procurar: o pedido de outra conta e o ML fora do ar, cada um com a sua mensagem', async () => {
+    mocks.procurar.mockResolvedValueOnce({ tipo: 'pedido_fora_da_conta', pedido: PEDIDO_ML, empresa: 'Megadino 2' });
+    expect(await procurarEtiquetaAmarelaAcao('r1', PEDIDO_ML)).toEqual({
+      tipo: 'erro',
+      mensagem: `O pedido ${PEDIDO_ML} não é da conta Megadino 2 no Mercado Livre. Confira o número na etiqueta amarela e a empresa da retirada.`,
+    });
+    mocks.procurar.mockResolvedValueOnce({ tipo: 'ml_indisponivel', pedido: PEDIDO_ML });
+    expect(await procurarEtiquetaAmarelaAcao('r1', PEDIDO_ML)).toEqual({ tipo: 'erro', mensagem: 'O Mercado Livre não respondeu agora. Tente de novo em 1 minuto.' });
+  });
+
+  it('"Criar a devolução e dar chegada": só a retirada e o número vão ao serviço; a chegada vem marcada como criada', async () => {
+    mocks.criarPeloPedido.mockResolvedValue({ tipo: 'recebidas', codigos: ['DEV-000900'], em: new Date('2026-12-08T11:00:00-03:00'), achadaPor: 'PEDIDO_ML' });
+    expect(await criarPeloPedidoMLEtiquetaAmarelaAcao('r1', ` ${PEDIDO_ML} `)).toEqual({
+      tipo: 'chegada',
+      codigos: ['DEV-000900'],
+      mensagem: 'DEV-000900 · 08/12/2026 11:00',
+      criada: true,
+    });
+    expect(mocks.criarPeloPedido).toHaveBeenCalledWith({ db: true }, 'r1', ` ${PEDIDO_ML} `, { id: 'u1', perfil: 'OPERADOR' });
+    expect(mocks.revalidar).toHaveBeenCalledWith('/fluxo');
+  });
+
+  it('"Criar a devolução e dar chegada": a devolução que apareceu no sistema volta como a ficha; a recusa vira mensagem', async () => {
+    mocks.criarPeloPedido.mockResolvedValueOnce({ tipo: 'escolher', codigoLido: PEDIDO_ML, ids: ['a'], codigos: ['DEV-000071'], codigosDoPedido: ['DEV-000071'], achadaPor: 'PEDIDO_ML' });
+    mocks.fichas.mockResolvedValue([ficha('a', 'DEV-000071')]);
+    expect(await criarPeloPedidoMLEtiquetaAmarelaAcao('r1', PEDIDO_ML)).toMatchObject({ tipo: 'escolher', fichas: [{ codigo: 'DEV-000071' }] });
+    mocks.criarPeloPedido.mockRejectedValueOnce(new ErroRetirada('Esta retirada já foi conferida.'));
+    expect(await criarPeloPedidoMLEtiquetaAmarelaAcao('r1', PEDIDO_ML)).toEqual({ tipo: 'erro', mensagem: 'Esta retirada já foi conferida.' });
   });
 });
 
