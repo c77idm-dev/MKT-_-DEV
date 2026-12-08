@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { devolucaoV2Teste } from '../../src/modules/analise/apoio-testes';
 import { decidirAnalise } from '../../src/modules/analise/decidir';
 import { empresaPadraoTeste } from '../helpers/fabricas';
-import { comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirHistorico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
 /** (extra, E34, Frente B) Histórico do Gestor (/fluxo/historico) e a linha do tempo da devolução. */
@@ -40,7 +40,8 @@ test('o Gestor vê o que foi decidido, filtra por decisão e abre a linha do tem
 
   await page.getByRole('link', { name: new RegExp(`^${problema.codigo}\\b`) }).click();
   await expect(page).toHaveURL(new RegExp(`linha=${problema.codigo}`));
-  const linha = page.getByTestId('secao-historico');
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  const linha = await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(linha.getByText('Gestor decidiu o estoque')).toBeVisible();
   await expect(linha.getByText(/Estoque Problema \(Usado\)/)).toBeVisible();
   await expect(linha.getByText(`Obs.: "Obs ${problema.codigo}"`, { exact: false })).toBeVisible();

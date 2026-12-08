@@ -1,5 +1,5 @@
 import { LinhaDoTempo } from '@/components/analise/LinhaDoTempo';
-import { CARTAO } from '@/components/estilos';
+import { HistoricoRecolhido } from '@/components/HistoricoRecolhido';
 import { obterDb } from '@/db';
 import { pode } from '@/modules/auth/permissoes';
 import { usuarioAtual } from '@/modules/auth/servidor';
@@ -23,11 +23,9 @@ export async function SecaoHistorico({ devolucaoId }: PropsSecaoHistorico) {
     throw erro;
   }
   return (
-    <section aria-labelledby={`titulo-linha-${devolucaoId}`} className={CARTAO} data-testid="secao-historico">
-      <h2 id={`titulo-linha-${devolucaoId}`} className="mb-3 text-base font-bold">
-        Histórico desta devolução
-      </h2>
+    // (extra, 08/12) Recolhido: o usuário toca em "Histórico desta devolução (N)" para ver.
+    <HistoricoRecolhido idTitulo={`titulo-linha-${devolucaoId}`} titulo="Histórico desta devolução" total={itens.length} testId="secao-historico">
       <LinhaDoTempo itens={itens} />
-    </section>
+    </HistoricoRecolhido>
   );
 }

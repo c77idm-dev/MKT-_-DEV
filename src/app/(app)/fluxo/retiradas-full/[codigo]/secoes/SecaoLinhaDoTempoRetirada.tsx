@@ -1,5 +1,5 @@
 import { LinhaDoTempo } from '@/components/analise/LinhaDoTempo';
-import { CARTAO } from '@/components/estilos';
+import { HistoricoRecolhido } from '@/components/HistoricoRecolhido';
 import { obterDb } from '@/db';
 import { pode } from '@/modules/auth/permissoes';
 import { usuarioAtual } from '@/modules/auth/servidor';
@@ -25,11 +25,9 @@ export async function SecaoLinhaDoTempoRetirada({ retiradaId }: PropsSecaoLinhaD
     throw erro;
   }
   return (
-    <section aria-labelledby={`titulo-linha-${retiradaId}`} className={CARTAO} data-testid="secao-historico-retirada">
-      <h2 id={`titulo-linha-${retiradaId}`} className="mb-3 text-base font-bold">
-        Histórico desta retirada
-      </h2>
+    // (extra, 08/12) Recolhido: o usuário toca em "Histórico desta retirada (N)" para ver.
+    <HistoricoRecolhido idTitulo={`titulo-linha-${retiradaId}`} titulo="Histórico desta retirada" total={itens.length} testId="secao-historico-retirada">
       <LinhaDoTempo itens={itens} />
-    </section>
+    </HistoricoRecolhido>
   );
 }

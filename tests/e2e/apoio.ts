@@ -64,6 +64,19 @@ export async function recarregar(page: Page) {
   await expect(page.getByText('Carregando…', { exact: true })).toHaveCount(0);
 }
 
+/**
+ * (extra, 08/12) O histórico (linha do tempo) começa recolhido: abre o `<details>` da região tocando no resumo e devolve a
+ * região. Repete até abrir (o toque antes da hidratação, ou uma região que remontou, volta fechada).
+ */
+export async function abrirHistorico(regiao: Locator): Promise<Locator> {
+  const detalhes = regiao.locator('details').first();
+  await expect(async () => {
+    if ((await detalhes.getAttribute('open')) === null) await detalhes.locator('summary').first().click();
+    await expect(detalhes).toHaveAttribute('open', '', { timeout: 1_000 });
+  }).toPass();
+  return regiao;
+}
+
 /** O elemento está no centro da tela visível e é o mais alto ali: a barra de abas fixa não o cobre. */
 export async function naFrente(elemento: Locator) {
   await expect(elemento).toBeInViewport();

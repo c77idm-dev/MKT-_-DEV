@@ -336,154 +336,158 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
         : null;
 
   return (
-    <div className="flex flex-col gap-3">
+    // (extra, 08/12) No computador (lg), duas colunas: a etiqueta, o bipar e a decisão à esquerda; os itens à direita.
+    // Abaixo de lg nada muda (as classes são só lg:, e o div da esquerda é `contents`).
+    <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-8">
       {aberta && retirada.correcaoPedidaMotivo && (
-        <p role="note" className={`${ALERTA_ATENCAO} border-2 border-atencao`}>
+        <p role="note" className={`${ALERTA_ATENCAO} border-2 border-atencao lg:col-span-2`}>
           <span className="font-semibold">O Gestor pediu correção: </span>
           {retirada.correcaoPedidaMotivo}
         </p>
       )}
       {aberta && (
-        <p className={`${ALERTA_ATENCAO} text-[15px] font-semibold`}>Isto não é devolução. Bipe os itens, fotografe e envie para o Gestor analisar.</p>
+        <p className={`${ALERTA_ATENCAO} text-[15px] font-semibold lg:col-span-2`}>Isto não é devolução. Bipe os itens, fotografe e envie para o Gestor analisar.</p>
       )}
       {modo === 'aguardando' && (
-        <p className="rounded-lg bg-destaque-suave px-3 py-2 text-sm font-medium text-destaque">
+        <p className="rounded-lg bg-destaque-suave px-3 py-2 text-sm font-medium text-destaque lg:col-span-2">
           {`Enviada para o Gestor${retirada.enviadaAnaliseEm ? ` em ${formatarDataHora(retirada.enviadaAnaliseEm)}` : ''}. Os itens não mudam mais; ainda dá para refazer as fotos (o Gestor verá a foto nova).`}
         </p>
       )}
 
-      {modo === 'guardar' && (
-        <section
-          aria-labelledby="titulo-decisao-retirada"
-          data-vencida={retirada.vencida ? 'sim' : undefined}
-          className={`flex flex-col gap-2 rounded-2xl border-2 p-4 ${retirada.vencida ? 'border-erro bg-erro-suave' : 'border-bom bg-bom-suave'}`}
-        >
-          <h2 id="titulo-decisao-retirada" className="text-base font-bold">
-            O Gestor decidiu
-          </h2>
-          <p className="text-sm">
-            {`Decidida${retirada.analisadaPorNome ? ` por ${retirada.analisadaPorNome}` : ''}${retirada.analisadaEm ? ` · ${formatarDataHora(retirada.analisadaEm)}` : ''}. Veja o destino de cada item abaixo.`}
+      <div className="contents lg:col-start-1 lg:flex lg:flex-col lg:gap-3">
+        {modo === 'guardar' && (
+          <section
+            aria-labelledby="titulo-decisao-retirada"
+            data-vencida={retirada.vencida ? 'sim' : undefined}
+            className={`flex flex-col gap-2 rounded-2xl border-2 p-4 ${retirada.vencida ? 'border-erro bg-erro-suave' : 'border-bom bg-bom-suave'}`}
+          >
+            <h2 id="titulo-decisao-retirada" className="text-base font-bold">
+              O Gestor decidiu
+            </h2>
+            <p className="text-sm">
+              {`Decidida${retirada.analisadaPorNome ? ` por ${retirada.analisadaPorNome}` : ''}${retirada.analisadaEm ? ` · ${formatarDataHora(retirada.analisadaEm)}` : ''}. Veja o destino de cada item abaixo.`}
+            </p>
+            {retirada.analiseObservacao && <p className="break-words text-sm">{`Obs. do Gestor: "${retirada.analiseObservacao}"`}</p>}
+            {retirada.vencida && retirada.analisadaEm && (
+              <p role="alert" className="font-semibold text-erro">{`Guarde hoje: decidida em ${formatarDiaMes(retirada.analisadaEm)}.`}</p>
+            )}
+          </section>
+        )}
+
+        {aviso && (
+          <p role="status" className="text-sm font-semibold text-bom">
+            {aviso}
           </p>
-          {retirada.analiseObservacao && <p className="break-words text-sm">{`Obs. do Gestor: "${retirada.analiseObservacao}"`}</p>}
-          {retirada.vencida && retirada.analisadaEm && (
-            <p role="alert" className="font-semibold text-erro">{`Guarde hoje: decidida em ${formatarDiaMes(retirada.analisadaEm)}.`}</p>
-          )}
-        </section>
-      )}
+        )}
+        <ListaErros erros={erros} id={ID_ERROS} />
 
-      {aviso && (
-        <p role="status" className="text-sm font-semibold text-bom">
-          {aviso}
-        </p>
-      )}
-      <ListaErros erros={erros} id={ID_ERROS} />
+        {modo === 'guardar' && (
+          <section aria-labelledby="titulo-guardar-retirada" className="flex flex-col gap-3">
+            <h2 id="titulo-guardar-retirada" className="text-lg font-bold">
+              Guardar no estoque
+            </h2>
+            <SlotEvidencia
+              titulo={ROTULO_EVIDENCIA.GUARDADO}
+              descricao={`${DESCRICAO_EVIDENCIA.GUARDADO}. Obrigatória para confirmar.`}
+              estado={slotGuardado}
+              aoEscolher={(a) => void escolherFoto('GUARDADO', null, a)}
+              aoTentarDeNovo={(idCliente) => void tentarDeNovo(idCliente)}
+            />
+            {editada && <p className={ALERTA_ATENCAO}>Você refez uma foto depois da decisão: o Gestor precisa confirmar antes de guardar.</p>}
+          </section>
+        )}
 
-      {modo === 'guardar' && (
-        <section aria-labelledby="titulo-guardar-retirada" className="flex flex-col gap-3">
-          <h2 id="titulo-guardar-retirada" className="text-lg font-bold">
-            Guardar no estoque
+        <section aria-labelledby="titulo-foto-etiqueta" className="flex flex-col gap-2">
+          <h2 id="titulo-foto-etiqueta" className="text-base font-bold">
+            Foto da etiqueta da retirada
           </h2>
           <SlotEvidencia
-            titulo={ROTULO_EVIDENCIA.GUARDADO}
-            descricao={`${DESCRICAO_EVIDENCIA.GUARDADO}. Obrigatória para confirmar.`}
-            estado={slotGuardado}
-            aoEscolher={(a) => void escolherFoto('GUARDADO', null, a)}
-            aoTentarDeNovo={(idCliente) => void tentarDeNovo(idCliente)}
+            titulo="Foto da etiqueta"
+            descricao={`Etiqueta ${retirada.codigoEtiqueta} (o saco do armazém)`}
+            estado={etiqueta}
+            aoEscolher={(a) => void escolherFoto('FOTO_1_ETIQUETA', null, a)}
+            aoTentarDeNovo={(id) => void tentarDeNovo(id)}
           />
-          {editada && <p className={ALERTA_ATENCAO}>Você refez uma foto depois da decisão: o Gestor precisa confirmar antes de guardar.</p>}
         </section>
-      )}
 
-      <section aria-labelledby="titulo-foto-etiqueta" className="flex flex-col gap-2">
-        <h2 id="titulo-foto-etiqueta" className="text-base font-bold">
-          Foto da etiqueta da retirada
-        </h2>
-        <SlotEvidencia
-          titulo="Foto da etiqueta"
-          descricao={`Etiqueta ${retirada.codigoEtiqueta} (o saco do armazém)`}
-          estado={etiqueta}
-          aoEscolher={(a) => void escolherFoto('FOTO_1_ETIQUETA', null, a)}
-          aoTentarDeNovo={(id) => void tentarDeNovo(id)}
-        />
-      </section>
-
-      {aberta && (
-        <section aria-labelledby="titulo-bipar" className={`${CARTAO} flex flex-col gap-3`}>
-          <h2 id="titulo-bipar" className="text-base font-bold">
-            Bipar produto
-          </h2>
-          <LeitorCodigo
-            rotulo="Ler código de barras"
-            titulo="Leitor do código de barras"
-            instrucao="Aponte para o código de barras do produto."
-            aoLer={(codigo) => bipar(codigo, null)}
-          />
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              bipar(ean, null);
-            }}
-            className="flex flex-col gap-1.5"
-          >
-            <label htmlFor="ean-retirada" className={ROTULO}>
-              EAN do produto
-            </label>
-            <div className="flex gap-2">
-              <input
-                ref={campoEanRef}
-                id="ean-retirada"
-                value={ean}
-                onChange={(e) => setEan(e.target.value)}
-                inputMode="numeric"
-                autoComplete="off"
-                spellCheck={false}
-                enterKeyHint="go"
-                className={`${CAMPO} min-w-0 font-mono`}
-              />
-              <button type="submit" disabled={ocupado} className={`${BOTAO_SECUNDARIO} shrink-0`}>
-                Somar
-              </button>
-            </div>
-          </form>
-          {pedido && (
+        {aberta && (
+          <section aria-labelledby="titulo-bipar" className={`${CARTAO} flex flex-col gap-3`}>
+            <h2 id="titulo-bipar" className="text-base font-bold">
+              Bipar produto
+            </h2>
+            <LeitorCodigo
+              rotulo="Ler código de barras"
+              titulo="Leitor do código de barras"
+              instrucao="Aponte para o código de barras do produto."
+              aoLer={(codigo) => bipar(codigo, null)}
+            />
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                bipar(pedido, descricao);
+                bipar(ean, null);
               }}
-              className={`${ALERTA_ATENCAO} flex flex-col gap-2`}
+              className="flex flex-col gap-1.5"
             >
-              <p>
-                O EAN <span className="break-all font-mono">{pedido}</span> não está no cadastro. Escreva uma descrição curta do produto.
-              </p>
-              <label htmlFor="descricao-retirada" className={ROTULO}>
-                Descrição curta
+              <label htmlFor="ean-retirada" className={ROTULO}>
+                EAN do produto
               </label>
-              <input
-                ref={campoDescricaoRef}
-                id="descricao-retirada"
-                value={descricao}
-                onChange={(e) => setDescricao(e.target.value)}
-                maxLength={TAMANHO_DESCRICAO}
-                autoComplete="off"
-                className={CAMPO}
-              />
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <button type="submit" disabled={ocupado || !descricao.trim()} className={BOTAO_PRIMARIO}>
-                  Incluir sem cadastro
-                </button>
-                <button type="button" onClick={() => setPedido(null)} className={BOTAO_SECUNDARIO}>
-                  Cancelar
+              <div className="flex gap-2">
+                <input
+                  ref={campoEanRef}
+                  id="ean-retirada"
+                  value={ean}
+                  onChange={(e) => setEan(e.target.value)}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint="go"
+                  className={`${CAMPO} min-w-0 font-mono`}
+                />
+                <button type="submit" disabled={ocupado} className={`${BOTAO_SECUNDARIO} shrink-0`}>
+                  Somar
                 </button>
               </div>
             </form>
-          )}
-        </section>
-      )}
+            {pedido && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  bipar(pedido, descricao);
+                }}
+                className={`${ALERTA_ATENCAO} flex flex-col gap-2`}
+              >
+                <p>
+                  O EAN <span className="break-all font-mono">{pedido}</span> não está no cadastro. Escreva uma descrição curta do produto.
+                </p>
+                <label htmlFor="descricao-retirada" className={ROTULO}>
+                  Descrição curta
+                </label>
+                <input
+                  ref={campoDescricaoRef}
+                  id="descricao-retirada"
+                  value={descricao}
+                  onChange={(e) => setDescricao(e.target.value)}
+                  maxLength={TAMANHO_DESCRICAO}
+                  autoComplete="off"
+                  className={CAMPO}
+                />
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button type="submit" disabled={ocupado || !descricao.trim()} className={BOTAO_PRIMARIO}>
+                    Incluir sem cadastro
+                  </button>
+                  <button type="button" onClick={() => setPedido(null)} className={BOTAO_SECUNDARIO}>
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
 
-      {aberta && <EtiquetaAmarela retiradaId={retirada.id} acoes={acoes.etiquetaAmarela} aoDarChegada={(n) => setChegadas((atual) => atual + n)} />}
+        {aberta && <EtiquetaAmarela retiradaId={retirada.id} acoes={acoes.etiquetaAmarela} aoDarChegada={(n) => setChegadas((atual) => atual + n)} />}
+      </div>
 
-      <section aria-labelledby="titulo-itens" className="flex flex-col gap-3">
+      <section aria-labelledby="titulo-itens" className="flex flex-col gap-3 lg:col-start-2">
         <h2 id="titulo-itens" className="text-base font-bold">
           {modo === 'guardar' ? `Itens e decisão (${unidades})` : `Itens (${unidades})`}
         </h2>
@@ -544,7 +548,7 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
       )}
 
       {aberta && (
-        <div className="acima-barra sticky z-20 -mx-4 flex flex-col gap-2 border-t border-borda bg-superficie px-4 py-3 sm:-mx-8 sm:px-8 md:bottom-0">
+        <div className="acima-barra sticky z-20 -mx-4 flex flex-col gap-2 border-t border-borda bg-superficie px-4 py-3 sm:-mx-8 sm:px-8 md:bottom-0 lg:col-span-2 lg:mx-0 lg:rounded-xl lg:border">
           {soChegadas ? (
             <>
               <button
@@ -586,7 +590,7 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
       )}
 
       {modo === 'guardar' && (
-        <div className="acima-barra sticky z-20 -mx-4 flex flex-col gap-1 border-t border-borda bg-superficie px-4 py-3 sm:-mx-8 sm:px-8 md:bottom-0">
+        <div className="acima-barra sticky z-20 -mx-4 flex flex-col gap-1 border-t border-borda bg-superficie px-4 py-3 sm:-mx-8 sm:px-8 md:bottom-0 lg:col-span-2 lg:mx-0 lg:rounded-xl lg:border">
           <button
             type="button"
             onClick={guardar}

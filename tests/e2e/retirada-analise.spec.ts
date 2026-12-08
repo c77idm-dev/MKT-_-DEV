@@ -4,7 +4,7 @@ import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { decidirAnaliseRetirada } from '../../src/modules/analise/retiradas';
 import { empresaPadraoTeste } from '../helpers/fabricas';
 import { criarRetiradaV2 } from '../helpers/fabricas-retiradas';
-import { aguardarHidratacao, comBanco, ehCelular, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirHistorico, aguardarHidratacao, comBanco, ehCelular, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
 /**
@@ -99,7 +99,8 @@ test('a RF aparece em "Para decidir" com o selo; o Gestor vê as fotos, decide t
     ['PROBLEMA', 'USADO'],
   ]);
   // A linha do tempo da retirada no painel.
-  const historico = painel.getByTestId('secao-historico-retirada');
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  const historico = await abrirHistorico(painel.getByTestId('secao-historico-retirada'));
   await expect(historico.getByText('Gestor mudou a decisão da retirada')).toBeVisible();
   await expect(historico.getByText('Gestor decidiu o estoque dos itens da retirada')).toBeVisible();
   await semRolagemLateral(page);
@@ -165,6 +166,8 @@ test('o Histórico do Gestor mostra a RF decidida com o selo e abre a linha do t
   await expect(page).toHaveURL(new RegExp(`linha=${r.codigo}`));
   const historico = page.getByTestId('secao-historico-retirada');
   await expect(historico.getByRole('heading', { name: 'Histórico desta retirada' })).toBeVisible();
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(historico);
   await expect(historico.getByText('Gestor decidiu o estoque dos itens da retirada')).toBeVisible();
   await expect(historico.getByText(/Estoque Problema \(Usado\)/)).toBeVisible();
   await expect(historico.getByText(`Obs.: "Obs ${r.codigo}"`, { exact: false })).toBeVisible();

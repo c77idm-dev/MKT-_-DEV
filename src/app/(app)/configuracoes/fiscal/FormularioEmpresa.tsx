@@ -3,7 +3,7 @@
 import { CampoTexto } from '@/components/CampoTexto';
 import { ListaErros } from '@/components/ListaErros';
 import { RodapeFormulario } from '@/components/RodapeFormulario';
-import { BOTAO_PRIMARIO, CAMPO, ROTULO } from '@/components/estilos';
+import { BOTAO_PRIMARIO, CAMPO, DUAS_COLUNAS_PC, ROTULO } from '@/components/estilos';
 import { useEnvioFormulario } from '@/components/useEnvioFormulario';
 import { UFS } from '@/modules/catalogo/documentos';
 import { REGIMES_TRIBUTARIOS } from '@/modules/configuracoes/dominio';
@@ -19,30 +19,33 @@ export function FormularioEmpresa({ acao, valores }: Props) {
   return (
     <form onSubmit={aoEnviar} aria-label="Dados da empresa" className="flex flex-col gap-4">
       <p className="text-sm text-texto-2">Todos os campos são obrigatórios, menos o complemento. Eles saem como emitente da NF-e.</p>
-      <CampoTexto nome="razao_social" rotulo="Razão social" valorInicial={valores.razao_social} obrigatorio maximo={60} autoComplete="organization" />
-      <CampoTexto nome="cnpj" rotulo="CNPJ" valorInicial={valores.cnpj} obrigatorio mono maiusculas maximo={18} />
-      <CampoTexto nome="ie" rotulo="Inscrição estadual" valorInicial={valores.ie} obrigatorio mono modoTeclado="numeric" maximo={20} />
-      <CampoTexto nome="cep" rotulo="CEP" valorInicial={valores.cep} obrigatorio mono modoTeclado="numeric" maximo={9} />
-      <CampoTexto nome="logradouro" rotulo="Logradouro" valorInicial={valores.logradouro} obrigatorio maximo={60} />
-      <div className="grid grid-cols-2 gap-3">
-        <CampoTexto nome="numero" rotulo="Número" valorInicial={valores.numero} obrigatorio maximo={60} />
-        <CampoTexto nome="complemento" rotulo="Complemento (opcional)" valorInicial={valores.complemento} maximo={60} />
-      </div>
-      <CampoTexto nome="bairro" rotulo="Bairro" valorInicial={valores.bairro} obrigatorio maximo={60} />
-      <div className="grid grid-cols-[1fr_6rem] gap-3">
-        <CampoTexto nome="cidade" rotulo="Cidade" valorInicial={valores.cidade} obrigatorio maximo={60} />
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="uf" className={ROTULO}>
-            UF
-          </label>
-          <select id="uf" name="uf" required defaultValue={valores.uf} className={CAMPO}>
-            <option value="">—</option>
-            {UFS.map((uf) => (
-              <option key={uf} value={uf}>
-                {uf}
-              </option>
-            ))}
-          </select>
+      {/* (extra, 08/12) No computador, os campos em duas colunas; no celular o div é `contents`. */}
+      <div className={DUAS_COLUNAS_PC}>
+        <CampoTexto nome="razao_social" rotulo="Razão social" valorInicial={valores.razao_social} obrigatorio maximo={60} autoComplete="organization" />
+        <CampoTexto nome="cnpj" rotulo="CNPJ" valorInicial={valores.cnpj} obrigatorio mono maiusculas maximo={18} />
+        <CampoTexto nome="ie" rotulo="Inscrição estadual" valorInicial={valores.ie} obrigatorio mono modoTeclado="numeric" maximo={20} />
+        <CampoTexto nome="cep" rotulo="CEP" valorInicial={valores.cep} obrigatorio mono modoTeclado="numeric" maximo={9} />
+        <CampoTexto nome="logradouro" rotulo="Logradouro" valorInicial={valores.logradouro} obrigatorio maximo={60} />
+        <div className="grid grid-cols-2 gap-3">
+          <CampoTexto nome="numero" rotulo="Número" valorInicial={valores.numero} obrigatorio maximo={60} />
+          <CampoTexto nome="complemento" rotulo="Complemento (opcional)" valorInicial={valores.complemento} maximo={60} />
+        </div>
+        <CampoTexto nome="bairro" rotulo="Bairro" valorInicial={valores.bairro} obrigatorio maximo={60} />
+        <div className="grid grid-cols-[1fr_6rem] gap-3">
+          <CampoTexto nome="cidade" rotulo="Cidade" valorInicial={valores.cidade} obrigatorio maximo={60} />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="uf" className={ROTULO}>
+              UF
+            </label>
+            <select id="uf" name="uf" required defaultValue={valores.uf} className={CAMPO}>
+              <option value="">—</option>
+              {UFS.map((uf) => (
+                <option key={uf} value={uf}>
+                  {uf}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
       <fieldset className="flex flex-col">

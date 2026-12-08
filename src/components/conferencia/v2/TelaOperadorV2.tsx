@@ -355,8 +355,10 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
   const voltar = devolucao.empresaId ? `/bancada?empresa=${devolucao.empresaId}` : '/bancada';
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
+    // (extra, 08/12) No computador (lg), duas colunas: as fotos à esquerda; os dados das unidades, o vídeo e o envio à
+    // direita. Abaixo de lg nada muda (as classes são só lg:, e o div da direita é `contents`).
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-8">
+      <div className="flex flex-col gap-1 lg:col-span-2">
         <Link href={voltar} className={`${LINK_VOLTAR} self-start`}>
           ← Bancada
         </Link>
@@ -366,19 +368,19 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
       </div>
 
       {modo === 'conferencia' && devolucao.correcaoPedidaMotivo && (
-        <p role="note" className={ALERTA_ATENCAO}>
+        <p role="note" className={`${ALERTA_ATENCAO} lg:col-span-2`}>
           <span className="font-semibold">O Gestor pediu correção: </span>
           {devolucao.correcaoPedidaMotivo}
         </p>
       )}
       {modo === 'aguardando' && (
-        <p className="rounded-lg bg-destaque-suave px-3 py-2 text-sm font-medium text-destaque">
+        <p className="rounded-lg bg-destaque-suave px-3 py-2 text-sm font-medium text-destaque lg:col-span-2">
           {`Enviada para o Gestor${devolucao.enviadaAnaliseEm ? ` em ${formatarDataHora(devolucao.enviadaAnaliseEm)}` : ''}. Ainda dá para editar as fotos e os dados enquanto o Gestor não decidiu.`}
         </p>
       )}
 
       {modo === 'guardar' && (
-        <section aria-labelledby="titulo-decisao" className={`flex flex-col gap-2 rounded-2xl border-2 p-4 ${devolucao.vencida ? 'border-erro bg-erro-suave' : 'border-bom bg-bom-suave'}`}>
+        <section aria-labelledby="titulo-decisao" className={`flex flex-col gap-2 rounded-2xl border-2 p-4 lg:col-start-1 ${devolucao.vencida ? 'border-erro bg-erro-suave' : 'border-bom bg-bom-suave'}`}>
           <h2 id="titulo-decisao" className="text-sm font-semibold text-texto-2">
             O Gestor decidiu
           </h2>
@@ -405,14 +407,14 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
       )}
 
       {aviso && (
-        <p role="status" className={ALERTA_ATENCAO}>
+        <p role="status" className={`${ALERTA_ATENCAO} lg:col-span-2`}>
           {aviso}
         </p>
       )}
-      <ListaErros erros={erros} id={ID_ERROS} />
+      <ListaErros erros={erros} id={ID_ERROS} className="lg:col-span-2" />
 
       {modo === 'guardar' && (
-        <section aria-labelledby="titulo-guardar" className="flex flex-col gap-3">
+        <section aria-labelledby="titulo-guardar" className="flex flex-col gap-3 lg:col-start-2">
           <h2 id="titulo-guardar" className="text-lg font-bold">
             Guardar no estoque
           </h2>
@@ -439,7 +441,7 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
         </section>
       )}
 
-      <section aria-labelledby="titulo-fotos" className="flex flex-col gap-3">
+      <section aria-labelledby="titulo-fotos" className="flex flex-col gap-3 lg:col-start-1">
         <div className="flex items-center justify-between gap-2">
           <h2 id="titulo-fotos" className="text-lg font-bold">
             {modo === 'guardar' ? 'O que eu mandei' : 'Fotos do pacote'}
@@ -481,94 +483,96 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
         {editando && <p className="text-[13px] text-texto-2">Foto ruim? Toque nela para tirar de novo.</p>}
       </section>
 
-      {editando && (
-        <section aria-labelledby="titulo-unidades" className="flex flex-col gap-3">
-          <h2 id="titulo-unidades" className="text-lg font-bold">
-            {itens.length === 1 ? 'Dados da unidade' : `Dados das ${itens.length} unidades`}
-          </h2>
-          {itens.map((i) => (
-            <UnidadeV2
-              key={i.id}
-              item={i}
-              valor={valores[i.id]}
-              modo={modo === 'conferencia' ? 'conferencia' : 'edicao'}
-              ean={modo === 'conferencia' ? { leitura: leituras[i.id], aoConferir: (lido) => void conferirEan(i.id, lido) } : undefined}
-              aoMudar={(parcial) => mudar(i.id, parcial)}
-              aoSalvar={(valor) => {
-                if (modo === 'conferencia') void salvarNaConferencia(i.id, valor);
-                else void salvarEdicao(i.id);
-              }}
-              alterada={!iguais(valores[i.id], salvos[i.id])}
-              salvando={salvandoItem === i.id}
-            />
-          ))}
-        </section>
-      )}
+      <div className="contents lg:col-start-2 lg:flex lg:flex-col lg:gap-4">
+        {editando && (
+          <section aria-labelledby="titulo-unidades" className="flex flex-col gap-3">
+            <h2 id="titulo-unidades" className="text-lg font-bold">
+              {itens.length === 1 ? 'Dados da unidade' : `Dados das ${itens.length} unidades`}
+            </h2>
+            {itens.map((i) => (
+              <UnidadeV2
+                key={i.id}
+                item={i}
+                valor={valores[i.id]}
+                modo={modo === 'conferencia' ? 'conferencia' : 'edicao'}
+                ean={modo === 'conferencia' ? { leitura: leituras[i.id], aoConferir: (lido) => void conferirEan(i.id, lido) } : undefined}
+                aoMudar={(parcial) => mudar(i.id, parcial)}
+                aoSalvar={(valor) => {
+                  if (modo === 'conferencia') void salvarNaConferencia(i.id, valor);
+                  else void salvarEdicao(i.id);
+                }}
+                alterada={!iguais(valores[i.id], salvos[i.id])}
+                salvando={salvandoItem === i.id}
+              />
+            ))}
+          </section>
+        )}
 
-      {modo === 'conferencia' && (
-        <section aria-labelledby="titulo-video" className="flex flex-col gap-3">
-          <h2 id="titulo-video" className="text-lg font-bold">
-            Vídeo de Prova
-          </h2>
-          <p className="text-[15px] text-texto-2">
-            {exigeVideo ? 'Obrigatório nesta devolução.' : 'Opcional nesta devolução.'} Um vídeo contínuo, sem cortes, mostrando o teste de funcionamento ou o
-            defeito. Grave em 1080p, com até 2 minutos.
-          </p>
-          <SlotEvidencia
-            video
-            titulo={ROTULO_EVIDENCIA.VIDEO_PROVA}
-            descricao={DESCRICAO_EVIDENCIA.VIDEO_PROVA}
-            estado={slot('VIDEO_PROVA')}
-            opcional={!exigeVideo}
-            aoEscolher={(a) => void escolher('VIDEO_PROVA', a)}
-            aoTentarDeNovo={(idCliente) => void tentarDeNovo(idCliente)}
-          />
-        </section>
-      )}
-
-      {modo === 'conferencia' && (
-        <>
-          {falta.length > 1 && (
-            <ul aria-label="O que falta para enviar" className="list-disc pl-5 text-sm text-texto-2">
-              {falta.map((f) => (
-                <li key={f}>{f}</li>
-              ))}
-            </ul>
-          )}
-          <div className="flex flex-col gap-2">
-            {confirmarDesistencia ? (
-              <div className={`${ALERTA_ATENCAO} flex flex-col gap-2`}>
-                <p className="text-[15px]">A devolução volta para &quot;Aguardando conferência&quot;. O que já foi feito fica guardado.</p>
-                <button type="button" onClick={() => void desistir()} disabled={ocupado} className={BOTAO_PERIGO}>
-                  {ocupado ? 'Desistindo…' : 'Confirmar desistência'}
-                </button>
-                <button type="button" onClick={() => setConfirmarDesistencia(false)} disabled={ocupado} className={BOTAO_SECUNDARIO}>
-                  Continuar conferindo
-                </button>
-              </div>
-            ) : (
-              <button type="button" onClick={() => setConfirmarDesistencia(true)} className={BOTAO_PERIGO}>
-                Desistir da conferência
-              </button>
-            )}
-          </div>
-          {/* Rodapé fixo logo acima da barra de abas (no computador, no fim da página). */}
-          <div className="acima-barra sticky z-20 -mx-4 flex flex-col gap-1 border-t border-borda bg-superficie/95 px-4 py-3 sm:-mx-8 sm:px-8">
-            <button
-              type="button"
-              onClick={() => void enviar()}
-              disabled={ocupado || motivoSemEnvio !== null}
-              aria-describedby="motivo-envio"
-              className={`${BOTAO_PRIMARIO} min-h-14 w-full text-lg`}
-            >
-              {ocupado ? 'Enviando…' : 'Enviar para o Gestor analisar'}
-            </button>
-            <p id="motivo-envio" className={`text-center text-[13px] ${motivoSemEnvio ? 'text-atencao' : 'text-texto-2'}`}>
-              {motivoSemEnvio ?? 'Tudo pronto: o Gestor decide Bom ou Problema.'}
+        {modo === 'conferencia' && (
+          <section aria-labelledby="titulo-video" className="flex flex-col gap-3">
+            <h2 id="titulo-video" className="text-lg font-bold">
+              Vídeo de Prova
+            </h2>
+            <p className="text-[15px] text-texto-2">
+              {exigeVideo ? 'Obrigatório nesta devolução.' : 'Opcional nesta devolução.'} Um vídeo contínuo, sem cortes, mostrando o teste de funcionamento ou o
+              defeito. Grave em 1080p, com até 2 minutos.
             </p>
-          </div>
-        </>
-      )}
+            <SlotEvidencia
+              video
+              titulo={ROTULO_EVIDENCIA.VIDEO_PROVA}
+              descricao={DESCRICAO_EVIDENCIA.VIDEO_PROVA}
+              estado={slot('VIDEO_PROVA')}
+              opcional={!exigeVideo}
+              aoEscolher={(a) => void escolher('VIDEO_PROVA', a)}
+              aoTentarDeNovo={(idCliente) => void tentarDeNovo(idCliente)}
+            />
+          </section>
+        )}
+
+        {modo === 'conferencia' && (
+          <>
+            {falta.length > 1 && (
+              <ul aria-label="O que falta para enviar" className="list-disc pl-5 text-sm text-texto-2">
+                {falta.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-col gap-2">
+              {confirmarDesistencia ? (
+                <div className={`${ALERTA_ATENCAO} flex flex-col gap-2`}>
+                  <p className="text-[15px]">A devolução volta para &quot;Aguardando conferência&quot;. O que já foi feito fica guardado.</p>
+                  <button type="button" onClick={() => void desistir()} disabled={ocupado} className={BOTAO_PERIGO}>
+                    {ocupado ? 'Desistindo…' : 'Confirmar desistência'}
+                  </button>
+                  <button type="button" onClick={() => setConfirmarDesistencia(false)} disabled={ocupado} className={BOTAO_SECUNDARIO}>
+                    Continuar conferindo
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setConfirmarDesistencia(true)} className={BOTAO_PERIGO}>
+                  Desistir da conferência
+                </button>
+              )}
+            </div>
+            {/* Rodapé fixo logo acima da barra de abas (no computador, no fim da página; extra, 08/12: dentro da coluna). */}
+            <div className="acima-barra sticky z-20 -mx-4 flex flex-col gap-1 border-t border-borda bg-superficie/95 px-4 py-3 sm:-mx-8 sm:px-8 lg:mx-0 lg:rounded-xl lg:border">
+              <button
+                type="button"
+                onClick={() => void enviar()}
+                disabled={ocupado || motivoSemEnvio !== null}
+                aria-describedby="motivo-envio"
+                className={`${BOTAO_PRIMARIO} min-h-14 w-full text-lg`}
+              >
+                {ocupado ? 'Enviando…' : 'Enviar para o Gestor analisar'}
+              </button>
+              <p id="motivo-envio" className={`text-center text-[13px] ${motivoSemEnvio ? 'text-atencao' : 'text-texto-2'}`}>
+                {motivoSemEnvio ?? 'Tudo pronto: o Gestor decide Bom ou Problema.'}
+              </p>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

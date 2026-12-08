@@ -61,7 +61,8 @@ export default async function PaginaConferencia({ params, searchParams }: Props)
     const { ativa } = await empresasEAtiva(usuario);
     const deOutraEmpresa = ativa !== null && dados.empresaId !== null && ativa.id !== dados.empresaId;
     return (
-      <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+      // (extra, 08/12) No computador (lg), a tela usa a largura (a TelaOperadorV2 vira duas colunas).
+      <div className="mx-auto flex w-full max-w-md flex-col gap-6 lg:max-w-6xl">
         <RegistrarServiceWorker />
         {deOutraEmpresa && (
           <p role="note" className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-semibold text-atencao">
@@ -101,8 +102,11 @@ export default async function PaginaConferencia({ params, searchParams }: Props)
           }}
         />
         {/* A linha do tempo (Frente B, visão do Operador) e a conversa com o Gestor (Frente C): esqueletos até lá. */}
-        <SecaoHistorico devolucaoId={dados.id} codigo={dados.codigo} />
-        <ConversaDevolucao devolucaoId={dados.id} codigo={dados.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+        {/* (extra, 08/12) No computador, o histórico e a conversa lado a lado; abaixo de lg o div é `contents`. */}
+        <div className="contents lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-8">
+          <SecaoHistorico devolucaoId={dados.id} codigo={dados.codigo} />
+          <ConversaDevolucao devolucaoId={dados.id} codigo={dados.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+        </div>
       </div>
     );
   }
@@ -110,7 +114,8 @@ export default async function PaginaConferencia({ params, searchParams }: Props)
   if (dados.status !== 'EM_CONFERENCIA' || dados.conferenteId !== usuario.id) redirect(`/fluxo/devolucoes/${dados.codigo}`);
   const passo = Number.parseInt(primeiroValor((await searchParams).passo), 10);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+    // (extra, 08/12) Fluxo antigo: um pouco mais larga no computador (o assistente é de passos, uma coluna).
+    <div className="mx-auto flex w-full max-w-md flex-col gap-4 lg:max-w-2xl">
       <RegistrarServiceWorker />
       <AssistenteConferencia
         devolucao={{ id: dados.id, codigo: dados.codigo, rastreio: dados.rastreio }}

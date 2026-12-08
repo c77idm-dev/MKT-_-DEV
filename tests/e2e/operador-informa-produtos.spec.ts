@@ -10,7 +10,7 @@ import { empresasPorId } from '../../src/modules/empresas/acesso';
 import { escopoDe } from '../../src/modules/empresas/escopo';
 import { listarVoltaAoArmazem } from '../../src/modules/volta-armazem/consulta';
 import { criarProdutoTeste } from '../helpers/fabricas';
-import { abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral } from './apoio';
+import { abrirHistorico, abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral } from './apoio';
 import { conferirDevolucao } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -146,6 +146,8 @@ test('Shopee pelo Operador sozinho: recebe com 2 produtos, confere, conclui Bom 
   const aviso = gestor.getByTestId('produtos-informados-operador');
   await expect(aviso).toContainText('Operador Teste informou 3 unidades');
   await expect(aviso).toContainText('Shopee');
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(gestor.getByTestId('secao-historico'));
   await expect(gestor.getByText('Pacote desconhecido recebido, com os produtos informados pelo Operador (extra)')).toBeVisible();
   await semRolagemLateral(gestor);
 

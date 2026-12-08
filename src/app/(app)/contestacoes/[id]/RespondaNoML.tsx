@@ -54,7 +54,7 @@ export function RespondaNoML({ acao, codigo, conta, pedidos, reclamacaoId, motiv
         {prontas.length === 0 ? (
           <p className="text-sm text-texto-2">Nenhuma foto pronta desta devolução.</p>
         ) : (
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             {prontas.map((f, i) => (
               <li key={f.id} className="flex flex-col gap-1 rounded-lg border border-borda bg-superficie p-2">
                 {/* eslint-disable-next-line @next/next/no-img-element -- link temporário assinado (spec §9), sem otimização de imagem */}

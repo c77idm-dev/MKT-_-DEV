@@ -113,13 +113,15 @@ export type PropsGradeFotos12 = {
   aoTentarDeNovo: (idCliente: string) => void;
   /** Embaixo da vaga "Defeito": o "Sem defeito" (R9-5). */
   extraDefeito?: ReactNode;
+  /** (extra, 08/12) Em tela larga (lg) e com espaço (o painel de tela cheia), oito vagas por linha em vez de quatro. */
+  largaNoPc?: boolean;
 };
 
 /**
  * (extra, E34) As 12 fotos do pacote em três grupos (Produto 8, Etiqueta 3, Código de barras 1), cada um com "n de N", em
  * quatro colunas no celular. Mesma esteira de envio da conferência (tus, fila do aparelho, retomada).
  */
-export function GradeFotos12({ estadoDe, baixaResolucao, desabilitada = false, aoEscolher, aoTentarDeNovo, extraDefeito }: PropsGradeFotos12) {
+export function GradeFotos12({ estadoDe, baixaResolucao, desabilitada = false, aoEscolher, aoTentarDeNovo, extraDefeito, largaNoPc = false }: PropsGradeFotos12) {
   const id = useId();
   return (
     <div className="flex flex-col gap-4">
@@ -135,7 +137,7 @@ export function GradeFotos12({ estadoDe, baixaResolucao, desabilitada = false, a
               </h3>
               <span className={`text-sm font-semibold ${completo ? 'text-bom' : 'text-atencao'}`}>{`${tiradas} de ${g.tipos.length}`}</span>
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className={`grid grid-cols-4 gap-2${largaNoPc ? ' lg:grid-cols-8' : ''}`}>
               {g.tipos.map((tipo) => (
                 <Vaga
                   key={tipo}

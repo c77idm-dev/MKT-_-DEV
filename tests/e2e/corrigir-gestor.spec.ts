@@ -6,7 +6,17 @@ import { criarDevolucaoChegada } from '../helpers/fabricas-conferencia';
 import { criarDevolucaoComProblemasTeste, criarFornecedorCompletoTeste, criarProdutoDoFornecedorTeste } from '../helpers/fabricas-lotes';
 import { criarRetiradaTeste } from '../helpers/fabricas-retiradas';
 import { criarDevolucaoTeste } from '../helpers/fabricas';
-import { abrirMenuAcoes, aguardarHidratacao, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail } from './apoio';
+import {
+  abrirHistorico,
+  abrirMenuAcoes,
+  aguardarHidratacao,
+  codigoUnico,
+  comBanco,
+  entrarComo,
+  paginaNaoEncontrada,
+  semRolagemLateral,
+  usuarioPorEmail,
+} from './apoio';
 import { USUARIOS_E2E } from './dados';
 
 /**
@@ -108,6 +118,8 @@ test('Gestor troca Bom → Problema depois da NF, e a unidade entra no lote Aber
   });
   expect(lote).toMatchObject({ status: 'EM_LOTE', destino: 'PROBLEMA', motivo: 'AVARIADO', loteStatus: 'ABERTO' });
   // O histórico da devolução guarda a troca.
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(page.getByText('Estoque do item trocado (Gestor)')).toBeVisible();
 
   // No lote do fornecedor, a unidade da devolução está lá.
@@ -132,6 +144,8 @@ test('Gestor desfaz uma chegada: a devolução volta para Pendente de chegada e 
 
   await expect(page.getByText('Chegada desfeita.')).toBeVisible();
   await expect(page.getByText('Ainda não chegou')).toBeVisible();
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(page.getByText('Chegada desfeita (Gestor)')).toBeVisible();
   expect(await comBanco(async (db) => (await db.select({ s: devolucoes.status }).from(devolucoes).where(eq(devolucoes.codigo, codigo)))[0]?.s)).toBe(
     'PENDENTE_CHEGADA',

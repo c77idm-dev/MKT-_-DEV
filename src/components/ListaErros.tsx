@@ -4,10 +4,11 @@ import { ALERTA_ERRO } from './estilos';
 export const ID_ERROS_FORMULARIO = 'erros-formulario';
 
 /** Recebe o foco quando chegam erros novos (ver useEnvioFormulario); por isso o id (o mesmo que o hook recebe) e o tabIndex. Com mais de uma caixa na página, dê um id próprio a cada uma. */
-export function ListaErros({ erros, id = ID_ERROS_FORMULARIO }: { erros: string[]; id?: string }) {
+/** `className` (extra, 08/12): classes a mais na caixa, por exemplo a coluna que ela ocupa numa grade do computador. */
+export function ListaErros({ erros, id = ID_ERROS_FORMULARIO, className = '' }: { erros: string[]; id?: string; className?: string }) {
   if (erros.length === 0) return null;
   return (
-    <div id={id} tabIndex={-1} role="alert" className={`${ALERTA_ERRO} scroll-mt-4 outline-none`}>
+    <div id={id} tabIndex={-1} role="alert" className={`${ALERTA_ERRO} scroll-mt-4 outline-none ${className}`.trim()}>
       {erros.length === 1 ? (
         <p>{erros[0]}</p>
       ) : (

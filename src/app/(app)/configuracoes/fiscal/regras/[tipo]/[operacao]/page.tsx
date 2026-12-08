@@ -35,7 +35,7 @@ export default async function PaginaRegraFiscal({ params }: Props) {
   const podeEditar = pode(usuario.perfil, 'administrar');
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 lg:max-w-4xl">
       <div className="flex flex-col gap-1">
         <Link href="/configuracoes/fiscal" className={LINK_VOLTAR}>
           ← Configurações fiscais

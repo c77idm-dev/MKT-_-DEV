@@ -38,7 +38,8 @@ export default async function PaginaRetiradas({ searchParams }: { searchParams: 
   // (E36, decisão do usuário 03/12) Abrir uma retirada é do Operador: o Gestor vê a lista sem o botão (só gestão).
   const mostraOperar = mostraOperacao(usuario.perfil);
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+    // (extra, 08/12) No computador (lg), mais larga e a lista em duas colunas.
+    <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-5xl">
       {/* (E29) Quem recebe pacotes volta para a Bancada. */}
       <Link href={mostraOperar ? '/bancada' : '/fluxo'} className={LINK_VOLTAR}>
         ← {mostraOperar ? 'Bancada' : 'Fluxo'}
@@ -49,16 +50,16 @@ export default async function PaginaRetiradas({ searchParams }: { searchParams: 
       </div>
       {confirmacao && <MensagemSucesso texto={confirmacao} />}
       {mostraOperar && (
-        <Link href="/fluxo/retiradas-full/nova" className={`${BOTAO_SECUNDARIO} min-h-14 w-full`}>
+        <Link href="/fluxo/retiradas-full/nova" className={`${BOTAO_SECUNDARIO} min-h-14 w-full lg:w-auto lg:self-start`}>
           Retirada do Full
         </Link>
       )}
       {pode(usuario.perfil, 'acompanhar') && (
-        <Link href="/fluxo/retiradas-full/problema" className={`${BOTAO_SECUNDARIO} w-full`}>
+        <Link href="/fluxo/retiradas-full/problema" className={`${BOTAO_SECUNDARIO} w-full lg:w-auto lg:self-start`}>
           Estoque Problema das retiradas
         </Link>
       )}
-      <form key={situacao ?? ''} method="get" action="/fluxo/retiradas-full" className={`${CARTAO} flex flex-col gap-2`} aria-label="Filtrar por situação">
+      <form key={situacao ?? ''} method="get" action="/fluxo/retiradas-full" className={`${CARTAO} flex flex-col gap-2 lg:max-w-xl`} aria-label="Filtrar por situação">
         {empresa && <input type="hidden" name="empresa" value={empresa} />}
         <label htmlFor="filtro-situacao" className={ROTULO}>
           Situação (extra)
@@ -80,7 +81,7 @@ export default async function PaginaRetiradas({ searchParams }: { searchParams: 
       {retiradas.length === 0 ? (
         <p className={VAZIO}>{situacao ? `Nenhuma retirada em "${ROTULO_SITUACAO_RETIRADA[situacao]}".` : 'Nenhuma retirada do Full registrada.'}</p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-2 lg:grid lg:grid-cols-2">
           {retiradas.map((r) => (
             <li key={r.id}>
               <CartaoRetirada retirada={r} />

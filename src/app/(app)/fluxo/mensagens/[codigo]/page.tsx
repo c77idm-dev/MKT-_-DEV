@@ -50,7 +50,7 @@ export default async function PaginaConversa({ params }: Props) {
   const voltar = retirada ? `/fluxo/retiradas-full/${c.codigo}` : `/fluxo/devolucoes/${c.codigo}`;
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 lg:max-w-4xl">
       <div>
         <Link href={voltar} className={`${LINK_VOLTAR} font-mono`}>
           ← {c.codigo}

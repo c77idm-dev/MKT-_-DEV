@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { devolucoes, itensDevolucao } from '../../src/db/schema';
 import { devolucaoV2Teste } from '../../src/modules/analise/apoio-testes';
 import { empresaPadraoTeste } from '../helpers/fabricas';
-import { aguardarHidratacao, comBanco, ehCelular, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirHistorico, aguardarHidratacao, comBanco, ehCelular, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
 /**
@@ -90,7 +90,8 @@ test('decidir Estoque Bom e depois mudar para Estoque Problema com motivo, até 
   expect(banco).toMatchObject({ status: 'AGUARDANDO_GUARDAR', decisaoVersao: 2 });
   expect(banco.unidades.map((u) => [u.destino, u.motivo])).toEqual([['PROBLEMA', 'AVARIADO']]);
   // A linha do tempo mostra as duas decisões.
-  const historico = painel.getByTestId('secao-historico');
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  const historico = await abrirHistorico(painel.getByTestId('secao-historico'));
   await expect(historico.getByText('Gestor mudou a decisão')).toBeVisible();
   await expect(historico.getByText('Gestor decidiu o estoque')).toBeVisible();
   await semRolagemLateral(page);

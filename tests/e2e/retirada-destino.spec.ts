@@ -4,7 +4,7 @@ import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { hojeEmBrasilia } from '../../src/modules/volta-armazem/dominio';
 import { criarRetiradaTeste } from '../helpers/fabricas-retiradas';
 import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
-import { aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirHistorico, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
 /**
@@ -130,6 +130,8 @@ test('o Gestor troca o destino de um item na retirada conferida, com confirmaç�
   await expect(page).toHaveURL(new RegExp(`/fluxo/retiradas-full/${codigo}\\?ok=destino_trocado$`));
   await expect(page.getByText('Destino do item trocado. A mudança ficou no histórico. (extra)')).toBeVisible();
   await expect(page.getByRole('article', { name: cabo })).toContainText('Estoque Bom');
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByRole('region', { name: /^Histórico/ }));
   await expect(page.getByText(`${cabo}: de Estoque Problema (Usado) para Estoque Bom`)).toBeVisible();
 
   // Bom → Problema (o Fone), com o motivo obrigatório.
@@ -184,6 +186,8 @@ test('o Operador divide 5 em 4 Bom + 1 Problema e conclui; o Gestor vê as duas 
   await linha4.getByRole('radio', { name: 'Estoque Bom' }).check();
   await concluir.click();
   await expect(page.getByText('Conferida', { exact: true })).toBeVisible();
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByRole('region', { name: /^Histórico/ }));
   await expect(page.getByText(`${cabo}: dividido: 1 unidade para Estoque Problema (Avariado)`)).toBeVisible();
 
   await page.context().clearCookies();

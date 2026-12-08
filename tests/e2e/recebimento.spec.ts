@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { devolucoes } from '../../src/db/schema';
 import { criarDevolucaoTeste } from '../helpers/fabricas';
 import {
+  abrirHistorico,
   abrirReceberPacote,
   aguardarHidratacao,
   codigoUnico,
@@ -76,6 +77,8 @@ test('operador registra a chegada digitando o rastreio (como faz o leitor USB)',
   await semRolagemLateral(page);
 
   await page.getByTestId('cartao-resultado').getByRole('link', { name: codigo }).click();
+  // (extra, 08/12) O histórico começa recolhido: abre antes de olhar dentro.
+  await abrirHistorico(page.getByTestId('secao-historico'));
   await expect(page.getByText('Chegada registrada')).toBeVisible();
 });
 
