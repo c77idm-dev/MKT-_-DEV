@@ -262,6 +262,13 @@ Rodar, de preferência numa conta com uma retirada feita nos últimos 60 dias (d
 
 ---
 
+### 7.1 Resultados do teste com conta real (08/12/2026, pela rota do Bitbrain, adendo 2 no ar desde 13:12 UTC, commit a12f1fd do Bitbrain)
+- **P1, permissão: sim.** `/marketplace/fbm/sellers/{seller}/user-products/replenishment` e `/users/{seller}/items/search?logistic_type=fulfillment` responderam 200 (megadino e biociclo).
+- **P2, `inventory_id` obrigatório: sim.** Sem ele, a busca de operações dá 400 `missing_parameter` "The field inventory_id is required".
+- **P9:** a reposição da megadino lista 2.693 `user_product_id`, mas **só 64 têm `inventory_id`** (os que estão no Full; bate com os 69 anúncios ativos do `items/search` com `logistic_type=fulfillment`). A reposição não filtra, então são 136 chamadas para achá-los (talvez seja melhor `items/search` + `/items/{id}`).
+- **Cota (bloqueio):** a busca `/stock/fulfillment/operations/search` deu **429 `over_quota`** "Entity operation_kvs_ds_v2__fbm_seller_stock_operations is over quota" já na 1.ª chamada, na megadino (lote de 50, depois 1 só `inventory_id`, 6 min depois) e na biociclo (1.ª chamada dela, 14:22 UTC). **A cota não é por conta:** é do app do Bitbrain ou um limite interno do ML. Sem `Retry-After` nem `X-RateLimit` na resposta (a rota pode não repassá-los). P3 a P11 ficaram sem resposta.
+- **Pendente:** a sessão do Bitbrain dizer se algo do Bitbrain chama essa busca e se repassa os cabeçalhos; repetir 1 chamada (biociclo, `QDWP13807`) de hora em hora para ver quando a cota volta.
+
 ## 8. Pedido ao Bitbrain (contrato, adendo 2) (extra)
 
 Mesmo estilo do contrato das devoluções (`docs/integracao/bitbrain-rota-devolucoes.md`). **Não é rota nova:** é a mesma `GET /integracao/devolucoes/ml?empresa=<slug>&caminho=<caminho>`, com o mesmo token (`DEVOLUCOES_TOKEN`), a mesma autenticação, o mesmo repasse do código HTTP e do `Retry-After`, e o mesmo registro (empresa, caminho sem a query, código). Só a **lista fechada** ganha 5 caminhos.
