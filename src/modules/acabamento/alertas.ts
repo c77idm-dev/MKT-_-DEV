@@ -4,7 +4,7 @@ import type { Escopo } from '@/modules/empresas/tipos';
 import type { TomSelo } from '@/modules/devolucoes/selos';
 import { configML } from '@/modules/mercado-livre/config';
 import { obterContaML } from '@/modules/mercado-livre/contas';
-import { contaAtrasada, contarContasIndisponiveis, listarContasBitbrain } from '@/modules/mercado-livre/contas-bitbrain';
+import { contaAtrasada, contarContasDiretasParaReconectar, contarContasIndisponiveis, listarContasBitbrain } from '@/modules/mercado-livre/contas-bitbrain';
 import { sincronizacaoAtrasada } from '@/modules/mercado-livre/dominio';
 import { contarRespostasParaDarNoML } from '@/modules/mercado-livre/respostas-manuais';
 import {
@@ -51,6 +51,8 @@ async function calcular(id: IdAlerta, db: DbOuTx, escopo: Escopo, perfil: Perfil
       return contagem(n.devolucaoIds.length + n.lotes.length);
     }
     case 'conta_ml_reconectar':
+      // (extra) Modo bitbrain: conta direta marcada que precisa reconectar; a quantidade é o número de contas.
+      if (configML().modo === 'bitbrain') return contagem(await contarContasDiretasParaReconectar(db));
       return condicao((await obterContaML(db))?.situacao === 'RECONECTAR');
     case 'sincronizacao_ml': {
       // Modo bitbrain (§4.4): uma conta marcada parada há mais de 1 h já conta; a quantidade é o número de contas.

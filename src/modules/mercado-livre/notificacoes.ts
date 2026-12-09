@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { idReclamacaoDoRecurso, type NotificacaoML } from '@/conectores/marketplace/mercadolivre/notificacoes';
 import type { DbOuTx } from '@/db/client';
-import { contasMarketplace, notificacoesRecebidas } from '@/db/schema';
+import { contasBitbrain, contasMarketplace, notificacoesRecebidas } from '@/db/schema';
 import type { Fila } from '@/modules/fila/fila';
 
 export const CANAL_NOTIFICACAO_ML = 'mercado_livre';
@@ -29,13 +29,17 @@ export async function receberNotificacaoML(db: DbOuTx, fila: Fila, n: Notificaca
       .values({ canal: CANAL_NOTIFICACAO_ML, topico: n.topico, recurso: n.recurso, payload: n.payload, referenciaExterna: reclamacaoId })
       .returning({ id: notificacoesRecebidas.id });
     if (!reclamacaoId || !vendedor) return { id: linha.id, enfileirada: false };
+    // (extra) Conta direta (`conta` preenchida): só vale se estiver marcada para receber devoluções no Bitbrain.
     const [conta] = await tx
-      .select({ id: contasMarketplace.id })
+      .select({ id: contasMarketplace.id, conta: contasMarketplace.conta, recebeDevolucoes: contasBitbrain.recebeDevolucoes })
       .from(contasMarketplace)
+      .leftJoin(contasBitbrain, eq(contasBitbrain.empresa, contasMarketplace.conta))
       .where(and(eq(contasMarketplace.canal, 'MERCADO_LIVRE'), eq(contasMarketplace.sellerId, vendedor)))
       .limit(1);
     if (!conta) return { id: linha.id, enfileirada: false };
-    await fila.enviar('ml.sincronizar-reclamacao', { claimId: reclamacaoId }, { tx, chaveUnica: chaveTarefaReclamacao(reclamacaoId) });
+    if (conta.conta !== null && !conta.recebeDevolucoes) return { id: linha.id, enfileirada: false };
+    const dados = conta.conta !== null ? { claimId: reclamacaoId, conta: conta.conta } : { claimId: reclamacaoId };
+    await fila.enviar('ml.sincronizar-reclamacao', dados, { tx, chaveUnica: chaveTarefaReclamacao(reclamacaoId) });
     return { id: linha.id, enfileirada: true };
   });
 }

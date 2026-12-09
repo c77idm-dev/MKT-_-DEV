@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { notificacoesRecebidas } from '@/db/schema';
 import { FilaMemoria } from '@/modules/fila/fila';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
+import { contaDiretaTeste } from '../../../tests/helpers/fabricas-bitbrain';
 import { contaMLTeste } from '../../../tests/helpers/fabricas-ml';
 import { marcarNotificacoesProcessadas, receberNotificacaoML } from './notificacoes';
 
@@ -51,6 +52,44 @@ describe('receberNotificacaoML (spec §7.2)', () => {
     expect((await receberNotificacaoML(db, fila, aviso('/orders/3'))).enfileirada).toBe(false);
     expect(await db.select().from(notificacoesRecebidas)).toHaveLength(3);
     expect(fila.enviadas).toEqual([]);
+  });
+});
+
+describe('receberNotificacaoML com contas diretas (extra)', () => {
+  it('aviso de conta direta marcada: enfileira com a conta', async () => {
+    await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: true });
+    const r = await receberNotificacaoML(db, fila, aviso('/post-purchase/v1/claims/77', 111));
+    expect(r.enfileirada).toBe(true);
+    expect(fila.enviadas).toEqual([
+      {
+        nome: 'ml.sincronizar-reclamacao',
+        dados: { claimId: '77', conta: 'loja-a' },
+        opcoes: expect.objectContaining({ chaveUnica: expect.stringMatching(/^ml-reclamacao-77-\d+$/) }),
+      },
+    ]);
+  });
+
+  it('aviso de conta direta desmarcada: grava e não enfileira', async () => {
+    await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: false });
+    const r = await receberNotificacaoML(db, fila, aviso('/post-purchase/v1/claims/78', 111));
+    expect(r.enfileirada).toBe(false);
+    expect(await db.select().from(notificacoesRecebidas)).toHaveLength(1);
+    expect(fila.enviadas).toEqual([]);
+  });
+
+  it('aviso de vendedor sem conta direta: grava e não enfileira', async () => {
+    await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: true });
+    const r = await receberNotificacaoML(db, fila, aviso('/post-purchase/v1/claims/79', 222));
+    expect(r.enfileirada).toBe(false);
+    expect(await db.select().from(notificacoesRecebidas)).toHaveLength(1);
+    expect(fila.enviadas).toEqual([]);
+  });
+
+  it('aviso no modo api: tarefa só com claimId, sem conta', async () => {
+    await contaMLTeste(db);
+    await receberNotificacaoML(db, fila, aviso('/post-purchase/v1/claims/80'));
+    expect(fila.enviadas).toHaveLength(1);
+    expect(fila.enviadas[0].dados).toEqual({ claimId: '80' });
   });
 });
 
