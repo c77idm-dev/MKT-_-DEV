@@ -33,5 +33,15 @@ export type ModoE2E = 'falso' | 'bitbrain';
 /** O ambiente do servidor e do worker do e2e. No modo bitbrain, o ML chega pelo Bitbrain falso (D3, só com PERMITIR_FALSOS=1). */
 export function ambienteE2E(modo: ModoE2E = 'falso'): Record<string, string> {
   if (modo === 'falso') return { ...AMBIENTE_E2E };
-  return { ...AMBIENTE_E2E, ML_CONECTOR: 'bitbrain', BITBRAIN_URL: URL_BITBRAIN_FALSO, BITBRAIN_TOKEN: TOKEN_BITBRAIN_FALSO };
+  return {
+    ...AMBIENTE_E2E,
+    ML_CONECTOR: 'bitbrain',
+    BITBRAIN_URL: URL_BITBRAIN_FALSO,
+    BITBRAIN_TOKEN: TOKEN_BITBRAIN_FALSO,
+    // (extra) Conexão direta por conta: as quatro variáveis que liberam "Conectar direto no ML" (valores só do e2e, com o ML falso).
+    ML_CLIENT_ID: 'app-falso-e2e',
+    ML_CLIENT_SECRET: 'segredo-falso-e2e',
+    ML_REDIRECT_URI: `${URL_E2E}/api/ml/retorno`,
+    CHAVE_CRIPTOGRAFIA: Buffer.alloc(32, 7).toString('base64'),
+  };
 }

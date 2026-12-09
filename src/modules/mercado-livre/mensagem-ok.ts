@@ -2,6 +2,7 @@ const MENSAGEM_OK: Record<string, string> = {
   conectada: 'Conta do Mercado Livre conectada.',
   conectada_direta: 'Conta ligada direto no Mercado Livre. A primeira leitura já foi pedida.',
   desconectada: 'Conta do Mercado Livre desconectada.',
+  voltou_bitbrain: 'A conta voltou a ser lida pelo Bitbrain.',
 };
 
 /** Texto do ?ok= da tela do ML. Só chaves próprias: "constructor" ou "__proto__" não podem virar prop de componente de cliente. */

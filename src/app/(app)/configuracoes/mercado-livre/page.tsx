@@ -4,31 +4,40 @@ import { MensagemSucesso } from '@/components/MensagemSucesso';
 import { Selo } from '@/components/Selo';
 import { ALERTA_ATENCAO, ALERTA_ERRO, CARTAO, LINK_VOLTAR, VAZIO } from '@/components/estilos';
 import { Dado } from '@/components/mercado-livre/Dado';
+import { DadosAppML } from '@/components/mercado-livre/DadosAppML';
 import { logErroML } from '@/conectores/marketplace/mercadolivre/erros';
 import { obterDb } from '@/db';
 import { URL_BITBRAIN_FALSO } from '@/lib/env';
 import { formatarDataHora } from '@/lib/formatar';
 import { primeiroValor } from '@/lib/parametros';
 import { exigirPermissao } from '@/modules/auth/servidor';
-import { configML } from '@/modules/mercado-livre/config';
+import { configML, faltasConexaoDireta, podeConectarDireto } from '@/modules/mercado-livre/config';
 import { ehErroConexao, MENSAGEM_ERRO_CONEXAO } from '@/modules/mercado-livre/conexao';
-import {
-  buscarEAtualizarContas,
-  contaAtrasada,
-  listarContasBitbrain,
-  mensagemFalhaBitbrain,
-} from '@/modules/mercado-livre/contas-bitbrain';
-import { mensagemOkConexao } from '@/modules/mercado-livre/mensagem-ok';
+import { buscarEAtualizarContas, contaAtrasada, listarContasBitbrain, mensagemFalhaBitbrain } from '@/modules/mercado-livre/contas-bitbrain';
+import { contasComVendedorRepetido, listarContasDiretas } from '@/modules/mercado-livre/contas-diretas';
+import { mensagemContaErrada, mensagemOkConexao } from '@/modules/mercado-livre/mensagem-ok';
 import { listarSemEnvioFisico, resumoContaML } from '@/modules/mercado-livre/consultas';
 import { ROTULO_SITUACAO_CONTA, rotuloStatusML } from '@/modules/mercado-livre/dominio';
 import { BotaoConectar, BotaoDesconectar } from './AcoesConta';
 import { acaoContasBitbrain } from './acoes-bitbrain';
+import { conectarDiretoAcao, voltarAoBitbrainAcao } from './acoes-direta';
 import { ContasBitbrain } from './ContasBitbrain';
 import type { ContaVista } from './tipos-bitbrain';
 
 export const metadata: Metadata = { title: 'Mercado Livre · Gestão de Devoluções' };
 
-type Props = { searchParams: Promise<{ ok?: string | string[]; erro?: string | string[] }> };
+type Props = { searchParams: Promise<{ ok?: string | string[]; erro?: string | string[]; conta?: string | string[]; vendedor?: string | string[] }> };
+
+/** (extra) Como a conta é lida na tela: direta no ML (com a data e o nome já formatados) ou pelo Bitbrain. */
+function conexaoDe(direta: Awaited<ReturnType<typeof listarContasDiretas>>[number] | undefined): ContaVista['conexao'] {
+  if (!direta) return { tipo: 'bitbrain' };
+  return {
+    tipo: 'direta',
+    situacao: direta.situacao === 'RECONECTAR' ? 'RECONECTAR' : 'ATIVA',
+    conectadaEm: formatarDataHora(direta.conectadaEm),
+    conectadaPorNome: direta.conectadaPorNome,
+  };
+}
 
 /** Spec §6.8 e §7.1: conexão com o ML (Gestor). */
 export default async function PaginaMercadoLivre({ searchParams }: Props) {
@@ -36,7 +45,6 @@ export default async function PaginaMercadoLivre({ searchParams }: Props) {
   const parametros = await searchParams;
   const ok = mensagemOkConexao(primeiroValor(parametros.ok));
   const codigoErro = primeiroValor(parametros.erro);
-  const erro = ehErroConexao(codigoErro) ? MENSAGEM_ERRO_CONEXAO[codigoErro] : null;
   const config = configML();
   const db = obterDb();
   const bitbrain = config.modo === 'bitbrain';
@@ -51,11 +59,24 @@ export default async function PaginaMercadoLivre({ searchParams }: Props) {
     }
   }
   const agora = new Date();
-  const [resumo, semEnvio, contas] = await Promise.all([
+  const [resumo, semEnvio, contas, diretas, repetidas] = await Promise.all([
     resumoContaML(db, config),
     listarSemEnvioFisico(db),
     bitbrain ? listarContasBitbrain(db) : Promise.resolve([]),
+    bitbrain ? listarContasDiretas(db) : Promise.resolve([]),
+    bitbrain ? contasComVendedorRepetido(db) : Promise.resolve(new Set<string>()),
   ]);
+  const diretaPorConta = new Map(diretas.map((d) => [d.conta, d]));
+  const podeConectar = podeConectarDireto(config);
+  const faltasDireta = faltasConexaoDireta(config);
+  // (extra) `conta_errada`: a URL traz a conta pedida e o vendedor com que o Gestor entrou; só se aceita o que casa (nada vira texto livre).
+  const vendedorUrl = primeiroValor(parametros.vendedor);
+  const contaUrl = contas.find((c) => c.empresa === primeiroValor(parametros.conta));
+  const erro = !ehErroConexao(codigoErro)
+    ? null
+    : codigoErro === 'conta_errada' && contaUrl && /^\d{1,20}$/.test(vendedorUrl)
+      ? mensagemContaErrada(contaUrl.nome, vendedorUrl)
+      : MENSAGEM_ERRO_CONEXAO[codigoErro];
   const contasVista: ContaVista[] = contas.map((c) => ({
     empresa: c.empresa,
     nome: c.nome,
@@ -64,6 +85,9 @@ export default async function PaginaMercadoLivre({ searchParams }: Props) {
     disponivel: c.disponivel,
     ultimaSincronizacao: c.ultimaSincronizacaoEm ? formatarDataHora(c.ultimaSincronizacaoEm) : null,
     atrasada: contaAtrasada(c, agora),
+    conexao: conexaoDe(c.direta ? diretaPorConta.get(c.empresa) : undefined),
+    podeConectar,
+    vendedorRepetido: repetidas.has(c.empresa),
   }));
   const { conta } = resumo;
 
@@ -84,23 +108,39 @@ export default async function PaginaMercadoLivre({ searchParams }: Props) {
       )}
 
       {bitbrain && (
-        <section aria-labelledby="titulo-contas-bitbrain" className={`${CARTAO} flex flex-col gap-3`}>
-          <h2 id="titulo-contas-bitbrain" className="text-base font-bold">
-            Contas do Mercado Livre (pelo Bitbrain)
-          </h2>
-          <p className="text-sm text-texto-2">
-            As devoluções do ML chegam pelo Bitbrain. Marque as contas que mandam devoluções para a bancada. As respostas ao ML (o
-            &quot;OK&quot; e a contestação) são dadas à mão, em Contestações ML.
-          </p>
-          {config.bitbrainUrl === URL_BITBRAIN_FALSO && <p className={ALERTA_ATENCAO}>Modo de teste: o sistema usa um Bitbrain falso.</p>}
-          {erroBitbrain && (
-            <p role="alert" className={`${ALERTA_ERRO} [overflow-wrap:anywhere]`}>
-              {erroBitbrain}
+        <>
+          <section aria-labelledby="titulo-contas-bitbrain" className={`${CARTAO} flex flex-col gap-3`}>
+            <h2 id="titulo-contas-bitbrain" className="text-base font-bold">
+              Contas do Mercado Livre (pelo Bitbrain)
+            </h2>
+            <p className="text-sm text-texto-2">
+              As devoluções do ML chegam pelo Bitbrain ou, na conta ligada direto, pelo próprio Mercado Livre. Marque as contas que mandam devoluções
+              para a bancada. As respostas ao ML (o &quot;OK&quot; e a contestação) são dadas à mão, em Contestações ML.
             </p>
-          )}
-          {resumo.faltas.length > 0 && <p className={ALERTA_ERRO}>Faltam no servidor: {resumo.faltas.join(', ')}.</p>}
-          <ContasBitbrain contas={contasVista} acao={acaoContasBitbrain} />
-        </section>
+            {config.bitbrainUrl === URL_BITBRAIN_FALSO && <p className={ALERTA_ATENCAO}>Modo de teste: o sistema usa um Bitbrain falso.</p>}
+            {erroBitbrain && (
+              <p role="alert" className={`${ALERTA_ERRO} [overflow-wrap:anywhere]`}>
+                {erroBitbrain}
+              </p>
+            )}
+            {resumo.faltas.length > 0 && <p className={ALERTA_ERRO}>Faltam no servidor: {resumo.faltas.join(', ')}.</p>}
+            <ContasBitbrain
+              contas={contasVista}
+              acao={acaoContasBitbrain}
+              conectarDireto={conectarDiretoAcao}
+              voltarAoBitbrain={voltarAoBitbrainAcao}
+              avisoVendedorRepetido={MENSAGEM_ERRO_CONEXAO.vendedor_repetido}
+            />
+          </section>
+
+          <section aria-labelledby="titulo-app-sistema" className={`${CARTAO} flex flex-col gap-3`}>
+            <h2 id="titulo-app-sistema" className="text-base font-bold">
+              App do sistema no Mercado Livre <span className="text-sm font-normal text-texto-2">(extra)</span>
+            </h2>
+            <DadosAppML redirectUri={resumo.redirectUri} urlNotificacoes={resumo.urlNotificacoes} />
+            {faltasDireta.length > 0 && <p className={ALERTA_ATENCAO}>Para ligar uma conta direto faltam no servidor: {faltasDireta.join(', ')}.</p>}
+          </section>
+        </>
       )}
 
       {!bitbrain && (
@@ -150,16 +190,7 @@ export default async function PaginaMercadoLivre({ searchParams }: Props) {
             <h2 id="titulo-app" className="text-base font-bold">
               App no ML Developers <span className="text-sm font-normal text-texto-2">(extra)</span>
             </h2>
-            <dl className="grid gap-3">
-              <Dado rotulo="URL de retorno (redirect URI)" mono>
-                {resumo.redirectUri || '—'}
-              </Dado>
-              <Dado rotulo="URL de notificações" mono>
-                {resumo.urlNotificacoes ?? '—'}
-              </Dado>
-              <Dado rotulo="Tópico">post_purchase (claims e claims_actions)</Dado>
-              <Dado rotulo="Permissões">Vendas e envios; Comunicação pré e pós-venda; Faturamento (leitura e escrita)</Dado>
-            </dl>
+            <DadosAppML redirectUri={resumo.redirectUri} urlNotificacoes={resumo.urlNotificacoes} />
           </section>
         </>
       )}

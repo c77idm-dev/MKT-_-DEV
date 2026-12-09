@@ -5,12 +5,22 @@ import { ListaErros } from '@/components/ListaErros';
 import { Selo } from '@/components/Selo';
 import { ALERTA_OK, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CARTAO, VAZIO } from '@/components/estilos';
 import { useEnvioFormulario } from '@/components/useEnvioFormulario';
+import { BotoesConexao, LinhaConexao, type AcaoConexao } from './ConexaoDireta';
 import { ESTADO_INICIAL_CONTAS, type ContaVista, type EstadoContasBitbrain } from './tipos-bitbrain';
 
-type Props = { contas: ContaVista[]; acao: (anterior: EstadoContasBitbrain, dados: FormData) => Promise<EstadoContasBitbrain> };
+type Props = {
+  contas: ContaVista[];
+  acao: (anterior: EstadoContasBitbrain, dados: FormData) => Promise<EstadoContasBitbrain>;
+  /** (extra) "Conectar direto no ML" e "Reconectar". */
+  conectarDireto: AcaoConexao;
+  /** (extra) "Voltar ao Bitbrain". */
+  voltarAoBitbrain: AcaoConexao;
+  /** (extra) Texto de `vendedor_repetido` (vem do servidor: o módulo de origem importa o banco). */
+  avisoVendedorRepetido: string;
+};
 
 /** §4.3: as contas do Bitbrain; o Gestor marca as que mandam devoluções. Um estado só para a tela (como ListaFalhas). */
-export function ContasBitbrain({ contas, acao }: Props) {
+export function ContasBitbrain({ contas, acao, conectarDireto, voltarAoBitbrain, avisoVendedorRepetido }: Props) {
   const [estado, enviar, pendente] = useEnvioFormulario(acao, ESTADO_INICIAL_CONTAS, 'erros-contas-bitbrain');
   const [chave, setChave] = useState<string | null>(null);
   function aoEnviar(evento: FormEvent<HTMLFormElement>) {
@@ -58,10 +68,12 @@ export function ContasBitbrain({ contas, acao }: Props) {
                   Vendedor {c.sellerId} · {c.empresa}
                 </span>
                 <span className="flex flex-wrap gap-1.5">
-                  {!c.disponivel && <Selo texto="Indisponível no Bitbrain" tom="erro" />}
+                  {!c.disponivel && c.conexao.tipo !== 'direta' && <Selo texto="Indisponível no Bitbrain" tom="erro" />}
+                  {c.conexao.tipo === 'direta' && c.conexao.situacao === 'RECONECTAR' && <Selo texto="Precisa reconectar" tom="erro" />}
                   <Selo texto={c.recebeDevolucoes ? 'Recebe devoluções' : 'Não recebe'} tom={c.recebeDevolucoes ? 'bom' : 'neutro'} />
                   {c.atrasada && <Selo texto="Sincronização parada há mais de 1 hora" tom="atencao" />}
                 </span>
+                <LinhaConexao conexao={c.conexao} />
                 {c.recebeDevolucoes && (
                   <span className="text-xs text-texto-2">{c.ultimaSincronizacao ? `Última sincronização: ${c.ultimaSincronizacao}` : 'Ainda não sincronizou'}</span>
                 )}
@@ -74,6 +86,15 @@ export function ContasBitbrain({ contas, acao }: Props) {
                     {ocupado(`marcar:${c.empresa}`) ? 'Salvando…' : c.recebeDevolucoes ? 'Parar de receber' : 'Receber devoluções'}
                   </button>
                 </form>
+                <BotoesConexao
+                  empresa={c.empresa}
+                  conexao={c.conexao}
+                  podeConectar={c.podeConectar}
+                  vendedorRepetido={c.vendedorRepetido}
+                  avisoVendedorRepetido={avisoVendedorRepetido}
+                  conectar={conectarDireto}
+                  voltar={voltarAoBitbrain}
+                />
               </article>
             </li>
           ))}
