@@ -90,6 +90,39 @@ describe('conexão direta de uma conta do Bitbrain (extra)', () => {
     expect(linhas[0]).toMatchObject({ situacao: 'ATIVA', conta: 'loja-a' });
   });
 
+  it('Bitbrain trocou o vendedor da conta: reconectar com o vendedor novo deixa uma linha só, do vendedor novo, ATIVA', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    await conectarContaDireta(db, { tokens: tokensDe(111), conta: 'loja-a', usuario: gestor, config, agora: AGORA });
+    await db.update(contasBitbrain).set({ sellerId: '999' }).where(eq(contasBitbrain.empresa, 'loja-a'));
+    const { contaId } = await conectarContaDireta(db, { tokens: tokensDe(999), conta: 'loja-a', usuario: gestor, config, agora: AGORA });
+    const linhas = await db.select().from(contasMarketplace);
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).toMatchObject({ id: contaId, conta: 'loja-a', sellerId: '999', situacao: 'ATIVA' });
+  });
+
+  it('o vendedor já pertence a OUTRA conta direta: recusa (vendedor_repetido) e não move a linha', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    await conectarContaDireta(db, { tokens: tokensDe(111), conta: 'loja-a', usuario: gestor, config, agora: AGORA });
+    // Troca cruzada: o Bitbrain passa a listar o vendedor 111 também na loja-b (que não é repetido na lista, pois loja-a mudou).
+    await db.update(contasBitbrain).set({ sellerId: '333' }).where(eq(contasBitbrain.empresa, 'loja-a'));
+    await db.update(contasBitbrain).set({ sellerId: '111' }).where(eq(contasBitbrain.empresa, 'loja-b'));
+    const erro = await conectarContaDireta(db, { tokens: tokensDe(111), conta: 'loja-b', usuario: gestor, config, agora: AGORA }).catch((e: unknown) => e);
+    expect(erro).toMatchObject({ motivo: 'vendedor_repetido', vendedor: '111' });
+    const linhas = await db.select().from(contasMarketplace);
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).toMatchObject({ conta: 'loja-a', sellerId: '111' });
+    expect(await eventos('loja-b')).toEqual([]);
+  });
+
+  it('linha antiga do vendedor com conta nula (modo api) continua sendo adotada', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    await db.insert(contasMarketplace).values({ canal: 'MERCADO_LIVRE', sellerId: '111', accessToken: 'x', refreshToken: 'y', expiraEm: AGORA, situacao: 'ATIVA' });
+    await conectarContaDireta(db, { tokens: tokensDe(111), conta: 'loja-a', usuario: gestor, config, agora: AGORA });
+    const linhas = await db.select().from(contasMarketplace);
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).toMatchObject({ conta: 'loja-a', sellerId: '111' });
+  });
+
   it('voltar ao Bitbrain apaga só a conta pedida; repetir devolve false e não cria evento', async () => {
     const gestor = await criarUsuarioTeste(db, 'GESTOR');
     await conectarContaDireta(db, { tokens: tokensDe(111), conta: 'loja-a', usuario: gestor, config, agora: AGORA });

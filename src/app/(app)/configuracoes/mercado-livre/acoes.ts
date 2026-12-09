@@ -43,6 +43,8 @@ export async function conectarAcao(): Promise<EstadoConta> {
 
 export async function desconectarAcao(): Promise<EstadoConta> {
   const usuario = await exigirPermissao('administrar');
+  // Guarda de modo: desconectarConta apaga todas as linhas do canal, inclusive as contas diretas do modo bitbrain.
+  if (configML().modo === 'bitbrain') return { erros: ['No modo Bitbrain não há conexão direta com o Mercado Livre.'] };
   await desconectarConta(obterDb(), usuario, new Date());
   revalidatePath('/configuracoes/mercado-livre');
   redirect('/configuracoes/mercado-livre?ok=desconectada');

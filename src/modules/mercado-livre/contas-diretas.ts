@@ -1,4 +1,4 @@
-import { asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import type { TokensML } from '@/conectores/marketplace/mercadolivre/oauth';
 import type { DbOuTx } from '@/db/client';
 import { contasBitbrain, contasMarketplace, usuarios } from '@/db/schema';
@@ -86,6 +86,16 @@ export async function conectarContaDireta(
     if (!alvo) throw new ErroContaDireta('conta_desconhecida', sellerId);
     if ((await contasComVendedorRepetido(tx)).has(conta)) throw new ErroContaDireta('vendedor_repetido', sellerId);
     if (sellerId !== alvo.sellerId) throw new ErroContaDireta('conta_errada', sellerId);
+    // Troca cruzada: a linha deste vendedor já é de OUTRA conta. Ligar esta moveria a linha e a outra deixaria de ser
+    // direta sem evento. Linha com `conta` nula (antiga, do modo api) continua sendo adotada.
+    const [dono] = await tx
+      .select({ conta: contasMarketplace.conta })
+      .from(contasMarketplace)
+      .where(and(eq(contasMarketplace.canal, 'MERCADO_LIVRE'), eq(contasMarketplace.sellerId, sellerId)));
+    if (dono?.conta != null && dono.conta !== conta) throw new ErroContaDireta('vendedor_repetido', sellerId);
+    // O Bitbrain pode ter trocado o vendedor da conta desde a última conexão: a linha antiga (outro vendedor) sairia
+    // pelo índice único de `conta`. A conta passa a valer com o vendedor que o Bitbrain lista hoje e o Gestor autorizou.
+    await tx.delete(contasMarketplace).where(and(eq(contasMarketplace.conta, conta), ne(contasMarketplace.sellerId, sellerId)));
     const valores = {
       conta,
       accessToken: cifrar(tokens.accessToken, chave),

@@ -92,5 +92,5 @@ export function podeConectarDireto(c: ConfigML): boolean {
 
 /** (extra) O ML é falso: modo falso, ou Bitbrain falso liberado por PERMITIR_FALSOS=1 (só o e2e). */
 export function usaMLFalso(c: ConfigML): boolean {
-  return c.modo === 'falso' || (c.bitbrainUrl === URL_BITBRAIN_FALSO && c.permitirFalsos);
+  return c.modo === 'falso' || (c.modo === 'bitbrain' && c.bitbrainUrl === URL_BITBRAIN_FALSO && c.permitirFalsos);
 }

@@ -77,5 +77,7 @@ describe('conexão direta com o ML (extra)', () => {
     expect(usaMLFalso(configML({ ML_CONECTOR: 'bitbrain', BITBRAIN_URL: URL_BITBRAIN_FALSO, PERMITIR_FALSOS: '1' }))).toBe(true);
     expect(usaMLFalso(configML({ ML_CONECTOR: 'bitbrain', BITBRAIN_URL: URL_BITBRAIN_FALSO }))).toBe(false);
     expect(usaMLFalso(configML({ ML_CONECTOR: 'bitbrain', BITBRAIN_URL: 'https://b.exemplo', PERMITIR_FALSOS: '1' }))).toBe(false);
+    // O modo api não muda: Bitbrain falso e PERMITIR_FALSOS=1 não o tornam falso.
+    expect(usaMLFalso(configML({ ML_CONECTOR: 'api', BITBRAIN_URL: URL_BITBRAIN_FALSO, PERMITIR_FALSOS: '1' }))).toBe(false);
   });
 });

@@ -71,7 +71,8 @@ export async function conectarDiretoAcao(dados: FormData): Promise<EstadoConta> 
 /** (extra) "Voltar ao Bitbrain": apaga a conexão direta da conta; ela volta a ser lida pelo Bitbrain. Só o Gestor. */
 export async function voltarAoBitbrainAcao(dados: FormData): Promise<EstadoConta> {
   const usuario = await exigirPermissao('administrar');
-  await voltarAoBitbrain(obterDb(), empresaDe(dados), usuario, new Date());
+  const apagou = await voltarAoBitbrain(obterDb(), empresaDe(dados), usuario, new Date());
+  if (!apagou) return { erros: ['Esta conta já está no Bitbrain.'] };
   revalidatePath('/configuracoes/mercado-livre');
   redirect('/configuracoes/mercado-livre?ok=voltou_bitbrain');
 }
