@@ -143,6 +143,14 @@ describe('ContasBitbrain (§4.3)', () => {
       expect(within(cartao).queryByRole('button', { name: 'Conectar direto no ML' })).toBeNull();
     });
 
+    it('direta em RECONECTAR com vendedor repetido: mostra o aviso, sem "Reconectar", e mantém "Voltar ao Bitbrain"', () => {
+      mostrar([{ ...direta('RECONECTAR'), podeConectar: true, vendedorRepetido: true }]);
+      const cartao = screen.getByRole('article', { name: 'Loja 1' });
+      expect(cartao.textContent).toContain(AVISO_REPETIDO);
+      expect(within(cartao).queryByRole('button', { name: 'Reconectar' })).toBeNull();
+      expect(within(cartao).getByRole('button', { name: 'Voltar ao Bitbrain' })).toBeTruthy();
+    });
+
     it('"Voltar ao Bitbrain" pede um segundo toque e então manda a empresa', async () => {
       const voltar = vi.fn(async () => ({ erros: [] }));
       render(

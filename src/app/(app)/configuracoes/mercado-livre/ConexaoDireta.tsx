@@ -50,12 +50,12 @@ export function BotoesConexao({ empresa, conexao, podeConectar, vendedorRepetido
     `erros-voltar-${empresa}`,
   );
   const direta = conexao.tipo === 'direta';
-  const reconectar = direta && conexao.situacao === 'RECONECTAR';
+  const reconectar = direta && conexao.situacao === 'RECONECTAR' && !vendedorRepetido;
   const conectarDireto = !direta && podeConectar && !vendedorRepetido;
   const ocupado = conectando || voltando;
   return (
     <>
-      {!direta && vendedorRepetido && <p className="text-sm text-atencao [overflow-wrap:anywhere]">{avisoVendedorRepetido}</p>}
+      {vendedorRepetido && (!direta || conexao.situacao === 'RECONECTAR') && <p className="text-sm text-atencao [overflow-wrap:anywhere]">{avisoVendedorRepetido}</p>}
       {(conectarDireto || reconectar) && (
         <form onSubmit={aoConectar}>
           <input type="hidden" name="empresa" value={empresa} />
