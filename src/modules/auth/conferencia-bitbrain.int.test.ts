@@ -71,6 +71,25 @@ describe('conferirContasNoBitbrain (extra)', () => {
     expect(await eventosSaiu()).toHaveLength(0);
   });
 
+  it('o log de uma consulta sem resposta diz o motivo, sem token, sem id do usuário e sem e-mail', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await conferirContasNoBitbrain(db, { ...base, fetchFn: fetchBitbrainFalso }); // Caio (500): ErroBitbrain fora_do_ar
+      await conferirContasNoBitbrain(db, { ...base, fetchFn: (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch });
+      const linhas = aviso.mock.calls.map(([l]) => String(l));
+      expect(linhas.some((l) => JSON.parse(l).motivo === 'fora_do_ar')).toBe(true);
+      expect(linhas.some((l) => JSON.parse(l).motivo === 'TypeError')).toBe(true);
+      for (const l of linhas) {
+        expect(l).not.toContain(TOKEN_BITBRAIN_FALSO);
+        expect(l).not.toContain('@');
+        expect(l).not.toMatch(/"(id|bitbrainId|usuarioId)"/);
+        for (const id of ['6', '999', '500']) expect(l).not.toContain(`"${id}"`);
+      }
+    } finally {
+      aviso.mockRestore();
+    }
+  });
+
   it('limpa os passes usados vencidos há mais de 1 dia e guarda os recentes', async () => {
     await db.insert(passesBitbrainUsados).values([
       { jti: 'velho', expiraEm: new Date(AGORA.getTime() - 2 * DIA) },

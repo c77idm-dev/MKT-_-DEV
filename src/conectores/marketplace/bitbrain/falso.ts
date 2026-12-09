@@ -139,3 +139,11 @@ export const fetchBitbrainFalso: typeof fetch = async (entrada, init) => {
   if (!resposta.ok || !tipo.includes('json')) return new Response(texto, { status: resposta.status, headers: { 'content-type': tipo } });
   return respostaJson(semDadosPessoais(alvo.pathname, JSON.parse(texto)), resposta.status);
 };
+
+/**
+ * D3: o Bitbrain falso só com a URL de testes E PERMITIR_FALSOS=1; fora disso, o fetch de verdade (a URL .invalid não resolve).
+ * Regra única: usada pelo conector do ML e pela conferência de hora em hora das contas (extra).
+ */
+export function fetchParaUrlDoBitbrain(url: string, permitirFalsos: boolean): typeof fetch {
+  return url === URL_BITBRAIN_FALSO && permitirFalsos ? fetchBitbrainFalso : fetch;
+}

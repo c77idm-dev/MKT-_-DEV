@@ -30,7 +30,9 @@ export async function conferirContasNoBitbrain(
       ativo = await usuarioAtivoNoBitbrain({ url: o.url, token: o.token, fetchFn: o.fetchFn, id: alvo.bitbrainId as string });
     } catch (erro) {
       // Bitbrain fora do ar, token recusado ou rede caída: ninguém é derrubado por isso; a próxima hora tenta de novo.
-      if (!(erro instanceof ErroBitbrain)) console.warn(JSON.stringify({ origem: 'worker', tarefa: 'auth.conferir-bitbrain', mensagem: 'consulta sem resposta' }));
+      // O log diz só o motivo (sem token, sem id do usuário, sem e-mail).
+      const motivo = erro instanceof ErroBitbrain ? erro.motivo : erro instanceof Error ? erro.name : 'desconhecido';
+      console.warn(JSON.stringify({ origem: 'worker', tarefa: 'auth.conferir-bitbrain', mensagem: 'consulta sem resposta', motivo }));
       r.semResposta += 1;
       continue;
     }

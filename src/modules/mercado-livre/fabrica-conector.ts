@@ -1,13 +1,12 @@
 import { and, desc, eq, isNotNull, type SQL } from 'drizzle-orm';
 import { criarClienteViaBitbrain } from '@/conectores/marketplace/bitbrain/cliente';
-import { fetchBitbrainFalso } from '@/conectores/marketplace/bitbrain/falso';
+import { fetchParaUrlDoBitbrain } from '@/conectores/marketplace/bitbrain/falso';
 import { criarClienteML } from '@/conectores/marketplace/mercadolivre/cliente';
 import { ConectorML } from '@/conectores/marketplace/mercadolivre/conector';
 import { fetchFalsoML } from '@/conectores/marketplace/mercadolivre/falso';
 import type { ConectorMercadoLivre } from '@/conectores/marketplace/mercadolivre/tipos';
 import type { DbOuTx } from '@/db/client';
 import { contasBitbrain, contasMarketplace, reclamacoesMl } from '@/db/schema';
-import { URL_BITBRAIN_FALSO } from '@/lib/env';
 import { ehUuid } from '@/lib/uuid';
 import { configML, usaMLFalso, type ConfigML } from './config';
 import { tokenValido } from './contas';
@@ -44,9 +43,9 @@ export async function criarConectorMLDaConta(
   return new ConectorML({ sellerId: conta.sellerId, cliente });
 }
 
-/** D3: o Bitbrain falso só com a URL de testes E PERMITIR_FALSOS=1; fora disso, o fetch de verdade (a URL .invalid não resolve). */
+/** D3: a regra está em fetchParaUrlDoBitbrain (compartilhada com a conferência de contas do worker). */
 export function fetchDoBitbrain(config: ConfigML): typeof fetch {
-  return config.bitbrainUrl === URL_BITBRAIN_FALSO && config.permitirFalsos ? fetchBitbrainFalso : fetch;
+  return fetchParaUrlDoBitbrain(config.bitbrainUrl, config.permitirFalsos);
 }
 
 /** D19: o contexto que escolhe a conta no modo bitbrain. No modo api ele é ignorado. */

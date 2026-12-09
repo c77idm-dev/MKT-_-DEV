@@ -48,7 +48,7 @@ export function MarcaLogin({ urlBitbrain = null }: { urlBitbrain?: string | null
         >
           Entrar pelo Bitbrain
         </span>
-        </a>
+      </a>
     </div>
   );
 }

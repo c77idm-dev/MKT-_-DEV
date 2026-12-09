@@ -4,7 +4,7 @@ import { API_ML, ErroML } from '../mercadolivre/cliente';
 import { ConectorML } from '../mercadolivre/conector';
 import { idsFalsos, vendedorFalso } from '../mercadolivre/falso';
 import { criarClienteViaBitbrain, ErroBitbrain, listarEmpresasBitbrain, usuarioAtivoNoBitbrain } from './cliente';
-import { caminhoPermitido, EMPRESA_FALSA_FORA_DO_AR, EMPRESAS_FALSAS, fetchBitbrainFalso, RECLAMACOES_FALSAS_POR_EMPRESA, USUARIO_FALSO_DESLIGADO, USUARIO_FALSO_FORA_DO_AR } from './falso';
+import { caminhoPermitido, EMPRESA_FALSA_FORA_DO_AR, EMPRESAS_FALSAS, fetchBitbrainFalso, fetchParaUrlDoBitbrain, RECLAMACOES_FALSAS_POR_EMPRESA, USUARIO_FALSO_DESLIGADO, USUARIO_FALSO_FORA_DO_AR } from './falso';
 
 const [loja1, loja2] = EMPRESAS_FALSAS;
 const cliente = (empresa: string, token = TOKEN_BITBRAIN_FALSO) =>
@@ -143,5 +143,14 @@ describe('caminhoPermitido (os 12 da lista fechada)', () => {
     ]) {
       expect(ok(c), c).toBe(false);
     }
+  });
+});
+
+describe('fetchParaUrlDoBitbrain (D3)', () => {
+  it('o falso só com a URL de testes E permitirFalsos; fora disso, o fetch de verdade', () => {
+    expect(fetchParaUrlDoBitbrain(URL_BITBRAIN_FALSO, true)).toBe(fetchBitbrainFalso);
+    expect(fetchParaUrlDoBitbrain(URL_BITBRAIN_FALSO, false)).toBe(fetch);
+    expect(fetchParaUrlDoBitbrain('https://app.bitbrain.com.br', true)).toBe(fetch);
+    expect(fetchParaUrlDoBitbrain('https://app.bitbrain.com.br', false)).toBe(fetch);
   });
 });
