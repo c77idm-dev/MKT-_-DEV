@@ -55,14 +55,25 @@ dc exec -T postgres pg_restore --list < ~/backups-devolucoes/banco-antes-ml-dire
 Esperado: algumas linhas de cabeçalho e itens. Se vier erro, **pare**.
 
 ### 1.2 Trocar a imagem
-Atualize os arquivos do projeto e troque o `IMAGEM_TAG` pelo hash novo (troque `<HASH_NOVO>` pelos 40 caracteres combinados):
+Atualize os arquivos do projeto:
 
 ```sh
 git pull --ff-only && git log --oneline -1
-sed -i 's/^IMAGEM_TAG=.*/IMAGEM_TAG=<HASH_NOVO>/' .env.producao && grep '^IMAGEM_TAG=' .env.producao
 ```
 
-Esperado: a segunda linha mostra `IMAGEM_TAG=` com o hash novo. Depois baixe e confira (ainda **sem subir nada**):
+Agora guarde o hash novo numa variável. Eu te passo a linha já com os 40 caracteres no lugar de `COLE_AQUI`; não rode com `COLE_AQUI` escrito:
+
+```sh
+HASH_NOVO=COLE_AQUI
+```
+
+Troque o `IMAGEM_TAG`. O comando só grava se o hash tiver exatamente 40 letras e números; senão não mexe no arquivo e avisa:
+
+```sh
+if echo "$HASH_NOVO" | grep -Eq '^[0-9a-f]{40}$'; then sed -i "s/^IMAGEM_TAG=.*/IMAGEM_TAG=$HASH_NOVO/" .env.producao && grep '^IMAGEM_TAG=' .env.producao; else echo "HASH INVALIDO: nada foi alterado"; fi
+```
+
+Esperado: uma linha `IMAGEM_TAG=` seguida de 40 letras e números. Se aparecer `HASH INVALIDO`, **pare** e me avise: o arquivo não foi tocado. Depois baixe e confira (ainda **sem subir nada**):
 
 ```sh
 dc pull web worker
@@ -112,7 +123,7 @@ São quatro: `ML_CLIENT_ID`, `ML_CLIENT_SECRET`, `ML_REDIRECT_URI` e `CHAVE_CRIP
 awk -F= '/^(ML_CLIENT_ID|ML_CLIENT_SECRET|ML_REDIRECT_URI|CHAVE_CRIPTOGRAFIA)=/{print $1, (length(substr($0, index($0,"=")+1))>0 ? "preenchida" : "vazia")}' .env.producao
 ```
 
-Devolva a saída. Linha ausente = ainda não existe; "vazia" = existe sem valor (aí edite no `nano` em vez de acrescentar).
+Devolva a saída. Linha ausente = ainda não existe; "vazia" = existe sem valor (aí edite no `nano` em vez de acrescentar). Exceção: se `CHAVE_CRIPTOGRAFIA` aparecer "vazia", **pare** e me avise antes de seguir; não invente um valor (uma chave fora do formato impede web e worker de subir).
 
 **4.2** Confira que o arquivo termina com quebra de linha (senão a primeira linha nova gruda na última):
 
