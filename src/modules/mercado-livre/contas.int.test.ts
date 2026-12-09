@@ -5,7 +5,9 @@ import { decifrar } from '@/lib/cifra';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { contaDiretaTeste } from '../../../tests/helpers/fabricas-bitbrain';
 import { configMLTeste, contaMLTeste, tokensTeste } from '../../../tests/helpers/fabricas-ml';
+import { ErroML } from '@/conectores/marketplace/mercadolivre/cliente';
 import { chaveCriptografia } from './config';
 import { conectarConta, desconectarConta, ErroContaML, ErroContaReconectar, obterContaML, renovarContasAVencer, tokenValido } from './contas';
 
@@ -125,5 +127,21 @@ describe('renovarContasAVencer (tarefa ml.renovar-token)', () => {
     await contaMLTeste(db, { tokens: tokensTeste({ expiraEm: new Date(Date.now() + 60 * 60 * 1000).toISOString() }) });
     expect(await renovarContasAVencer(db, { config, fetchFn: fetchToken(), agora: new Date() })).toEqual({ renovadas: 1, reconectar: 0 });
     expect(await renovarContasAVencer(db, { config, fetchFn: fetchToken(), agora: new Date() })).toEqual({ renovadas: 0, reconectar: 0 });
+  });
+
+  it('erro que não é de reconexão (500) numa conta não impede a renovação das outras; o primeiro erro é lançado no fim', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { contaId: primeira } = await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', expiraEm: new Date(Date.now() + 10 * 60 * 1000) });
+    const { contaId: segunda } = await contaDiretaTeste(db, { conta: 'loja-b', sellerId: '222', expiraEm: new Date(Date.now() + 20 * 60 * 1000) });
+    // A ordem da consulta não é garantida: a primeira chamada ao ML (qualquer conta) falha com 500 e a seguinte renova.
+    let chamadas = 0;
+    const fetchFn = vi.fn(async () => {
+      chamadas += 1;
+      return chamadas === 1 ? new Response('{}', { status: 500 }) : new Response(JSON.stringify(NOVO), { status: 200 });
+    });
+    await expect(renovarContasAVencer(db, { config, fetchFn, agora: new Date() })).rejects.toBeInstanceOf(ErroML);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    const [a, b] = await Promise.all([linha(primeira), linha(segunda)]);
+    expect([a, b].filter((l) => decifrar(l.accessToken, chave) === 'APP_USR-FALSO-NOVO')).toHaveLength(1);
   });
 });

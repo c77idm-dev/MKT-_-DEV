@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { EMPRESA_FALSA_FORA_DO_AR } from '@/conectores/marketplace/bitbrain/falso';
 import { ErroML } from '@/conectores/marketplace/mercadolivre/cliente';
 import { ConectorML } from '@/conectores/marketplace/mercadolivre/conector';
-import { idsFalsos } from '@/conectores/marketplace/mercadolivre/falso';
+import * as mlFalso from '@/conectores/marketplace/mercadolivre/falso';
 import { contasBitbrain, contasMarketplace, devolucoes, reclamacoesMl } from '@/db/schema';
 import { FilaMemoria } from '@/modules/fila/fila';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
@@ -11,6 +11,7 @@ import { criarEmpresaTeste, criarUsuarioTeste } from '../../../tests/helpers/fab
 import { contaDiretaTeste, contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
 import { contaMLTeste, tokensTeste } from '../../../tests/helpers/fabricas-ml';
 import { usarMLDireto, usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
+import { ErroContaReconectar } from './contas';
 import { voltarAoBitbrain } from './contas-diretas';
 import { JANELA_INICIAL_MS, pedirSincronizacaoAgora, renovarTokensML, SOBREPOSICAO_MS, sincronizarReclamacao, varrerReclamacoes } from './tarefas';
 
@@ -114,22 +115,33 @@ describe('"Sincronizar agora" e ml.renovar-token no modo bitbrain', () => {
 /** (extra) Conta direta: lida pelo ML, as outras pelo Bitbrain. O ML falso não acha reclamação na busca: o espião entrega a do cenário 1. */
 describe('conexão direta com o ML na varredura (extra)', () => {
   const VENDEDOR_A = '111';
-  const RECLAMACAO_DIRETA = idsFalsos(1, '00000001').reclamacaoId;
+  const RECLAMACAO_DIRETA = mlFalso.idsFalsos(1, '00000001').reclamacaoId;
 
-  /** A busca da conta direta (vendedor loja-a) acha uma reclamação; as outras contas seguem o caminho de verdade. */
-  function aBuscaDaContaAAcha() {
-    const original = ConectorML.prototype.reclamacoesAtualizadasDesde;
-    vi.spyOn(ConectorML.prototype, 'reclamacoesAtualizadasDesde').mockImplementation(async function* (this: ConectorML, desde: Date) {
-      if (this.sellerId === VENDEDOR_A) yield { reclamacaoId: RECLAMACAO_DIRETA, atualizadaEm: AGORA };
-      else yield* original.call(this, desde);
+  /** Chamadas que chegaram ao ML (o fetch do cliente do ML), para provar o transporte. */
+  let chamadasAoML: URL[];
+
+  /**
+   * A busca de reclamações do vendedor loja-a, feita pelo cliente do ML (não pelo Bitbrain), acha uma reclamação.
+   * O resto cai no ML falso de verdade. Se a leitura da conta direta fosse pelo Bitbrain falso, esta busca nunca aconteceria.
+   */
+  function aBuscaDoMLDaContaAAcha() {
+    chamadasAoML = [];
+    const original = mlFalso.fetchFalsoML;
+    vi.spyOn(mlFalso, 'fetchFalsoML').mockImplementation(async (entrada, init) => {
+      const url = new URL(entrada instanceof Request ? entrada.url : String(entrada));
+      chamadasAoML.push(url);
+      if (url.pathname === '/post-purchase/v1/claims/search' && url.searchParams.get('player_user_id') === VENDEDOR_A) {
+        return new Response(JSON.stringify({ paging: { total: 1, offset: 0, limit: 100 }, data: [{ id: RECLAMACAO_DIRETA, last_updated: AGORA.toISOString() }] }), { status: 200 });
+      }
+      return original(entrada, init);
     });
   }
 
   beforeEach(() => usarMLDireto());
 
   it('varredura mista: a direta pelo ML, a outra pelo Bitbrain, a em RECONECTAR avisa sem derrubar nem andar a sincronização', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    aBuscaDaContaAAcha();
+    const erroNoLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    aBuscaDoMLDaContaAAcha();
     await contasFalsasTeste(db, { recebe: ['loja-falsa-1'] });
     await contaDiretaTeste(db, { conta: 'loja-a', sellerId: VENDEDOR_A, recebe: true });
     await contaDiretaTeste(db, { conta: 'loja-c', sellerId: '333', recebe: true, situacao: 'RECONECTAR' });
@@ -139,7 +151,7 @@ describe('conexão direta com o ML na varredura (extra)', () => {
       expect.arrayContaining([
         { empresa: 'loja-a', enfileiradas: 1 },
         { empresa: 'loja-falsa-1', enfileiradas: 1 },
-        { empresa: 'loja-c', erro: expect.any(String) },
+        { empresa: 'loja-c', erro: new ErroContaReconectar().message },
       ]),
     );
     expect(fila.enviadas.map((e) => e.dados)).toEqual(
@@ -152,16 +164,25 @@ describe('conexão direta com o ML na varredura (extra)', () => {
     expect((await conta('loja-a')).ultimaSincronizacaoEm).toEqual(AGORA);
     expect((await conta('loja-falsa-1')).ultimaSincronizacaoEm).toEqual(AGORA);
     expect((await conta('loja-c')).ultimaSincronizacaoEm).toBeNull();
+    // A direta foi lida pelo cliente do ML (busca do vendedor dela); a em RECONECTAR nem chegou à rede e não foi marcada indisponível.
+    const buscas = chamadasAoML.filter((u) => u.pathname === '/post-purchase/v1/claims/search').map((u) => u.searchParams.get('player_user_id'));
+    expect(buscas.filter((v) => v === VENDEDOR_A)).toHaveLength(1);
+    expect(buscas).not.toContain('333');
+    expect((await conta('loja-c')).disponivel).toBe(true);
+    expect((await conta('loja-a')).disponivel).toBe(true);
+    expect(erroNoLog).not.toHaveBeenCalled();
   });
 
   it('só uma conta, e em RECONECTAR: devolve o erro dela no resultado, sem lançar', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const erroNoLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     await contaDiretaTeste(db, { conta: 'loja-c', sellerId: '333', recebe: true, situacao: 'RECONECTAR' });
-    expect(await varrerReclamacoes(db, fila, AGORA)).toEqual({ enfileiradas: 0, contas: [{ empresa: 'loja-c', erro: expect.any(String) }] });
+    expect(await varrerReclamacoes(db, fila, AGORA)).toEqual({ enfileiradas: 0, contas: [{ empresa: 'loja-c', erro: new ErroContaReconectar().message }] });
+    expect((await conta('loja-c')).disponivel).toBe(true);
+    expect(erroNoLog).not.toHaveBeenCalled();
   });
 
   it('conta direta que o Bitbrain não lista mais (indisponível): continua sendo lida', async () => {
-    aBuscaDaContaAAcha();
+    aBuscaDoMLDaContaAAcha();
     await contaDiretaTeste(db, { conta: 'loja-a', sellerId: VENDEDOR_A, recebe: true, disponivel: false });
     expect(await varrerReclamacoes(db, fila, AGORA)).toEqual({ enfileiradas: 1, contas: [{ empresa: 'loja-a', enfileiradas: 1 }] });
     expect((await conta('loja-a')).ultimaSincronizacaoEm).toEqual(AGORA);
