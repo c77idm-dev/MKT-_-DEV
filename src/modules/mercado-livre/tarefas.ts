@@ -4,7 +4,7 @@ import type { DadosDevolucaoML } from '@/conectores/marketplace/mercadolivre/tip
 import type { DbOuTx } from '@/db/client';
 import type { Fila } from '@/modules/fila/fila';
 import { CONFIG_TAREFAS, type NomeTarefa } from '@/modules/fila/tarefas';
-import { configML } from './config';
+import { configML, podeConectarDireto } from './config';
 import { obterConectorML } from './conector';
 import { ErroContaReconectar, marcarSincronizacao, obterContaML, renovarContasAVencer } from './contas';
 import { contasParaVarrer, marcarContaIndisponivel, marcarSincronizacaoBitbrain } from './contas-bitbrain';
@@ -88,6 +88,11 @@ export async function varrerContasBitbrain(db: DbOuTx, fila: Fila, agora: Date):
       enfileiradas += n;
       resultados.push({ empresa: conta.empresa, enfileiradas: n });
     } catch (erro) {
+      // (extra) Conta direta em RECONECTAR: não sincroniza até o Gestor reconectar; entra no resultado, sem contar como falha.
+      if (erro instanceof ErroContaReconectar) {
+        resultados.push({ empresa: conta.empresa, erro: erro.message });
+        continue;
+      }
       logErroML('varredura da conta', erro, { empresa: conta.empresa });
       resultados.push({ empresa: conta.empresa, erro: erro instanceof Error ? erro.message : String(erro) });
       if (erro instanceof ErroBitbrain && erro.motivo === 'empresa') await marcarContaIndisponivel(db, conta.empresa);
@@ -130,6 +135,7 @@ export async function varrerReclamacoes(db: DbOuTx, fila: Fila, agora: Date): Pr
 /** Tarefa ml.renovar-token (a cada 5 h). */
 export async function renovarTokensML(db: DbOuTx, agora: Date) {
   const config = configML();
-  if (config.modo === 'bitbrain') return { renovadas: 0, reconectar: 0 };
+  // (extra) No modo bitbrain só há token do ML nas contas diretas, e só com as quatro variáveis no servidor.
+  if (config.modo === 'bitbrain' && !podeConectarDireto(config)) return { renovadas: 0, reconectar: 0 };
   return renovarContasAVencer(db, { config, fetchFn: fetchDoML(config), agora });
 }

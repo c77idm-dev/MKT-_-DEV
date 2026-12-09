@@ -1,15 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { ErroBitbrain } from '@/conectores/marketplace/bitbrain/cliente';
-import { contasBitbrain } from '@/db/schema';
+import { contasBitbrain, contasMarketplace } from '@/db/schema';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
-import { configBitbrainTeste, contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
+import { configBitbrainTeste, contaDiretaTeste, contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
 import {
   atualizarContasBitbrain,
   buscarEAtualizarContas,
   contaAtrasada,
+  contarContasDiretasParaReconectar,
   contarContasIndisponiveis,
   contasParaVarrer,
   ErroContaBitbrain,
@@ -92,9 +93,48 @@ describe('o que a varredura e os alertas usam', () => {
   });
 
   it('contaAtrasada: marcada e disponível, mais de 1 h desde a última varredura (ou desde a marcação)', () => {
-    const base = { recebeDevolucoes: true, disponivel: true, atualizadaEm: new Date('2026-11-18T14:30:00Z') };
+    const base = { recebeDevolucoes: true, disponivel: true, direta: false, situacaoDireta: null, atualizadaEm: new Date('2026-11-18T14:30:00Z') };
     expect(contaAtrasada({ ...base, ultimaSincronizacaoEm: null }, AGORA)).toBe(false);
     expect(contaAtrasada({ ...base, ultimaSincronizacaoEm: new Date('2026-11-18T13:00:00Z') }, AGORA)).toBe(true);
     expect(contaAtrasada({ ...base, recebeDevolucoes: false, ultimaSincronizacaoEm: null, atualizadaEm: new Date('2026-11-18T10:00:00Z') }, AGORA)).toBe(false);
+  });
+});
+
+describe('contas diretas nas consultas da varredura e dos alertas (extra)', () => {
+  it('listarContasBitbrain diz se a conta é direta e a situação da conexão', async () => {
+    await contasFalsasTeste(db);
+    await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', situacao: 'RECONECTAR' });
+    const lista = await listarContasBitbrain(db);
+    expect(lista.map((c) => [c.empresa, c.direta, c.situacaoDireta])).toEqual([
+      ['loja-a', true, 'RECONECTAR'],
+      ['loja-falsa-1', false, null],
+      ['loja-falsa-2', false, null],
+    ]);
+  });
+
+  it('contasParaVarrer inclui a direta mesmo indisponível; contarContasIndisponiveis ignora a direta', async () => {
+    await contasFalsasTeste(db, { recebe: ['loja-falsa-1', 'loja-falsa-2'] });
+    await db.update(contasBitbrain).set({ disponivel: false }).where(eq(contasBitbrain.empresa, 'loja-falsa-2'));
+    await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: true, disponivel: false });
+    await contaDiretaTeste(db, { conta: 'loja-b', sellerId: '222', recebe: false });
+    expect((await contasParaVarrer(db)).map((c) => c.empresa)).toEqual(['loja-a', 'loja-falsa-1']);
+    expect(await contarContasIndisponiveis(db)).toBe(1);
+  });
+
+  it('contaAtrasada: a direta indisponível parada há 2 h está atrasada; a direta em RECONECTAR não (o alerta é outro)', () => {
+    const base = { recebeDevolucoes: true, disponivel: false, direta: true, situacaoDireta: 'ATIVA' as const, atualizadaEm: new Date('2026-11-18T10:00:00Z') };
+    const duasHoras = new Date('2026-11-18T13:00:00Z');
+    expect(contaAtrasada({ ...base, ultimaSincronizacaoEm: duasHoras }, AGORA)).toBe(true);
+    expect(contaAtrasada({ ...base, situacaoDireta: 'RECONECTAR', ultimaSincronizacaoEm: duasHoras }, AGORA)).toBe(false);
+    expect(contaAtrasada({ ...base, direta: false, situacaoDireta: null, ultimaSincronizacaoEm: duasHoras }, AGORA)).toBe(false);
+  });
+
+  it('contarContasDiretasParaReconectar: só as diretas em RECONECTAR que recebem devoluções', async () => {
+    await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: true, situacao: 'RECONECTAR' });
+    await contaDiretaTeste(db, { conta: 'loja-b', sellerId: '222', recebe: false, situacao: 'RECONECTAR' });
+    await contaDiretaTeste(db, { conta: 'loja-c', sellerId: '333', recebe: true });
+    expect(await contarContasDiretasParaReconectar(db)).toBe(1);
+    await db.update(contasMarketplace).set({ situacao: 'ATIVA' });
+    expect(await contarContasDiretasParaReconectar(db)).toBe(0);
   });
 });
