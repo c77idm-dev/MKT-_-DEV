@@ -4,7 +4,7 @@ Roteiro para a VPS, **um passo por vez**: cole o comando, devolva a saída e só
 
 Hoje o sistema lê o Mercado Livre pelo Bitbrain. Com este roteiro, **uma conta de cada vez** passa a ser lida direto pelo ML (token próprio, renovado sozinho). As outras continuam pelo Bitbrain. Nesta etapa só a **leitura** muda: o "OK" e a contestação continuam como são hoje (a etapa 2 cuida do envio automático).
 
-**Ordem de publicação (leia antes de tudo):** a imagem que traz esta conexão direta é a mesma da entrada pelo Bitbrain, e os dois trabalhos são publicados **juntos, numa imagem só**, pelo roteiro `docs/operacao/entrada-bitbrain.md` (ele faz as cópias de segurança, as conferências do banco do passo 3 daqui e a troca da imagem). **Este roteiro começa depois disso.** Se a imagem já estiver no ar, **pule o passo 1 daqui**. O passo 1 abaixo confere isso.
+**Ordem de publicação (leia antes de tudo):** a imagem que traz esta conexão direta é a mesma da entrada pelo Bitbrain, e os dois trabalhos são publicados **juntos, numa imagem só**, pelo roteiro `docs/operacao/entrada-bitbrain.md` (ele faz as cópias de segurança, as conferências do banco do passo 3 daqui e a troca da imagem). **Este roteiro começa depois disso.** O passo 1 abaixo começa conferindo se a imagem já está no ar; se estiver, ele mesmo manda pular o 1.1 e o 1.2.
 
 **Regra do chat:** nenhum comando daqui imprime segredo. Se algum dia aparecer um valor de senha, chave ou `client_secret` na tela, **não cole no chat**: avise e a gente troca o valor.
 

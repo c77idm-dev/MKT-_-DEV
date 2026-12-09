@@ -167,7 +167,7 @@ grep -c 'location = /entrar' /etc/nginx/sites-available/devolucoes-bitbrain /etc
 
 Esperado: `0` para cada arquivo. Se algum mostrar `1` ou mais, aquele arquivo já foi feito: **não edite de novo**, me avise e pule os passos de edição dele.
 
-Os registros de acesso (`access_log`) que cada arquivo já tem (a prova do passo 3.7 usa isto):
+Os registros de acesso (`access_log`) que cada arquivo já tem (a prova do passo 3.8 usa isto):
 
 ```sh
 grep -n 'access_log' /etc/nginx/sites-available/devolucoes-bitbrain /etc/nginx/sites-available/devolucoes
