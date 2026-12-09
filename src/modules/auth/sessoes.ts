@@ -56,3 +56,10 @@ export async function validarSessao(db: Db, token: string, agora: Date = new Dat
 export async function encerrarSessao(db: DbOuTx, token: string): Promise<void> {
   await db.delete(sessoes).where(eq(sessoes.id, idDaSessao(token)));
 }
+
+/** (extra) Como a pessoa entrou nesta sessão; null para token vazio ou desconhecido. */
+export async function origemDaSessao(db: Db, token: string): Promise<'senha' | 'bitbrain' | null> {
+  if (!token) return null;
+  const [linha] = await db.select({ origem: sessoes.origem }).from(sessoes).where(eq(sessoes.id, idDaSessao(token))).limit(1);
+  return linha ? (linha.origem as 'senha' | 'bitbrain') : null;
+}

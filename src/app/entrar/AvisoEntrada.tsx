@@ -1,13 +1,15 @@
 import { FaixaCodigoBarras } from '@/components/FaixaCodigoBarras';
 import { MarcaLogin } from '@/app/login/MarcaLogin';
-import { configEntradaBitbrain, urlDeEntradaNoBitbrain } from '@/modules/auth/config-bitbrain';
+import { configEntradaBitbrain, entradaBitbrainLigada, urlDeEntradaNoBitbrain } from '@/modules/auth/config-bitbrain';
 
 /**
  * (extra) Tela de aviso da entrada pelo Bitbrain, sem login: o visual da tela de login (faixa verde no topo e folha
  * branca por cima, celular primeiro) com um título, um texto e o botão de volta ao Bitbrain (ou ao login, sem o endereço).
  */
 export function AvisoEntrada({ titulo, texto }: { titulo: string; texto: string }) {
-  const bitbrain = urlDeEntradaNoBitbrain(configEntradaBitbrain());
+  // Com a entrada desligada o /entrar recusa tudo: o botão de volta ao Bitbrain levaria a um laço.
+  const config = configEntradaBitbrain();
+  const bitbrain = entradaBitbrainLigada(config) ? urlDeEntradaNoBitbrain(config) : null;
   const botao =
     'flex h-12 w-full items-center justify-center rounded-full bg-destaque text-[15px] font-semibold text-white hover:bg-destaque-escuro';
   return (

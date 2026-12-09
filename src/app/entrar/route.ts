@@ -40,8 +40,10 @@ export async function GET(requisicao: NextRequest): Promise<NextResponse> {
   };
 
   const config = configEntradaBitbrain();
-  if (!entradaBitbrainLigada(config)) return recusar(FALHOU, 'desligada');
-  if (!limitador.permitir(ipDaRequisicao(requisicao.headers))) return recusar(FALHOU, 'limite');
+  // O limitador vem antes: pedido anônimo com a entrada desligada não gera linha de log (nem sem limite).
+  const dentroDoLimite = limitador.permitir(ipDaRequisicao(requisicao.headers));
+  if (!entradaBitbrainLigada(config)) return resposta(FALHOU);
+  if (!dentroDoLimite) return recusar(FALHOU, 'limite');
   const parametros = requisicao.nextUrl.searchParams;
   const passe = parametros.get('passe');
   if (!passe) return recusar(FALHOU, 'sem_passe');

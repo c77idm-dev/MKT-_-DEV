@@ -44,7 +44,10 @@ export async function conferirContasNoBitbrain(
     });
     r.encerrados += 1;
   }
-
-  await db.delete(passesBitbrainUsados).where(lt(passesBitbrainUsados.expiraEm, new Date(o.agora.getTime() - DIA_MS)));
   return r;
+}
+
+/** Apaga os passes usados que venceram há mais de 1 dia. Roda sempre que a entrada está ligada, com ou sem consulta ao Bitbrain. */
+export async function limparPassesUsados(db: Db, agora: Date): Promise<void> {
+  await db.delete(passesBitbrainUsados).where(lt(passesBitbrainUsados.expiraEm, new Date(agora.getTime() - DIA_MS)));
 }

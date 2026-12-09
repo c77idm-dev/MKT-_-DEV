@@ -1,18 +1,22 @@
 import { fetchParaUrlDoBitbrain } from '@/conectores/marketplace/bitbrain/falso';
 import { configEntradaBitbrain, entradaBitbrainLigada } from '@/modules/auth/config-bitbrain';
-import { conferirContasNoBitbrain } from '@/modules/auth/conferencia-bitbrain';
+import { conferirContasNoBitbrain, limparPassesUsados } from '@/modules/auth/conferencia-bitbrain';
 import { lerEnv } from '@/lib/env';
 import type { Manipuladores } from '../tipos';
 
-/** (extra) auth.conferir-bitbrain: de hora em hora. Sem a entrada pelo Bitbrain ligada, não consulta ninguém. */
+/** (extra) auth.conferir-bitbrain: de hora em hora. Sem a entrada pelo Bitbrain ligada, não faz nada; sem URL/token de consulta, só limpa os passes usados. */
 export const manipuladoresAuth: Manipuladores = {
   'auth.conferir-bitbrain': async (_dados, ctx) => {
     const c = configEntradaBitbrain();
     let r = { conferidos: 0, encerrados: 0, semResposta: 0 };
-    if (entradaBitbrainLigada(c) && c.consultaUrl && c.consultaToken) {
-      // Mesma regra do fetchDoBitbrain (D3), numa função só.
-      const fetchFn = fetchParaUrlDoBitbrain(c.consultaUrl, lerEnv().PERMITIR_FALSOS === '1');
-      r = await conferirContasNoBitbrain(ctx.db, { url: c.consultaUrl, token: c.consultaToken, fetchFn, agora: ctx.agora });
+    if (entradaBitbrainLigada(c)) {
+      if (c.consultaUrl && c.consultaToken) {
+        // Mesma regra do fetchDoBitbrain (D3), numa função só.
+        const fetchFn = fetchParaUrlDoBitbrain(c.consultaUrl, lerEnv().PERMITIR_FALSOS === '1');
+        r = await conferirContasNoBitbrain(ctx.db, { url: c.consultaUrl, token: c.consultaToken, fetchFn, agora: ctx.agora });
+      }
+      // Com a entrada ligada, a limpeza dos passes usados não depende de URL/token de consulta.
+      await limparPassesUsados(ctx.db, ctx.agora);
     }
     console.log(JSON.stringify({ origem: 'worker', tarefa: 'auth.conferir-bitbrain', ...r }));
   },

@@ -49,6 +49,18 @@ describe('GET /entrar (extra)', () => {
     expect(entrarPeloBitbrain).not.toHaveBeenCalled();
   });
 
+  it('entrada desligada: pedido anônimo não gera linha de log, e o limitador já conta o IP', async () => {
+    estado.segredo = '';
+    estado.ip = '4.4.4.4';
+    for (let i = 0; i < 30; i++) conferir(await GET(pedido(`?passe=${PASSE_SECRETO}`)), '/entrar/falhou');
+    expect(aviso).not.toHaveBeenCalled();
+    // O 31º pedido do mesmo IP bate no limite (o limitador vem antes da checagem de "desligada").
+    estado.segredo = 'segredo-de-teste-NAO-USAR-em-producao-0123456789';
+    conferir(await GET(pedido(`?passe=${PASSE_SECRETO}`)), '/entrar/falhou');
+    expect(entrarPeloBitbrain).not.toHaveBeenCalled();
+    expect(aviso).toHaveBeenCalledWith('[entrada-bitbrain]', 'limite', '');
+  });
+
   it('sem passe na query: /entrar/falhou', async () => {
     conferir(await GET(pedido('')), '/entrar/falhou');
     expect(entrarPeloBitbrain).not.toHaveBeenCalled();

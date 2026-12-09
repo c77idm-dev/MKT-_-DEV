@@ -82,7 +82,7 @@ test('e-mail sem cadastro: Sem acesso às Devoluções, sem rolagem lateral em 3
   if (ehCelular(testInfo)) await foto(page, 'sem-acesso-celular');
 });
 
-test('passe repetido em outro contexto e passe vencido: Não foi possível entrar, sem rolagem lateral em 360 px', async ({ page, browser }, testInfo) => {
+test('passe repetido em outro contexto: Não foi possível entrar, sem rolagem lateral em 360 px', async ({ page, browser }, testInfo) => {
   const usado = passe({ email: USUARIOS_E2E.gestor.email });
   await page.goto(caminhoDoPasse(usado));
   await expect(page).toHaveURL(/\/fluxo$/);
@@ -95,12 +95,15 @@ test('passe repetido em outro contexto e passe vencido: Não foi possível entra
     await expect(p2.getByRole('heading', { level: 1, name: 'Não foi possível entrar' })).toBeVisible();
     await semRolagemLateral(p2);
     if (ehCelular(testInfo)) await foto(p2, 'falhou-celular');
-
-    await p2.goto(caminhoDoPasse(passe({ email: USUARIOS_E2E.gestor.email, emitidoHa: 120, validade: 60 })));
-    await expect(p2).toHaveURL(/\/entrar\/falhou$/);
   } finally {
     await outro.close();
   }
+});
+
+test('passe vencido: Não foi possível entrar', async ({ page }) => {
+  await page.goto(caminhoDoPasse(passe({ email: USUARIOS_E2E.gestor.email, emitidoHa: 120, validade: 60 })));
+  await expect(page).toHaveURL(/\/entrar\/falhou$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Não foi possível entrar' })).toBeVisible();
 });
 
 test('em produção (next start) a resposta de /entrar traz Referrer-Policy no-referrer e Cache-Control no-store', async ({ request }) => {
@@ -127,7 +130,9 @@ test('login mostra o emblema do Bitbrain; o login com senha continua funcionando
   if (ehCelular(testInfo)) {
     await link.focus();
     await expect(link).toBeFocused();
-    await page.waitForTimeout(500); // termina a transição do emblema
+    // Espera a transição acabar por condição: a dica e o emblema chegam a opacidade 1 (sem espera fixa).
+    await expect(link.locator('span')).toHaveCSS('opacity', '1');
+    await expect(link.locator('svg')).toHaveCSS('opacity', '1');
     await foto(page, 'login-celular-foco');
   }
   await entrarComo(page, USUARIOS_E2E.gestor);

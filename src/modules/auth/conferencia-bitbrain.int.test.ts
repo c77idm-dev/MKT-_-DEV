@@ -4,7 +4,7 @@ import { fetchBitbrainFalso } from '@/conectores/marketplace/bitbrain/falso';
 import { eventosHistorico, passesBitbrainUsados, sessoes, usuarios } from '@/db/schema';
 import { TOKEN_BITBRAIN_FALSO, URL_BITBRAIN_FALSO } from '@/lib/env';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { conferirContasNoBitbrain } from './conferencia-bitbrain';
+import { conferirContasNoBitbrain, limparPassesUsados } from './conferencia-bitbrain';
 import { criarSessao } from './sessoes';
 import { criarUsuario } from './usuarios';
 
@@ -95,7 +95,7 @@ describe('conferirContasNoBitbrain (extra)', () => {
       { jti: 'velho', expiraEm: new Date(AGORA.getTime() - 2 * DIA) },
       { jti: 'recente', expiraEm: new Date(AGORA.getTime() - HORA) },
     ]);
-    await conferirContasNoBitbrain(db, { ...base, fetchFn: fetchBitbrainFalso });
+    await limparPassesUsados(db, AGORA);
     expect((await db.select().from(passesBitbrainUsados)).map((p) => p.jti)).toEqual(['recente']);
   });
 });
