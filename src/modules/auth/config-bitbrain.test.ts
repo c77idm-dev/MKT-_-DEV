@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configEntradaBitbrain, entradaBitbrainLigada, urlDeEntradaNoBitbrain } from './config-bitbrain';
+import { configEntradaBitbrain, entradaBitbrainLigada, origemDoBitbrain, urlDeEntradaNoBitbrain } from './config-bitbrain';
 
 const ENTRADA = 'https://app.bitbrain.com.br/devolucoes/entrar';
 
@@ -37,5 +37,13 @@ describe('configEntradaBitbrain (extra)', () => {
     expect(url.searchParams.get('origem')).toBe('dev');
     expect(url.searchParams.get('destino')).toBe('/fluxo/analise?x=1');
     expect(url.search.split('?').length).toBe(2);
+  });
+
+  it('origemDoBitbrain: só a origem do entradaUrl, e só com a entrada ligada', () => {
+    const segredo = 's'.repeat(32);
+    expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: `${ENTRADA}?a=1` }))).toBe('https://app.bitbrain.com.br');
+    expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_ENTRADA_URL: ENTRADA }))).toBeNull();
+    expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo }))).toBeNull();
+    expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: 'nao é url' }))).toBeNull();
   });
 });

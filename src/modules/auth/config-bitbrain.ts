@@ -35,3 +35,13 @@ export function urlDeEntradaNoBitbrain(c: ConfigEntradaBitbrain, destino?: strin
     return c.entradaUrl;
   }
 }
+
+/** (extra) Origem do Bitbrain (sem caminho) para o link do menu; null com a entrada desligada ou sem entradaUrl válida. */
+export function origemDoBitbrain(c: ConfigEntradaBitbrain): string | null {
+  if (!entradaBitbrainLigada(c) || !c.entradaUrl) return null;
+  try {
+    return new URL(c.entradaUrl).origin;
+  } catch {
+    return null;
+  }
+}

@@ -5,7 +5,7 @@ import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarEmpresaTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { autenticar } from './autenticar';
-import { alterarPerfil, criarUsuarioPeloGestor, definirAtivo, ErroGestaoUsuario, listarUsuarios } from './gestao';
+import { alterarPerfil, criarUsuarioPeloGestor, definirAtivo, desligarDoBitbrain, ErroGestaoUsuario, listarUsuarios } from './gestao';
 import { criarSessao, validarSessao } from './sessoes';
 import type { UsuarioSessao } from './usuarios';
 
@@ -194,5 +194,47 @@ describe('Operador novo nasce com todas as empresas ativas (extra)', () => {
     await alterarPerfil(db, op.id, 'FISCAL', gestor);
     await alterarPerfil(db, op.id, 'OPERADOR', gestor);
     expect(await empresasDe(op.id)).toEqual([a]);
+  });
+});
+
+describe('Vínculo com o Bitbrain (extra)', () => {
+  async function ligarAoBitbrain(id: string, em: Date | null = new Date('2026-12-01T15:00:00Z')) {
+    await db.update(usuarios).set({ bitbrainId: `bb-${id}`, ultimaEntradaBitbrainEm: em }).where(eq(usuarios.id, id));
+  }
+
+  it('listarUsuarios diz quem entra pelo Bitbrain e quando entrou pela última vez', async () => {
+    const alvo = await criarUsuarioTeste(db, 'OPERADOR');
+    const outro = await criarUsuarioTeste(db, 'OPERADOR');
+    await ligarAoBitbrain(alvo.id);
+    const lista = await listarUsuarios(db);
+    expect(lista.find((u) => u.id === alvo.id)).toMatchObject({ entraPeloBitbrain: true, ultimaEntradaBitbrainEm: new Date('2026-12-01T15:00:00Z') });
+    expect(lista.find((u) => u.id === outro.id)).toMatchObject({ entraPeloBitbrain: false, ultimaEntradaBitbrainEm: null });
+  });
+
+  it('desligar limpa o id, apaga só as sessões do Bitbrain e grava o evento', async () => {
+    const alvo = await criarUsuarioTeste(db, 'OPERADOR');
+    await ligarAoBitbrain(alvo.id);
+    await criarSessao(db, alvo.id, new Date(), 'bitbrain');
+    await criarSessao(db, alvo.id, new Date(), 'senha');
+    await desligarDoBitbrain(db, alvo.id, gestor);
+    const [linha] = await db.select({ bitbrainId: usuarios.bitbrainId }).from(usuarios).where(eq(usuarios.id, alvo.id));
+    expect(linha.bitbrainId).toBeNull();
+    const restantes = await db.select({ origem: sessoes.origem }).from(sessoes).where(eq(sessoes.usuarioId, alvo.id));
+    expect(restantes).toEqual([{ origem: 'senha' }]);
+    expect((await listarEventos(db, 'usuario', alvo.id)).at(-1)).toMatchObject({ acao: 'usuario_desligado_bitbrain', usuarioNome: gestor.nome });
+  });
+
+  it('só o Gestor desliga; Operador como ator é recusado e nada muda', async () => {
+    const alvo = await criarUsuarioTeste(db, 'OPERADOR');
+    const operador = await criarUsuarioTeste(db, 'OPERADOR');
+    await ligarAoBitbrain(alvo.id);
+    await expect(desligarDoBitbrain(db, alvo.id, operador)).rejects.toThrow(ErroGestaoUsuario);
+    const [linha] = await db.select({ bitbrainId: usuarios.bitbrainId }).from(usuarios).where(eq(usuarios.id, alvo.id));
+    expect(linha.bitbrainId).toBe(`bb-${alvo.id}`);
+  });
+
+  it('recusa usuário inexistente e id inválido', async () => {
+    await expect(desligarDoBitbrain(db, '00000000-0000-4000-8000-000000000009', gestor)).rejects.toThrow(ErroGestaoUsuario);
+    await expect(desligarDoBitbrain(db, 'nao-e-uuid', gestor)).rejects.toThrow(ErroGestaoUsuario);
   });
 });

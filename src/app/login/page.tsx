@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { FaixaCodigoBarras } from '@/components/FaixaCodigoBarras';
+import { configEntradaBitbrain, entradaBitbrainLigada, urlDeEntradaNoBitbrain } from '@/modules/auth/config-bitbrain';
 import { paginaInicial } from '@/modules/auth/permissoes';
 import { usuarioAtual } from '@/modules/auth/servidor';
 import { FormularioLogin } from './FormularioLogin';
@@ -18,6 +19,9 @@ export default async function PaginaLogin() {
   // (E29) Com sessão, vai para a página inicial do perfil (o Operador, para a Bancada).
   const usuario = await usuarioAtual();
   if (usuario) redirect(paginaInicial(usuario.perfil));
+  // (extra) Emblema do Bitbrain na marca: só com a entrada ligada e o endereço preenchido.
+  const config = configEntradaBitbrain();
+  const urlBitbrain = entradaBitbrainLigada(config) ? urlDeEntradaNoBitbrain(config) : null;
   return (
     <main className="flex min-h-screen flex-col supports-[min-height:100dvh]:min-h-dvh bg-superficie md:grid md:grid-cols-2">
       <section
@@ -27,7 +31,7 @@ export default async function PaginaLogin() {
         <FaixaCodigoBarras legenda="DEV · CONFERÊNCIA · NF" />
         <div className="flex flex-col gap-3 px-6 pt-7 pb-14 md:flex-1 md:justify-center md:gap-4 md:px-10 md:py-12 lg:px-16">
           <div className="flex flex-col gap-3 md:mx-auto md:w-full md:max-w-[380px] md:gap-4">
-            <MarcaLogin />
+            <MarcaLogin urlBitbrain={urlBitbrain} />
             <p className="text-2xl font-bold md:text-4xl">Devoluções</p>
             {/* destaque-suave sobre #0F766E: 4,75:1 (a legenda do código de barras usa a mesma cor). */}
             <p className="max-w-[30ch] text-[15px] leading-snug text-destaque-suave md:text-lg">

@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CARTAO, LINK_VOLTAR } from '@/components/estilos';
+import { formatarDataHora } from '@/lib/formatar';
 import { obterDb } from '@/db';
 import { empresasDosUsuarios, listarUsuarios } from '@/modules/auth/gestao';
 import { empresasDoUsuario } from '@/modules/empresas/acesso';
 import { EmpresasDoUsuario } from './EmpresasDoUsuario';
 import { ROTULO_PERFIL } from '@/modules/auth/perfis';
+import { configEntradaBitbrain, entradaBitbrainLigada } from '@/modules/auth/config-bitbrain';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { AcoesUsuario } from './AcoesUsuario';
 import { FormularioNovoUsuario } from './FormularioNovoUsuario';
@@ -15,6 +17,8 @@ export const metadata: Metadata = { title: 'Usuários · Gestão de Devoluções
 export default async function PaginaUsuarios() {
   const gestor = await exigirPermissao('administrar');
   const db = obterDb();
+  // (extra) Com a entrada pelo Bitbrain desligada, a tela não mostra nada dela.
+  const bitbrainLigado = entradaBitbrainLigada(configEntradaBitbrain());
   // (extra, E34) As empresas que um Operador pode receber: ativas e fora do balde "A classificar".
   const [lista, vinculos, todas] = await Promise.all([listarUsuarios(db), empresasDosUsuarios(db), empresasDoUsuario(db, gestor)]);
   const empresas = todas.filter((e) => e.ativa && !e.aClassificar).map((e) => ({ id: e.id, nome: e.nome }));
@@ -48,8 +52,18 @@ export default async function PaginaUsuarios() {
                 <p className="text-sm text-texto-2">
                   {ROTULO_PERFIL[u.perfil]} · {u.ativo ? 'Ativo' : 'Desativado'}
                 </p>
+                {bitbrainLigado && u.entraPeloBitbrain && (
+                  <p className="text-sm text-texto-2">
+                    Entra pelo Bitbrain
+                    {u.ultimaEntradaBitbrainEm ? ` · última vez em ${formatarDataHora(u.ultimaEntradaBitbrainEm)}` : ''} (extra)
+                  </p>
+                )}
               </div>
-              {u.id !== gestor.id && <AcoesUsuario usuario={{ id: u.id, nome: u.nome, perfil: u.perfil, ativo: u.ativo }} />}
+              {u.id !== gestor.id && (
+                <AcoesUsuario
+                  usuario={{ id: u.id, nome: u.nome, perfil: u.perfil, ativo: u.ativo, entraPeloBitbrain: bitbrainLigado && u.entraPeloBitbrain }}
+                />
+              )}
               {u.perfil === 'OPERADOR' && empresas.length > 0 && (
                 <EmpresasDoUsuario usuario={{ id: u.id, nome: u.nome }} empresas={empresas} marcadas={vinculos.get(u.id) ?? []} />
               )}

@@ -62,4 +62,21 @@ describe('AppShell', () => {
     expect(rotulo.className).toMatch(/max-w-24/);
     expect(rotulo.className).toMatch(/min-w-0/);
   });
+
+  it('(extra) mostra o link Bitbrain só quando o layout passa o endereço', () => {
+    const props = { usuario: { id: '1', nome: 'Maria', email: 'm@e.com', perfil: 'GESTOR' as const }, acaoSair: async () => {} };
+    const { unmount } = render(
+      <AppShell {...props}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.queryByRole('link', { name: 'Bitbrain' })).toBeNull();
+    unmount();
+    render(
+      <AppShell {...props} urlBitbrain="https://app.bitbrain.com.br">
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.getByRole('link', { name: 'Bitbrain' }).getAttribute('href')).toBe('https://app.bitbrain.com.br');
+  });
 });

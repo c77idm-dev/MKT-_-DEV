@@ -16,10 +16,12 @@ type Props = {
   ativa?: Empresa | null;
   /** Server Action que troca a empresa ativa (`trocarEmpresaPorIdAcao`); sem ela a pílula só mostra o nome. */
   trocarEmpresa?: (empresaId: string) => void | Promise<void>;
+  /** (extra) Origem do Bitbrain, passada pelo layout só com a entrada ligada; sem ela não há link. */
+  urlBitbrain?: string | null;
 };
 
 /** Casca da área logada. No celular a navegação vai para a barra fixa embaixo e o conteúdo ganha respiro (espaco-barra). */
-export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarEmpresa }: Props) {
+export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarEmpresa, urlBitbrain }: Props) {
   const abas = abasVisiveis(usuario.perfil).map(({ rotulo, href }) => ({ rotulo, href }));
   return (
     <div className="min-h-screen bg-fundo">
@@ -54,6 +56,14 @@ export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarE
             <span className="text-sm font-semibold">{usuario.nome}</span>
             <span className="text-xs text-texto-2">{ROTULO_PERFIL[usuario.perfil]}</span>
           </div>
+          {urlBitbrain ? (
+            <a
+              href={urlBitbrain}
+              className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full px-3 text-sm font-semibold text-texto-2 md:hover:bg-fundo"
+            >
+              Bitbrain
+            </a>
+          ) : null}
           <form action={acaoSair} className="shrink-0">
             <button type="submit" className="min-h-11 whitespace-nowrap rounded-full border border-borda-campo px-4 text-sm font-semibold md:hover:bg-fundo">
               Sair
