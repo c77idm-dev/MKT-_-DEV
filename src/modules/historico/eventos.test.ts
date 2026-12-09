@@ -36,6 +36,7 @@ const RESERVADAS: Record<string, string[]> = {
     'cancelamento_desfeito',
     // Entrada pelo Bitbrain (extra)
     'usuario_entrou_bitbrain',
+    'usuario_saiu_bitbrain',
   ],
   conferencia: [
     'conferencia_iniciada', 'conferencia_interrompida', 'conferencia_trava_liberada', 'conferencia_concluida',

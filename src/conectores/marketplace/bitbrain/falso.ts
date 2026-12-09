@@ -1,7 +1,7 @@
 import { TOKEN_BITBRAIN_FALSO, URL_BITBRAIN_FALSO } from '@/lib/env';
 import { API_ML } from '../mercadolivre/cliente';
 import { fetchFalsoML, PREFIXO_TOKEN_FALSO } from '../mercadolivre/falso';
-import { CAMINHO_EMPRESAS, CAMINHO_ML } from './cliente';
+import { CAMINHO_EMPRESAS, CAMINHO_ML, CAMINHO_USUARIO } from './cliente';
 
 /**
  * Bitbrain falso (D3): só para testes e e2e, e só vale com PERMITIR_FALSOS=1 (lerEnv e fetchDoBitbrain conferem).
@@ -14,6 +14,9 @@ export const EMPRESAS_FALSAS = [
 ] as const;
 /** Fica fora do /empresas; todo /ml dela dá 504, como a falha de rede entre o Bitbrain e o ML ("uma conta que falha não para as outras", D6). */
 export const EMPRESA_FALSA_FORA_DO_AR = 'loja-falsa-fora';
+/** (extra) Ids do /usuario: o 999 foi desligado no Bitbrain; o 500 faz a rota responder 502; qualquer outro está ativo. */
+export const USUARIO_FALSO_DESLIGADO = '999';
+export const USUARIO_FALSO_FORA_DO_AR = '500';
 /** O que a busca de cada empresa acha: ids fixos dos cenários do ML falso (5<c><seq>). Os bancos de teste começam vazios. */
 export const RECLAMACOES_FALSAS_POR_EMPRESA: Record<string, string[]> = {
   'loja-falsa-1': ['5200000001'],
@@ -114,6 +117,11 @@ export const fetchBitbrainFalso: typeof fetch = async (entrada, init) => {
   if (url.origin !== new URL(URL_BITBRAIN_FALSO).origin) return respostaJson({ detail: 'Not Found' }, 404);
   if (new Headers(init?.headers).get('authorization') !== `Bearer ${TOKEN_BITBRAIN_FALSO}`) return respostaJson({ erro: 'token inválido' }, 401);
   if (url.pathname === CAMINHO_EMPRESAS) return respostaJson({ empresas: EMPRESAS_FALSAS });
+  if (url.pathname === CAMINHO_USUARIO) {
+    const id = url.searchParams.get('id') ?? '';
+    if (id === USUARIO_FALSO_FORA_DO_AR) return respostaJson({ erro: 'rota fora do ar' }, 502);
+    return respostaJson({ ativo: id !== USUARIO_FALSO_DESLIGADO });
+  }
   if (url.pathname !== CAMINHO_ML) return respostaJson({ detail: 'Not Found' }, 404);
   const empresa = url.searchParams.get('empresa') ?? '';
   const caminho = url.searchParams.get('caminho') ?? '';

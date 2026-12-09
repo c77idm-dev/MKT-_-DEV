@@ -13,6 +13,7 @@ export type DadosTarefa = {
   'lotes.alocar-pendentes': Record<string, never>; // 5 (uma vez, na subida do worker)
   'midia.retencao': Record<string, never>; // 6
   'apagadas.expurgo': Record<string, never>; // E29 (extra): apaga de vez o que está em Apagadas há mais de 90 dias
+  'auth.conferir-bitbrain': Record<string, never>; // (extra) de hora em hora: quem entrou pelo Bitbrain e foi desligado lá perde a sessão
 };
 export type NomeTarefa = keyof DadosTarefa;
 
@@ -36,6 +37,7 @@ export const CONFIG_TAREFAS: Record<NomeTarefa, ConfigTarefa> = {
   'lotes.alocar-pendentes': PADRAO,
   'midia.retencao': { ...PADRAO, agenda: '0 3 * * *' },
   'apagadas.expurgo': { ...PADRAO, agenda: '15 3 * * *' },
+  'auth.conferir-bitbrain': { ...PADRAO, agenda: '7 * * * *' },
 };
 
 export const NOMES_TAREFAS = Object.keys(CONFIG_TAREFAS) as NomeTarefa[];
