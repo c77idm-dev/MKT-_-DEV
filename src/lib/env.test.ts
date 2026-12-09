@@ -105,4 +105,28 @@ describe('lerEnv: ML_CONECTOR=bitbrain (integração de 18/11)', () => {
     expect(mensagem).toContain('BITBRAIN_URL');
     expect(mensagem).not.toContain('segredo-que-nao-pode-vazar');
   });
+  describe('entrada pelo Bitbrain (extra)', () => {
+    it('BITBRAIN_PASSE_SEGREDO: 31 caracteres recusa sem citar o valor; 32 e ausente aceitam', () => {
+      const curto = 'k'.repeat(31);
+      let mensagem = '';
+      try {
+        lerEnv({ ...BASE, BITBRAIN_PASSE_SEGREDO: curto });
+      } catch (erro) {
+        mensagem = String(erro);
+      }
+      expect(mensagem).toContain('BITBRAIN_PASSE_SEGREDO');
+      expect(mensagem).not.toContain(curto);
+      expect(lerEnv({ ...BASE, BITBRAIN_PASSE_SEGREDO: 'k'.repeat(32) }).BITBRAIN_PASSE_SEGREDO).toBe('k'.repeat(32));
+      expect(lerEnv(BASE).BITBRAIN_PASSE_SEGREDO).toBeUndefined();
+    });
+
+    it('BITBRAIN_ENTRADA_URL: só http(s); em produção só https', () => {
+      const PROD = { ...BASE, NODE_ENV: 'production', SEGREDO_LINKS: 'x'.repeat(32) };
+      expect(() => lerEnv({ ...BASE, BITBRAIN_ENTRADA_URL: 'ftp://x' })).toThrow(/BITBRAIN_ENTRADA_URL/);
+      expect(() => lerEnv({ ...PROD, BITBRAIN_ENTRADA_URL: 'http://x' })).toThrow(/BITBRAIN_ENTRADA_URL/);
+      expect(lerEnv({ ...PROD, BITBRAIN_ENTRADA_URL: 'https://app.bitbrain.com.br/devolucoes/entrar' }).BITBRAIN_ENTRADA_URL).toBe(
+        'https://app.bitbrain.com.br/devolucoes/entrar',
+      );
+    });
+  });
 });

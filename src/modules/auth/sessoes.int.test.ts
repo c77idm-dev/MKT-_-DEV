@@ -17,6 +17,19 @@ afterAll(async () => {
 });
 
 describe('sessões', () => {
+  it('grava a origem da sessão (extra): senha por padrão, bitbrain quando pedido, e o banco recusa outra', async () => {
+    const agora = new Date('2026-11-11T12:00:00Z');
+    await criarSessao(db, usuario.id, agora);
+    await criarSessao(db, usuario.id, agora, 'bitbrain');
+    const origens = (await db.select({ origem: sessoes.origem }).from(sessoes)).map((l) => l.origem).sort();
+    expect(origens).toEqual(['bitbrain', 'senha']);
+    const erro = await db
+      .insert(sessoes)
+      .values({ id: 'x', usuarioId: usuario.id, expiraEm: agora, origem: 'outra' })
+      .then(() => null, (e: unknown) => e as { cause?: { message?: string } });
+    expect(erro?.cause?.message).toMatch(/sessoes_origem/);
+  });
+
   it('cria e valida uma sessão, guardando só o hash do token', async () => {
     const agora = new Date('2026-11-11T12:00:00Z');
     const { token, expiraEm } = await criarSessao(db, usuario.id, agora);

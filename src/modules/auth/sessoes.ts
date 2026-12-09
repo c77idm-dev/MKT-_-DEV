@@ -19,10 +19,12 @@ export async function criarSessao(
   db: Db,
   usuarioId: string,
   agora: Date = new Date(),
+  /** (extra) Como a pessoa entrou. */
+  origem: 'senha' | 'bitbrain' = 'senha',
 ): Promise<{ token: string; expiraEm: Date }> {
   const token = gerarToken();
   const expiraEm = new Date(agora.getTime() + DURACAO_SESSAO_MS);
-  await db.insert(sessoes).values({ id: idDaSessao(token), usuarioId, expiraEm });
+  await db.insert(sessoes).values({ id: idDaSessao(token), usuarioId, expiraEm, origem });
   return { token, expiraEm };
 }
 
