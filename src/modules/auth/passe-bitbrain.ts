@@ -6,6 +6,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const VALIDADE_MAXIMA_PASSE_S = 60;
 export const FOLGA_RELOGIO_PASSE_S = 30;
 const TAMANHO_MAXIMO_PASSE = 4000;
+const TAMANHO_MINIMO_SEGREDO = 32;
 
 export type DadosPasse = { sub: string; email: string; nome: string; iat: number; exp: number; jti: string };
 export type MotivoPasse = 'formato' | 'algoritmo' | 'assinatura' | 'emissor' | 'audiencia' | 'campo' | 'vencido' | 'futuro' | 'validade';
@@ -38,6 +39,10 @@ const textoNaoVazio = (v: unknown): v is string => typeof v === 'string' && v !=
 
 /** Confere formato, algoritmo, assinatura, emissor, audiência, campos e prazo, nesta ordem. Nunca lança. */
 export function conferirPasse(passe: string, segredo: string, agora: Date): ResultadoPasse {
+  // Segredo curto (ou vazio) nunca vale, mesmo que a rota esqueça de conferir: nada é calculado com ele.
+  if (typeof segredo !== 'string' || segredo.length < TAMANHO_MINIMO_SEGREDO) return falha('assinatura');
+  // Relógio inválido não pode pular a conferência do prazo.
+  if (!(agora instanceof Date) || !Number.isFinite(agora.getTime())) return falha('vencido');
   if (typeof passe !== 'string' || passe.length > TAMANHO_MAXIMO_PASSE) return falha('formato');
   const partes = passe.split('.');
   if (partes.length !== 3) return falha('formato');
@@ -56,6 +61,11 @@ export function conferirPasse(passe: string, segredo: string, agora: Date): Resu
   if (c.aud !== 'devolucoes') return falha('audiencia');
   const { sub, email, nome, iat, exp, jti } = c;
   if (!textoNaoVazio(sub) || !textoNaoVazio(email) || !textoNaoVazio(jti) || typeof nome !== 'string') return falha('campo');
+  // Só espaços também é campo vazio.
+  const subAparado = sub.trim();
+  const jtiAparado = jti.trim();
+  const emailNormalizado = email.trim().toLowerCase();
+  if (subAparado === '' || jtiAparado === '' || emailNormalizado === '') return falha('campo');
   if (typeof iat !== 'number' || !Number.isInteger(iat) || typeof exp !== 'number' || !Number.isInteger(exp)) return falha('campo');
 
   if (exp <= iat || exp - iat > VALIDADE_MAXIMA_PASSE_S) return falha('validade');
@@ -63,14 +73,13 @@ export function conferirPasse(passe: string, segredo: string, agora: Date): Resu
   if (iat > agoraS + FOLGA_RELOGIO_PASSE_S) return falha('futuro');
   if (exp <= agoraS) return falha('vencido');
 
-  const emailNormalizado = email.trim().toLowerCase();
-  return { ok: true, dados: { sub, email: emailNormalizado, nome: nome.trim() || emailNormalizado, iat, exp, jti } };
+  return { ok: true, dados: { sub: subAparado, email: emailNormalizado, nome: nome.trim() || emailNormalizado, iat, exp, jti: jtiAparado } };
 }
 
-/** Caminho do próprio site: começa com '/', sem '//', sem '\\', sem caractere de controle, até 500 caracteres. Fora disso, null. */
+/** Caminho do próprio site: começa com '/', sem '//', sem '\\', só ASCII imprimível (o valor vai para o cabeçalho Location), até 500 caracteres. Fora disso, null. */
 export function destinoInterno(destino: string | null | undefined): string | null {
   if (typeof destino !== 'string') return null;
   if (!destino.startsWith('/') || destino.startsWith('//') || destino.includes('\\')) return null;
-  if (destino.length > 500 || /[\u0000-\u001f\u007f]/.test(destino)) return null;
+  if (destino.length > 500 || /[^ -~]/.test(destino)) return null;
   return destino;
 }

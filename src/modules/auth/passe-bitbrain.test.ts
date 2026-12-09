@@ -130,6 +130,41 @@ describe('conferirPasse (extra)', () => {
     expect(aparado.ok && aparado.dados.nome).toBe('Ana');
   });
 
+  it('segredo com menos de 32 caracteres (inclusive vazio): assinatura, mesmo com passe assinado por ele', () => {
+    for (const curto of ['', 'curto', 'a'.repeat(31)]) {
+      expect(conferirPasse(assinar(CAB, CONTEUDO_BOM, curto), curto, NO_PRAZO)).toEqual({ ok: false, motivo: 'assinatura' });
+    }
+    expect(conferirPasse(assinar(CAB, CONTEUDO_BOM, 'a'.repeat(32)), 'a'.repeat(32), NO_PRAZO).ok).toBe(true);
+  });
+
+  it('agora inválido: vencido', () => {
+    expect(motivo(com({}), new Date(Number.NaN))).toBe('vencido');
+  });
+
+  it.each([['sub'], ['email'], ['jti']])('%s só com espaços: campo', (nomeCampo) => {
+    expect(motivo(com({ [nomeCampo]: '   ' }))).toBe('campo');
+  });
+
+  it('HS256 com assinatura vazia ou "abc": assinatura, sem lançar', () => {
+    const corpo = `${b64(CAB)}.${b64(CONTEUDO_BOM)}`;
+    expect(motivo(`${corpo}.`)).toBe('assinatura');
+    expect(motivo(`${corpo}.abc`)).toBe('assinatura');
+  });
+
+  it.each([[1], [[]], [null]])('cabeçalho JSON que não é objeto (%j): algoritmo', (valor) => {
+    expect(motivo(`${b64(valor)}.${b64(CONTEUDO_BOM)}.x`)).toBe('algoritmo');
+  });
+
+  it.each([[1], [[]], [null]])('conteúdo JSON que não é objeto (%j), bem assinado: campo', (valor) => {
+    const corpo = `${b64(CAB)}.${b64(valor)}`;
+    const assinatura = createHmac('sha256', Buffer.from(SEGREDO, 'utf8')).update(corpo).digest('base64url');
+    expect(motivo(`${corpo}.${assinatura}`)).toBe('campo');
+  });
+
+  it('iat fracionário: campo', () => {
+    expect(motivo(com({ iat: 1.5 }))).toBe('campo');
+  });
+
   it('assinatura é conferida antes do conteúdo: conteúdo inválido com assinatura errada dá assinatura', () => {
     const corpo = `${b64(CAB)}.${b64({ ...CONTEUDO_BOM, iss: 'outro' })}`;
     expect(motivo(`${corpo}.${'A'.repeat(43)}`)).toBe('assinatura');
@@ -141,7 +176,10 @@ describe('destinoInterno (extra)', () => {
     expect(destinoInterno('/fluxo/analise?x=1')).toBe('/fluxo/analise?x=1');
   });
 
-  it.each([[null], [undefined], [''], ['fluxo'], ['//evil.com'], ['/\\evil.com'], ['https://evil.com'], ['/a\nb'], [`/${'a'.repeat(500)}`]])(
+  it.each([
+    [null], [undefined], [''], ['fluxo'], ['//evil.com'], ['/\\evil.com'], ['https://evil.com'], ['/a\nb'], [`/${'a'.repeat(500)}`],
+    ['/日本'], ['/café'], ['/\t/evil.com'], ['/\r\nLocation: x'],
+  ])(
     'recusa %j',
     (destino) => {
       expect(destinoInterno(destino)).toBeNull();
