@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import type { Db } from '@/db/client';
+import type { Db, DbOuTx } from '@/db/client';
 import { sessoes, usuarios } from '@/db/schema';
 import type { UsuarioSessao } from './usuarios';
 
@@ -16,7 +16,7 @@ export function idDaSessao(token: string): string {
 }
 
 export async function criarSessao(
-  db: Db,
+  db: DbOuTx,
   usuarioId: string,
   agora: Date = new Date(),
   /** (extra) Como a pessoa entrou. */
@@ -53,6 +53,6 @@ export async function validarSessao(db: Db, token: string, agora: Date = new Dat
   return { id: linha.id, nome: linha.nome, email: linha.email, perfil: linha.perfil };
 }
 
-export async function encerrarSessao(db: Db, token: string): Promise<void> {
+export async function encerrarSessao(db: DbOuTx, token: string): Promise<void> {
   await db.delete(sessoes).where(eq(sessoes.id, idDaSessao(token)));
 }

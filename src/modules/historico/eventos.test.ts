@@ -34,6 +34,8 @@ const RESERVADAS: Record<string, string[]> = {
     'item_status', 'concluida', 'configuracao_alterada',
     // Cancelamento explícito (emenda E24, extra): a correção feita na VPS em 23/11 gravou este evento.
     'cancelamento_desfeito',
+    // Entrada pelo Bitbrain (extra)
+    'usuario_entrou_bitbrain',
   ],
   conferencia: [
     'conferencia_iniciada', 'conferencia_interrompida', 'conferencia_trava_liberada', 'conferencia_concluida',

@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
     return [
       // Fora de /api/: o DANFE em PDF abre no visualizador e as mídias mantêm os cabeçalhos próprios (Fase 2).
       { source: "/((?!api/).*)", headers: cabecalhosDeSeguranca({ desenvolvimento: process.env.NODE_ENV === "development" }) },
+      // (extra) A entrada pelo Bitbrain leva o passe na URL: sem Referer em nenhum caso. Vem depois da regra acima porque, no
+      // mesmo cabeçalho, a última regra vence (e o cabeçalho da própria rota perde para a regra do config; visto no next dev).
+      { source: "/entrar", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       {
         source: "/sw.js",
         headers: [
