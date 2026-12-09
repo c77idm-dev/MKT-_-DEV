@@ -77,6 +77,10 @@ describe('AppShell', () => {
         <p>x</p>
       </AppShell>,
     );
-    expect(screen.getByRole('link', { name: 'Bitbrain' }).getAttribute('href')).toBe('https://app.bitbrain.com.br');
+    const link = screen.getByRole('link', { name: 'Bitbrain' });
+    expect(link.getAttribute('href')).toBe('https://app.bitbrain.com.br');
+    // Escondido no celular (cabeçalho apertado), visível de sm para cima.
+    expect(link.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(link.className).toMatch(/sm:inline-flex/);
   });
 });

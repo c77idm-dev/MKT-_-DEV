@@ -56,10 +56,11 @@ export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarE
             <span className="text-sm font-semibold">{usuario.nome}</span>
             <span className="text-xs text-texto-2">{ROTULO_PERFIL[usuario.perfil]}</span>
           </div>
+          {/* (extra) Só de `sm` para cima: no celular (360 px) a pílula da empresa e o "Sair" já ocupam o cabeçalho. */}
           {urlBitbrain ? (
             <a
               href={urlBitbrain}
-              className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full px-3 text-sm font-semibold text-texto-2 md:hover:bg-fundo"
+              className="hidden min-h-11 sm:inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-3 text-sm font-semibold text-texto-2 md:hover:bg-fundo"
             >
               Bitbrain
             </a>
