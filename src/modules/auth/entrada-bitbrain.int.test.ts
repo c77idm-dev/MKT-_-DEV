@@ -103,6 +103,24 @@ describe('entrarPeloBitbrain (extra)', () => {
     expect(await eventos()).toHaveLength(1);
   });
 
+  it('dois passes de subs diferentes com o mesmo e-mail ao mesmo tempo: uma entra, a outra é conflito, e o id do primeiro fica', async () => {
+    const rs = await Promise.all([entrar(passe({ sub: '6' })), entrar(passe({ sub: '7' }))]);
+    expect(rs.filter((r) => r.ok)).toHaveLength(1);
+    expect(rs.filter((r) => !r.ok && r.motivo === 'conflito')).toHaveLength(1);
+    const [u] = await db.select().from(usuarios).where(eq(usuarios.id, gestor.id));
+    const vencedor = rs[0].ok ? '6' : '7';
+    expect(u.bitbrainId).toBe(vencedor);
+    expect(await db.select().from(sessoes)).toHaveLength(1);
+    expect(await eventos()).toHaveLength(1);
+  });
+
+  it('dois passes diferentes do mesmo sub ao mesmo tempo: duas entradas, um só evento com primeiraVez verdadeiro', async () => {
+    const rs = await Promise.all([entrar(passe()), entrar(passe())]);
+    expect(rs.every((r) => r.ok)).toBe(true);
+    const ev = await eventos();
+    expect(ev.map((e) => (e.dados as { primeiraVez: boolean }).primeiraVez).sort()).toEqual([false, true]);
+  });
+
   it('passe vencido: recusa sem tocar no banco', async () => {
     const r = await entrarPeloBitbrain(db, { passe: passe(), segredo: SEGREDO, tokenSessaoAtual: null, agora: new Date((IAT + 120) * 1000) });
     expect(r).toEqual({ ok: false, motivo: 'passe', detalhe: 'vencido' });

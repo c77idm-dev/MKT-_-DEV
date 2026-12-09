@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { passesBitbrainUsados, usuarios } from '@/db/schema';
 import { registrarEvento } from '@/modules/historico/eventos';
@@ -34,20 +34,25 @@ export async function entrarPeloBitbrain(
 
     const colunas = { id: usuarios.id, nome: usuarios.nome, email: usuarios.email, perfil: usuarios.perfil, ativo: usuarios.ativo, bitbrainId: usuarios.bitbrainId };
     let primeiraVez = false;
-    let [alvo] = await tx.select(colunas).from(usuarios).where(eq(usuarios.bitbrainId, dados.sub)).limit(1);
+    let [alvo] = await tx.select(colunas).from(usuarios).where(eq(usuarios.bitbrainId, dados.sub)).limit(1).for('update');
     if (alvo) {
       if (!alvo.ativo) return { ok: false, motivo: 'sem_acesso' };
     } else {
-      [alvo] = await tx.select(colunas).from(usuarios).where(sql`lower(${usuarios.email}) = ${dados.email}`).limit(1);
+      [alvo] = await tx.select(colunas).from(usuarios).where(sql`lower(${usuarios.email}) = ${dados.email}`).limit(1).for('update');
       if (!alvo || !alvo.ativo) return { ok: false, motivo: 'sem_acesso' };
-      if (alvo.bitbrainId !== null) return { ok: false, motivo: 'conflito' };
-      primeiraVez = true;
+      // Depois de esperar a trava, a linha pode já estar ligada a este mesmo sub (outro passe do mesmo sub, ao mesmo tempo).
+      if (alvo.bitbrainId !== null && alvo.bitbrainId !== dados.sub) return { ok: false, motivo: 'conflito' };
+      primeiraVez = alvo.bitbrainId === null;
     }
 
-    await tx
+    // A linha está travada (for update) e, na primeira vez, o UPDATE só vale com bitbrain_id ainda nulo: duas defesas
+    // contra dois passes de subs diferentes com o mesmo e-mail, que não podem trocar a ligação de identidade.
+    const atualizados = await tx
       .update(usuarios)
       .set({ ultimaEntradaBitbrainEm: p.agora, ...(primeiraVez ? { bitbrainId: dados.sub } : {}) })
-      .where(eq(usuarios.id, alvo.id));
+      .where(primeiraVez ? and(eq(usuarios.id, alvo.id), isNull(usuarios.bitbrainId)) : eq(usuarios.id, alvo.id))
+      .returning({ id: usuarios.id });
+    if (atualizados.length === 0) return { ok: false, motivo: 'conflito' };
     if (p.tokenSessaoAtual) await encerrarSessao(tx, p.tokenSessaoAtual);
     const { token, expiraEm } = await criarSessao(tx, alvo.id, p.agora, 'bitbrain');
     await registrarEvento(tx, {

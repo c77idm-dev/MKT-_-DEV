@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { AvisoEntrada } from '../AvisoEntrada';
 
-export const metadata: Metadata = { title: 'Não foi possível entrar · Gestão de Devoluções', referrer: 'no-referrer' };
+export const metadata: Metadata = { title: 'Não foi possível entrar · Gestão de Devoluções' };
 // Lê as variáveis de ambiente (o endereço do Bitbrain) a cada pedido, não no build.
 export const dynamic = 'force-dynamic';
 
