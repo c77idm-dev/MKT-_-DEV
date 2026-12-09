@@ -2,17 +2,22 @@
 
 Roteiro para a VPS, **um passo por vez**: cole o comando, devolva a saída e só siga quando estiver certo. A VPS é dividida com outros sistemas: **só mexa em `/opt/devolucoes`**, nos dois arquivos de nginx das Devoluções (passo 2) e nos serviços do compose deste projeto. Nada no nginx global, nada de outros sites.
 
+**Este é o roteiro que publica a imagem.** A imagem deste ramo já traz junto a conexão direta com o ML (migração `0029`) e a entrada pelo Bitbrain (migração `0030`): os dois trabalhos são publicados **juntos, numa imagem só**, por aqui. O roteiro `docs/operacao/conexao-direta-ml.md` (conectar as contas do ML) vem **depois** deste.
+
 Quem está logado no Bitbrain passa a entrar nas Devoluções sem segunda senha: o Bitbrain assina um passe de 60 segundos, que vale uma vez, e as Devoluções abrem a sessão. **Ninguém é criado sozinho**: o e-mail da conta do Bitbrain precisa já existir em **Configurações › Usuários** das Devoluções (papel e empresas continuam sendo daqui). O login com senha continua funcionando igual. Sem a variável `BITBRAIN_PASSE_SEGREDO`, nada muda: a rota recusa, o emblema e o link não aparecem.
 
 **Regra do chat:** nenhum comando daqui imprime segredo. O segredo do passe **nunca vai para o chat**: ele é digitado direto no `nano` da VPS. Se algum dia um valor de senha, chave ou segredo aparecer na tela, **não cole no chat**: avise e a gente troca o valor.
 
+**Regra dos valores que eu te passo:** onde o comando tem uma linha como `HASH_NOVO=COLE_AQUI` ou `LINHA=COLE_AQUI`, eu te mando a linha já com o valor no lugar de `COLE_AQUI`. Se você colar com `COLE_AQUI` escrito, nada de ruim acontece: o comando que vem logo depois confere o valor e, se ele não servir, **não grava nada** e avisa.
+
 ## Ordem para ligar (resumo)
-1. Imagem deste ramo publicada (passo 1).
+1. Imagem deste ramo publicada, com cópias de segurança e conferências do banco antes (passo 1).
 2. `location = /entrar` nos **dois** arquivos de nginx (passo 2).
-3. `BITBRAIN_ENTRADA_URL` e `BITBRAIN_PASSE_SEGREDO` no `.env.producao` e `dc up -d web worker` (passo 3).
+3. `BITBRAIN_ENTRADA_URL` e `BITBRAIN_PASSE_SEGREDO` no `.env.producao` e `dc up -d web worker` (passo 3). **Depois da subida: 31 migrações.**
 4. O mesmo segredo no `.env` do Bitbrain, como `DEVOLUCOES_PASSE_SEGREDO` (feito pelo lado do Bitbrain, passo 4). Enquanto não estiver lá, o emblema e a rota do lado deles ficam desligados.
 5. Teste: logado no Bitbrain, abrir `https://app.bitbrain.com.br/devolucoes/entrar` (passo 5).
 6. Volta (passo 6).
+7. Depois: `docs/operacao/conexao-direta-ml.md`.
 
 ## 0. Antes de tudo (a armadilha da VPS)
 Em `/opt/devolucoes`, defina a função do compose. Ela tira do caminho a variável `IMAGEM_TAG` que o terminal web exporta (variável do shell vale mais que o `--env-file` e baixaria a imagem antiga):
@@ -24,19 +29,22 @@ dc() { env -u IMAGEM_TAG docker compose --env-file .env.producao -f docker-compo
 
 - Nos `dc exec -T`, ponha `</dev/null` no fim (o `-T` engole as linhas coladas depois dele). Todos os comandos abaixo já vêm assim.
 - Antes de subir, confira a imagem: `dc config --images` (só `--images`, sem mostrar segredo).
-- A função `dc` some se o terminal fechar: se isso acontecer, cole as duas linhas de novo.
+- A função `dc` some se o terminal fechar: se isso acontecer, cole as duas linhas de novo. As variáveis do shell (`DATA`, `DATA_BB`, `DATA_DEV`, `HASH_NOVO`…) também somem: onde um passo depende delas, ele diz como achar o valor de novo.
 - **Nunca** use `restart` no nginx: só `nginx -t && systemctl reload nginx`.
 
 Os dois endereços das Devoluções respondem: `https://devolucoes.bitbrain.com.br` (certificado até 09/03/2027, feito pela equipe do Bitbrain, apontando para o contêiner em `127.0.0.1:3020`) e o antigo `devolucoes.179-199-128-100.sslip.io`. **Este roteiro não mexe em DNS, certificado nem `server_name`**: só confere. Confira agora:
 
 ```sh
 curl -s https://devolucoes.bitbrain.com.br/api/saude
+```
+
+```sh
 curl -s https://devolucoes.179-199-128-100.sslip.io/api/saude
 ```
 
 Esperado nos dois: `{"status":"ok","banco":"ok","fila":"ok"}`. Se algum não responder, **pare** e me avise.
 
-## 1. Pré-requisito: a imagem deste ramo precisa estar publicada
+## 1. Imagem deste ramo
 Sem a imagem nova, `/entrar` não existe. Antes de começar na VPS, confirme comigo (no computador, não na VPS):
 - o ramo `entrada-bitbrain` foi juntado no `main`;
 - o CI "Imagem de produção" desse commit terminou **verde** no GitHub;
@@ -53,7 +61,7 @@ cp -p .env.producao ~/backups-devolucoes/env.producao.antes-entrada-bitbrain && 
 grep '^IMAGEM_TAG=' .env.producao
 ```
 
-A última linha mostra a imagem **de hoje** (não é segredo). **Anote e devolva a saída**: a volta usa esse valor.
+A última linha mostra a imagem **de hoje** (não é segredo). **Anote e devolva a saída**: a volta usa esse valor. Pelo andamento, a imagem no ar é `e90a913bccc56938d6fed26f9adb532b63f9d368`; se vier outra, me avise antes de seguir (pode ser que o ML direto já tenha sido publicado).
 
 Agora o dump do banco:
 
@@ -71,13 +79,38 @@ dc exec -T postgres pg_restore --list < ~/backups-devolucoes/banco-antes-entrada
 
 Esperado: algumas linhas de cabeçalho e itens. Se vier erro, **pare**.
 
-Anote quantas migrações existem hoje (depois da subida do passo 3 o número sobe em 1: a `0030` só acrescenta tabela e colunas):
+Conte as migrações de hoje:
 
 ```sh
 dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from drizzle.__drizzle_migrations" </dev/null
 ```
 
-### 1.2 Trocar a imagem (ainda sem subir)
+Esperado: **`29`** (o ML direto e a entrada ainda não foram publicados) ou **`30`** (o ML direto já foi publicado antes). Anote o número e devolva a saída. Qualquer outro número: **pare** e me avise. **Depois da subida do passo 3 o número tem de ser `31`** nos dois casos (a `0029` e a `0030` só acrescentam coluna e tabela).
+
+### 1.2 Conferências do banco (as do roteiro do ML, passo 3; só leem)
+**1.2.1** Os 5 `seller_id` precisam ser diferentes. A ligação da conta direta é pela conta do Bitbrain, e um vendedor repetido na lista bloqueia a conexão. Esta consulta deve voltar **vazia**:
+
+```sh
+dc exec -T postgres psql -U devolucoes -d devolucoes -c "select seller_id, count(*) from contas_bitbrain group by 1 having count(*) > 1;" </dev/null
+```
+
+Esperado: `(0 linhas)`. Se voltar alguma linha, **pare**: o Gestor corrige o cadastro antes de seguir.
+
+**1.2.2** Não pode haver nenhuma conexão antiga do ML guardada. Uma linha antiga, sem conta do Bitbrain, seria renovada e receberia avisos sem passar pelo filtro de "recebe devoluções":
+
+```sh
+dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from contas_marketplace;" </dev/null
+```
+
+Esperado: `0`. Se vier outro número, **pare** e rode (não mostra token):
+
+```sh
+dc exec -T postgres psql -U devolucoes -d devolucoes -c "select id, canal, seller_id, conta, situacao from contas_marketplace;" </dev/null
+```
+
+Devolva essa saída e espere a minha resposta. (Se o passo 1.1 mostrou `30`, o ML direto já está no ar e pode haver contas conectadas de propósito: me diga e eu confirmo.)
+
+### 1.3 Trocar a imagem (ainda sem subir)
 Atualize os arquivos do projeto:
 
 ```sh
@@ -90,16 +123,19 @@ Guarde o hash novo numa variável. Eu te passo a linha já com os 40 caracteres 
 HASH_NOVO=COLE_AQUI
 ```
 
-Troque o `IMAGEM_TAG`. O comando só grava se o hash tiver exatamente 40 letras e números; senão não mexe no arquivo e avisa:
+Troque o `IMAGEM_TAG`. O comando só grava se o hash tiver exatamente 40 letras minúsculas e números; senão não mexe no arquivo e avisa:
 
 ```sh
 if echo "$HASH_NOVO" | grep -Eq '^[0-9a-f]{40}$'; then sed -i "s/^IMAGEM_TAG=.*/IMAGEM_TAG=$HASH_NOVO/" .env.producao && grep '^IMAGEM_TAG=' .env.producao; else echo "HASH INVALIDO: nada foi alterado"; fi
 ```
 
-Esperado: uma linha `IMAGEM_TAG=` seguida de 40 letras e números. Se aparecer `HASH INVALIDO`, **pare**: o arquivo não foi tocado. Depois baixe e confira (ainda **sem subir nada**):
+Esperado: uma linha `IMAGEM_TAG=` seguida de 40 letras e números. Se aparecer `HASH INVALIDO`, **pare**: o arquivo não foi tocado (confira se a linha `HASH_NOVO=` ainda diz `COLE_AQUI`). Depois baixe e confira (ainda **sem subir nada**):
 
 ```sh
 dc pull web worker
+```
+
+```sh
 dc config --images
 ```
 
@@ -108,22 +144,45 @@ Esperado: o `pull` termina sem erro e o `config --images` lista web e worker com
 ## 2. Nginx: `location = /entrar` nos dois arquivos
 Por que: o passe vai na query (`/entrar?passe=...`). Com `access_log off` nesse `location`, a query com o passe **não entra no log do nginx**. O passe vale 60 segundos e uma vez só, mas não precisa ficar em arquivo nenhum.
 
-Há **dois** arquivos das Devoluções na VPS, e os dois recebem o mesmo trecho, **à mão, sem sobrescrever** (eles já diferem do repositório; o certbot mexeu neles):
+Há **dois** arquivos das Devoluções na VPS, e os dois recebem o mesmo trecho, **à mão, sem sobrescrever** (eles já diferem do repositório; o certbot mexeu neles). **Só estes dois arquivos são tocados; nenhum outro:**
 - `/etc/nginx/sites-available/devolucoes-bitbrain`: serve `devolucoes.bitbrain.com.br`. O arquivo fica **só na VPS** (não existe no repositório; o repositório só tem o modelo do outro).
 - `/etc/nginx/sites-available/devolucoes`: serve o endereço do sslip.io. O modelo dele é `docker/nginx/devolucoes.conf`, que já tem o trecho.
 
-Faça **um arquivo por vez**: os passos 2.1 a 2.5 para o `devolucoes-bitbrain`; depois repita os mesmos passos para o `devolucoes`.
+Faça **um arquivo por vez**: primeiro o `devolucoes-bitbrain` (passo 2.2 a 2.5), recarregue; depois o `devolucoes` (passo 2.6), recarregue.
 
-### 2.1 Cópia do arquivo (com a data no nome)
-Para o `devolucoes-bitbrain`:
+### 2.1 Conferências antes de editar (só leem; nada muda)
+Os dois arquivos precisam estar ligados ao nginx (a lista só mostra os links):
 
 ```sh
-DATA=$(date +%Y%m%d-%H%M); cp -p /etc/nginx/sites-available/devolucoes-bitbrain /etc/nginx/sites-available/devolucoes-bitbrain.antes-entrada_$DATA; ls -l /etc/nginx/sites-available/devolucoes-bitbrain*; echo $DATA
+ls -l /etc/nginx/sites-enabled/ | grep devolucoes
 ```
 
-**Anote a data que o último comando imprimiu**: a volta usa o nome da cópia.
+Esperado: **duas** linhas, uma para `devolucoes-bitbrain` e outra para `devolucoes` (cada uma com `->` apontando para `/etc/nginx/sites-available/...`). Se faltar alguma, **pare** e me avise: não crie ligação por conta própria.
 
-### 2.2 Onde colar (me devolva esta saída antes de editar)
+O trecho não pode existir ainda:
+
+```sh
+grep -c 'location = /entrar' /etc/nginx/sites-available/devolucoes-bitbrain /etc/nginx/sites-available/devolucoes
+```
+
+Esperado: `0` para cada arquivo. Se algum mostrar `1` ou mais, aquele arquivo já foi feito: **não edite de novo**, me avise e pule os passos de edição dele.
+
+Os registros de acesso (`access_log`) que cada arquivo já tem (a prova do passo 3.7 usa isto):
+
+```sh
+grep -n 'access_log' /etc/nginx/sites-available/devolucoes-bitbrain /etc/nginx/sites-available/devolucoes
+```
+
+Devolva a saída. **Sem nenhuma linha** = os dois usam o log padrão do nginx (`/var/log/nginx/access.log`). Com linhas, eu te digo qual é o arquivo de log de cada um.
+
+### 2.2 Cópia do `devolucoes-bitbrain` (com a data guardada)
+```sh
+DATA_BB=$(date +%Y%m%d-%H%M); cp -p /etc/nginx/sites-available/devolucoes-bitbrain /etc/nginx/sites-available/devolucoes-bitbrain.antes-entrada_$DATA_BB; ls -l /etc/nginx/sites-available/devolucoes-bitbrain*; echo "DATA_BB=$DATA_BB"
+```
+
+Esperado: o arquivo e a cópia `devolucoes-bitbrain.antes-entrada_` com a data, e a última linha com a data. **A variável `DATA_BB` guarda a data para a restauração.** Se o terminal fechar, a cópia mais recente se acha com `ls -t /etc/nginx/sites-available/devolucoes-bitbrain.antes-entrada_* | head -1`.
+
+### 2.3 Onde colar (me devolva esta saída antes de editar)
 Mostra só as linhas de estrutura do arquivo (não tem segredo):
 
 ```sh
@@ -132,11 +191,16 @@ grep -nE '^[[:space:]]*(server[[:space:]]*\{|server_name|listen|location|access_
 
 Devolva a saída. **Com ela eu te digo o número da linha** onde colar. O trecho entra **logo antes da linha `location / {` que fica dentro do bloco `server` com `listen 443`**. Se a saída mostrar mais de uma linha `location / {`, ou já mostrar `location = /entrar`, **não edite**: espere a minha resposta.
 
-### 2.3 Colar o trecho (nano)
-Abra o arquivo já na linha que eu indicar (troque `NNN` pelo número; o cursor cai no começo dessa linha):
+Guarde o número que eu mandar (a linha vem pronta, com o número no lugar de `COLE_AQUI`):
 
 ```sh
-nano +NNN /etc/nginx/sites-available/devolucoes-bitbrain
+LINHA=COLE_AQUI
+```
+
+Abra o arquivo nessa linha. O comando só abre o `nano` se `LINHA` for um número; senão não abre nada:
+
+```sh
+case "$LINHA" in ''|*[!0-9]*) echo "NUMERO INVALIDO: nada foi aberto" ;; *) nano +$LINHA /etc/nginx/sites-available/devolucoes-bitbrain ;; esac
 ```
 
 Com o cursor no começo da linha `    location / {`, cole **este trecho inteiro** (ele entra acima da linha `location / {`, que desce) e confira que sobrou **uma linha em branco** entre o `}` do trecho e o `location / {`:
@@ -166,42 +230,94 @@ grep -n -B2 -A3 'location = /entrar' /etc/nginx/sites-available/devolucoes-bitbr
 
 Devolva a saída: o `location = /entrar` precisa estar **dentro** do bloco do `listen 443`, antes do `location / {`.
 
-### 2.4 Conferir a sintaxe
-```sh
-nginx -t
-```
-
-Esperado: `syntax is ok` e `test is successful`. **Se falhar: pare.** Restaure a cópia (troque `DATA_ANOTADA` pela data do passo 2.1) e confira de novo, sem recarregar nada:
-
-```sh
-cp -p /etc/nginx/sites-available/devolucoes-bitbrain.antes-entrada_DATA_ANOTADA /etc/nginx/sites-available/devolucoes-bitbrain && nginx -t
-```
-
-E me mande a saída do `nginx -t` que falhou.
-
-### 2.5 Recarregar (nunca reiniciar)
-Só depois do `nginx -t` bom (e, na primeira volta do passo, **só depois dos dois arquivos editados**; veja 2.6):
+### 2.4 Conferir a sintaxe e recarregar (nunca reiniciar)
+Um comando só: o `nginx -t` vai primeiro, e o `reload` só roda se ele passar:
 
 ```sh
 nginx -t && systemctl reload nginx
 ```
 
-### 2.6 O segundo arquivo
-Repita **2.1 a 2.4** trocando o nome do arquivo por `/etc/nginx/sites-available/devolucoes` (cópia `devolucoes.antes-entrada_$DATA`). Só o `nginx -t` do segundo arquivo bom libera o recarregamento. Se preferir, recarregue entre um arquivo e outro: o `nginx -t && systemctl reload nginx` é o mesmo.
+Esperado: `syntax is ok` e `test is successful`, sem mais nada. Confira que o nginx segue no ar:
 
-Confira que os dois arquivos têm o trecho exatamente uma vez:
+```sh
+systemctl is-active nginx
+```
+
+Esperado: `active`.
+
+### 2.5 Se o `nginx -t` falhar (o `reload` não rodou)
+**Não recarregue.** Leia na mensagem de erro **de qual arquivo** ela fala (o caminho aparece antes dos dois-pontos e do número da linha, por exemplo `/etc/nginx/sites-enabled/NOME:12`):
+- se for o `devolucoes-bitbrain` (ou o `devolucoes`): o erro é do trecho que você colou. Restaure a cópia (abaixo) e me mande a saída do `nginx -t` que falhou;
+- se for **outro site** (qualquer nome que não seja um dos dois das Devoluções): **não mexa nesse arquivo e não recarregue.** Restaure mesmo assim a cópia das Devoluções (abaixo) e me avise: o problema é de outro sistema da VPS.
+
+Restaurar a cópia do `devolucoes-bitbrain` (só se `DATA_BB` ainda tem valor; o comando confere antes) e conferir de novo, **sem recarregar**:
+
+```sh
+[ -n "$DATA_BB" ] && cp -p /etc/nginx/sites-available/devolucoes-bitbrain.antes-entrada_$DATA_BB /etc/nginx/sites-available/devolucoes-bitbrain && nginx -t || echo "SEM DATA_BB ou falhou: me avise"
+```
+
+Se o terminal fechou (`DATA_BB` vazia) e saiu `SEM DATA_BB`, veja as cópias, me devolva a saída e eu te digo qual usar:
+
+```sh
+ls -lt /etc/nginx/sites-available/devolucoes-bitbrain.antes-entrada_*
+```
+
+### 2.6 O segundo arquivo (`devolucoes`)
+Mesmos passos, com o nome do segundo arquivo, **só depois** de o primeiro estar recarregado e `active`.
+
+**2.6.1** Cópia (a data fica em `DATA_DEV`; se o terminal fechar: `ls -t /etc/nginx/sites-available/devolucoes.antes-entrada_* | head -1`):
+
+```sh
+DATA_DEV=$(date +%Y%m%d-%H%M); cp -p /etc/nginx/sites-available/devolucoes /etc/nginx/sites-available/devolucoes.antes-entrada_$DATA_DEV; ls -l /etc/nginx/sites-available/devolucoes*; echo "DATA_DEV=$DATA_DEV"
+```
+
+**2.6.2** Onde colar (devolva a saída; eu te digo a linha):
+
+```sh
+grep -nE '^[[:space:]]*(server[[:space:]]*\{|server_name|listen|location|access_log)' /etc/nginx/sites-available/devolucoes
+```
+
+O mesmo cuidado de antes: o trecho entra logo antes do `location / {` do bloco `listen 443`; mais de um `location / {` ou já com `location = /entrar` = **não edite**. Guarde a linha que eu mandar:
+
+```sh
+LINHA=COLE_AQUI
+```
+
+```sh
+case "$LINHA" in ''|*[!0-9]*) echo "NUMERO INVALIDO: nada foi aberto" ;; *) nano +$LINHA /etc/nginx/sites-available/devolucoes ;; esac
+```
+
+Cole o **mesmo trecho** do passo 2.3 (de `# Entrada pelo Bitbrain (extra)` até o `}` e uma linha em branco), salve com Ctrl+O, Enter, saia com Ctrl+X, e confira:
+
+```sh
+grep -n -B2 -A3 'location = /entrar' /etc/nginx/sites-available/devolucoes
+```
+
+**2.6.3** Sintaxe e recarga:
+
+```sh
+nginx -t && systemctl reload nginx
+```
+
+```sh
+systemctl is-active nginx
+```
+
+Se o `nginx -t` falhar, valem as mesmas regras do passo 2.5 (ler de qual arquivo é o erro; outro site = não recarregar e não mexer). A restauração deste arquivo:
+
+```sh
+[ -n "$DATA_DEV" ] && cp -p /etc/nginx/sites-available/devolucoes.antes-entrada_$DATA_DEV /etc/nginx/sites-available/devolucoes && nginx -t || echo "SEM DATA_DEV ou falhou: me avise"
+```
+
+Se `DATA_DEV` ficou vazia: `ls -lt /etc/nginx/sites-available/devolucoes.antes-entrada_*` e me devolva a saída.
+
+**2.6.4** Os dois arquivos têm o trecho exatamente uma vez:
 
 ```sh
 grep -c 'location = /entrar' /etc/nginx/sites-available/devolucoes-bitbrain /etc/nginx/sites-available/devolucoes
 ```
 
-Esperado: `1` para cada arquivo. E que os dois estão ligados ao nginx (só lista; não muda nada):
-
-```sh
-ls -l /etc/nginx/sites-enabled/ | grep devolucoes
-```
-
-Devolva as saídas. Se algum dos dois não aparecer ligado, **pare** e me avise: não crie ligação por conta própria.
+Esperado: `1` para cada arquivo.
 
 ## 3. As variáveis no `.env.producao`
 São duas, e as duas ficam fora do chat quando forem segredo:
@@ -244,15 +360,21 @@ No fim do arquivo, acrescente `BITBRAIN_PASSE_SEGREDO=` e digite (ou cole, do ge
 
 ```sh
 for v in BITBRAIN_URL BITBRAIN_TOKEN BITBRAIN_ENTRADA_URL BITBRAIN_PASSE_SEGREDO; do printf '%s ' "$v"; grep -c "^$v=." .env.producao; done
+```
+
+```sh
 awk '/^BITBRAIN_PASSE_SEGREDO=/{print (length(substr($0, index($0,"=")+1)) >= 32 ? "segredo com 32 ou mais caracteres" : "SEGREDO CURTO")}' .env.producao
 ```
 
-Esperado: as quatro linhas terminando em `1` e `segredo com 32 ou mais caracteres`. `0` = falta ou está vazia; `2` = repetida (apague a sobra no `nano`). **Não siga** com algo diferente disso.
+Esperado: as quatro linhas terminando em `1` e `segredo com 32 ou mais caracteres`. `0` = falta ou está vazia; `2` = repetida (apague a sobra no `nano`); `SEGREDO CURTO` = reabra o `nano` e corrija. **Não siga** com algo diferente disso.
 
 **3.6** Subir. Esta parada recria web e worker: o sistema fica fora do ar por alguns instantes. Confira a imagem uma última vez e suba:
 
 ```sh
 dc config --images
+```
+
+```sh
 dc up -d web worker
 ```
 
@@ -260,14 +382,20 @@ Espere cerca de um minuto e confira:
 
 ```sh
 dc ps
+```
+
+```sh
 curl -s http://127.0.0.1:3020/api/saude
+```
+
+```sh
 dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from drizzle.__drizzle_migrations" </dev/null
 ```
 
 Esperado:
 - `dc ps`: web e worker `healthy` (podem levar até 1 minuto), postgres `healthy`;
 - `/api/saude`: `{"status":"ok","banco":"ok","fila":"ok"}`;
-- migrações: o número anotado no passo 1.1 **mais 1** (a `0030` foi aplicada pelo web na subida).
+- migrações: **`31`**. Número absoluto, não importa se o passo 1.1 mostrou 29 ou 30: a `0029` (ML direto) e a `0030` (entrada) foram aplicadas pelo web na subida. Se vier outro número, **pare** e me avise.
 
 **Se web ou worker não ficarem `healthy`**, veja o log:
 
@@ -281,25 +409,59 @@ Se aparecer "Variáveis de ambiente inválidas", o log diz **qual variável** (s
 
 ```sh
 curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://devolucoes.bitbrain.com.br/entrar
+```
+
+```sh
 curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://devolucoes.179-199-128-100.sslip.io/entrar
 ```
 
-Esperado nos dois: `303` e o destino terminando em `/entrar/falhou`. E que o login mostra o emblema (a página só o mostra com as duas variáveis preenchidas):
+Esperado nos dois: `303` e o destino terminando em `/entrar/falhou`. E que o login mostra o emblema e, depois de "Sair", o aviso do aparelho dividido (a página só mostra o emblema com as duas variáveis preenchidas):
 
 ```sh
 curl -s https://devolucoes.bitbrain.com.br/login | grep -c 'Entrar pelo Bitbrain'
 ```
 
-Esperado: `1` ou mais. `0` = a entrada está desligada (variável ausente ou não carregada): **pare** e me avise.
-
-Por fim, a prova de que o passe não vai para o log do nginx. O nome do arquivo de log abaixo é o **padrão do nginx** (não está nos documentos do projeto): se ele não existir, devolva a mensagem e eu te digo qual é. Faça um pedido com um passe falso e procure por ele:
-
 ```sh
-curl -s -o /dev/null 'https://devolucoes.bitbrain.com.br/entrar?passe=teste-sem-valor-nenhum'
-grep -c 'teste-sem-valor-nenhum' /var/log/nginx/access.log
+curl -s 'https://devolucoes.bitbrain.com.br/login?aviso=bitbrain' | grep -c 'continua logado no Bitbrain'
 ```
 
-Esperado: `0`.
+Esperado: `1` ou mais nos dois. `0` = a entrada está desligada (variável ausente ou não carregada): **pare** e me avise.
+
+### 3.8 A prova de que o passe não vai para o log do nginx
+Um `0` sozinho pode ser falso (olhando o arquivo de log errado). Por isso a prova tem **controle positivo**: primeiro um pedido comum com um marcador único, que **tem** de aparecer no log (1 vez); depois o `/entrar` com o mesmo marcador, que **não pode** aparecer (0).
+
+O arquivo de log é o que o passo 2.1 mostrou: sem `access_log` nos arquivos, é o padrão `/var/log/nginx/access.log` (o nome padrão do nginx; não está nos documentos do projeto). Defina e confira que existe e dá para ler:
+
+```sh
+LOG=/var/log/nginx/access.log
+[ -r "$LOG" ] && echo "log encontrado" || echo "LOG NAO ENCONTRADO: rode ls /var/log/nginx/ e me mande a saída"
+```
+
+(Se o passo 2.1 mostrou um `access_log` próprio, eu te mando a linha `LOG=...` certa no lugar da primeira.) Se vier `LOG NAO ENCONTRADO`, **pare**. Agora o endereço `devolucoes.bitbrain.com.br` (arquivo `devolucoes-bitbrain`). O marcador é gerado na hora, não é segredo:
+
+```sh
+MARCA=prova$(date +%s)
+curl -s -o /dev/null "https://devolucoes.bitbrain.com.br/login?marca=$MARCA"
+curl -s -o /dev/null "https://devolucoes.bitbrain.com.br/entrar?passe=$MARCA"
+echo "controle positivo (esperado 1):"; grep -c "marca=$MARCA" "$LOG"
+echo "passe no log (esperado 0):"; grep -c "passe=$MARCA" "$LOG"
+```
+
+- `1` e `0`: certo.
+- Controle positivo `0`: o log olhado não é o desse endereço (ou ele não registra acessos): a prova não vale. **Pare** e me avise; não conclua nada do segundo número.
+- Passe no log diferente de `0`: o `location = /entrar` **não está valendo** nesse arquivo. **Pare** e me avise (nada de restaurar por conta própria antes de eu olhar).
+
+Repita para o endereço do sslip.io (segundo arquivo), com outro marcador:
+
+```sh
+MARCA=prova$(date +%s)
+curl -s -o /dev/null "https://devolucoes.179-199-128-100.sslip.io/login?marca=$MARCA"
+curl -s -o /dev/null "https://devolucoes.179-199-128-100.sslip.io/entrar?passe=$MARCA"
+echo "controle positivo (esperado 1):"; grep -c "marca=$MARCA" "$LOG"
+echo "passe no log (esperado 0):"; grep -c "passe=$MARCA" "$LOG"
+```
+
+Mesmo critério: `1` e `0`. (Se os dois arquivos de nginx tiverem logs diferentes, eu te mando o `LOG=` certo para este.)
 
 ## 4. O segredo do lado do Bitbrain
 Feito **pela equipe do Bitbrain**, no `.env` do servidor deles: `DEVOLUCOES_PASSE_SEGREDO=` com o **mesmo texto** da `BITBRAIN_PASSE_SEGREDO` daqui. Enquanto ele não estiver lá, o emblema e a rota do lado deles ficam desligados e nada acontece do lado de lá. Daqui não há comando: espere o aviso de que foi feito.
@@ -309,19 +471,24 @@ Feito **pela equipe do Bitbrain**, no `.env` do servidor deles: `DEVOLUCOES_PASS
 2. Abra `https://app.bitbrain.com.br/devolucoes/entrar`.
 3. Esperado: você cai direto em `https://devolucoes.bitbrain.com.br/fluxo` (Gestor) ou `/bancada` (Operador), **sem pedir senha**, e a barra de endereço **não mostra** `passe=`.
 4. Como Gestor, abra **Configurações › Usuários**: o seu cartão mostra "Entra pelo Bitbrain" e a última entrada.
-5. Teste as duas recusas: (a) a mesma entrada, de novo, pelo **mesmo endereço antigo do navegador** (voltar e recarregar) mostra "Não foi possível entrar", porque o passe vale uma vez; (b) uma conta do Bitbrain cujo e-mail **não existe** nas Devoluções mostra "Sem acesso às Devoluções" (peça para alguém sem cadastro tentar, ou pule este item).
-6. Se algo falhar, veja só o motivo no log (o log nunca traz o passe, o segredo nem o e-mail):
+5. Teste as recusas: (a) a mesma entrada, de novo, pelo **mesmo endereço antigo do navegador** (voltar e recarregar) mostra "Não foi possível entrar", porque o passe vale uma vez; (b) uma conta do Bitbrain cujo e-mail **não existe** nas Devoluções mostra "Sem acesso às Devoluções" (peça para alguém sem cadastro tentar, ou pule este item).
+6. **Sair num aparelho dividido:** toque em **Sair**. Como você entrou pelo Bitbrain e continua logado lá, a tela de login mostra o aviso "Você saiu das Devoluções, mas continua logado no Bitbrain neste aparelho. Se outra pessoa vai usar, saia do Bitbrain também." com o link **Abrir o Bitbrain**. (Quem entrou com senha sai sem esse aviso.) Um toque no emblema do Bitbrain no login reabre a sessão sem senha: por isso, se outra pessoa vai usar o aparelho, saia também do Bitbrain.
+7. Se algo falhar, veja só o motivo no log (o log nunca traz o passe, o segredo nem o e-mail):
 
 ```sh
 dc logs --tail 20 web </dev/null | grep entrada-bitbrain
 ```
 
-Devolva a saída: cada linha tem só a palavra do motivo (por exemplo `assinatura`, `vencido`, `repetido`, `sem_acesso`).
+Devolva a saída. Cada linha é `[entrada-bitbrain]` seguida do motivo, por exemplo `[entrada-bitbrain] passe vencido`, `[entrada-bitbrain] passe assinatura`, `[entrada-bitbrain] repetido`, `[entrada-bitbrain] sem_acesso`, `[entrada-bitbrain] conflito`, `[entrada-bitbrain] sem_passe`, `[entrada-bitbrain] limite` ou `[entrada-bitbrain] erro` com o nome do erro. Com a entrada desligada a rota recusa sem escrever nada no log.
+
+**Caso `conflito`:** a pessoa cai em "Sem acesso às Devoluções" porque o e-mail dela já está ligado a **outra conta do Bitbrain** (outro `sub`). A saída é o Gestor tocar em **Desligar do Bitbrain** no cartão dessa pessoa, em Configurações › Usuários (segundo toque para confirmar); a próxima entrada liga de novo, agora com a conta certa.
 
 Se a pessoa for **desligada no Bitbrain**, a sessão dela nas Devoluções que veio pelo Bitbrain cai em **até 1 hora** (o worker confere de hora em hora). Para tirar na hora, use **Desligar do Bitbrain** no cartão dela, em Configurações › Usuários (segundo toque para confirmar), ou **Desativar** o usuário.
 
 ## 6. Voltar atrás
-- **Só desligar a entrada (o jeito mais simples; o resto fica como está):** tire as duas variáveis e recrie web e worker:
+**Aviso importante: a imagem deste ramo traz também o ML direto.** Voltar a imagem (itens "Voltar só a imagem" e "Voltar o `.env.producao` inteiro") **desfaz os dois trabalhos**: some a entrada pelo Bitbrain **e** a conexão direta com o ML. Se alguma conta do ML já foi conectada direto, siga antes o passo 8 de `docs/operacao/conexao-direta-ml.md` ("Voltar ao Bitbrain" em cada conta direta), senão o alerta "Conta do ML precisa reconectar" fica preso na imagem antiga.
+
+- **Só desligar a entrada (o jeito mais simples; o resto fica como está, o ML direto não é afetado):** tire as duas variáveis e recrie web e worker:
 
   ```sh
   sed -i '/^BITBRAIN_ENTRADA_URL=/d;/^BITBRAIN_PASSE_SEGREDO=/d' .env.producao
@@ -332,29 +499,59 @@ Se a pessoa for **desligada no Bitbrain**, a sessão dela nas Devoluções que v
 
   ```sh
   dc config --images
+  ```
+
+  ```sh
   dc up -d web worker
   ```
 
-  Confira `dc ps` e `curl -s http://127.0.0.1:3020/api/saude`. As sessões já abertas pelo Bitbrain seguem até vencer (12 horas); para encerrar todas, desative os usuários em Configurações › Usuários ou use **Desligar do Bitbrain** em cada cartão antes de tirar as variáveis. O login com senha nunca deixou de funcionar.
-- **Voltar o `.env.producao` inteiro:** `cp ~/backups-devolucoes/env.producao.antes-entrada-bitbrain .env.producao` (volta também o `IMAGEM_TAG` de antes). **Atenção:** isso **descarta qualquer edição feita no arquivo depois do backup do passo 1.1**. Depois, `dc config --images` e `dc up -d web worker`.
-- **Voltar só a imagem:** `sed -i 's/^IMAGEM_TAG=.*/IMAGEM_TAG=HASH_ANOTADO/' .env.producao && grep '^IMAGEM_TAG=' .env.producao`, trocando `HASH_ANOTADO` pelo valor que o passo 1.1 mostrou (40 letras e números; confira antes de rodar). Depois, `dc config --images` e `dc up -d web worker`. A migração `0030` só acrescenta tabela e colunas: a imagem antiga funciona com ela.
-- **Nginx:** o `location = /entrar` pode ficar (sem a imagem nova, ele leva a uma página não encontrada, e só afeta esse caminho). Para tirar, restaure as cópias do passo 2.1 e recarregue:
+  Confira `dc ps` e `curl -s http://127.0.0.1:3020/api/saude`. As sessões já abertas pelo Bitbrain seguem até vencer (12 horas); para encerrar todas, use o comando de sessões do item seguinte (sem trocar imagem), ou desative os usuários em Configurações › Usuários, ou use **Desligar do Bitbrain** em cada cartão. O login com senha nunca deixou de funcionar. **Avise a equipe do Bitbrain** para tirar o `DEVOLUCOES_PASSE_SEGREDO` do `.env` deles: senão o emblema do Bitbrain continua mandando gente para um `/entrar` que agora recusa (cai em "Não foi possível entrar").
+- **Encerrar as sessões abertas pelo Bitbrain (serve para qualquer volta):** sem isto, depois de uma volta de imagem essas sessões seguem até 12 horas **sem a conferência de hora em hora** (a imagem antiga não conhece a coluna `origem`, só a ignora). Conte e apague (a coluna fica no banco, então o comando serve antes ou depois de trocar a imagem):
 
   ```sh
-  cp -p /etc/nginx/sites-available/devolucoes-bitbrain.antes-entrada_DATA_ANOTADA /etc/nginx/sites-available/devolucoes-bitbrain
-  cp -p /etc/nginx/sites-available/devolucoes.antes-entrada_DATA_ANOTADA /etc/nginx/sites-available/devolucoes
+  dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from sessoes where origem = 'bitbrain'" </dev/null
+  ```
+
+  ```sh
+  dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "delete from sessoes where origem = 'bitbrain'" </dev/null
+  ```
+
+  Esperado no segundo: `DELETE` e o mesmo número do primeiro. Quem estava logado pelo Bitbrain cai no login no próximo clique (sessões de senha não são tocadas).
+- **Voltar o `.env.producao` inteiro:** `cp ~/backups-devolucoes/env.producao.antes-entrada-bitbrain .env.producao` (volta também o `IMAGEM_TAG` de antes). **Atenção:** isso **descarta qualquer edição feita no arquivo depois do backup do passo 1.1**, inclusive as variáveis `ML_*` do roteiro do ML, se já tiverem sido postas (aí as contas diretas deixam de ser lidas até pôr as variáveis de novo). Depois, `dc config --images`, `dc up -d web worker` e o item "Encerrar as sessões" acima.
+- **Voltar só a imagem:** o hash de antes está no backup do passo 1.1. Guarde-o numa variável (o comando lê o backup; não imprime segredo, só o hash):
+
+  ```sh
+  HASH_ANTIGO=$(grep '^IMAGEM_TAG=' ~/backups-devolucoes/env.producao.antes-entrada-bitbrain | cut -d= -f2); echo "$HASH_ANTIGO"
+  ```
+
+  Esperado: 40 letras e números (o hash que o passo 1.1 mostrou). Se vier vazio ou outra coisa, o backup não está lá: me avise (eu te mando a linha `HASH_ANTIGO=COLE_AQUI` com o valor). Troque o `IMAGEM_TAG`; só grava se o hash tiver 40 letras e números, senão não mexe no arquivo:
+
+  ```sh
+  if echo "$HASH_ANTIGO" | grep -Eq '^[0-9a-f]{40}$'; then sed -i "s/^IMAGEM_TAG=.*/IMAGEM_TAG=$HASH_ANTIGO/" .env.producao && grep '^IMAGEM_TAG=' .env.producao; else echo "HASH INVALIDO: nada foi alterado"; fi
+  ```
+
+  Esperado: `IMAGEM_TAG=` com o hash de antes. Depois, `dc config --images` (tem de mostrar o hash de antes) e `dc up -d web worker`, e o item "Encerrar as sessões" acima. As migrações `0029` e `0030` só acrescentam tabela e colunas: a imagem antiga funciona com elas, e a contagem continua **31** (migração não se desfaz). **Isto desfaz os dois trabalhos:** a entrada pelo Bitbrain e o ML direto. Peça também à equipe do Bitbrain para tirar o `DEVOLUCOES_PASSE_SEGREDO`.
+- **Nginx:** o `location = /entrar` pode ficar (sem a imagem nova, ele leva a uma página não encontrada, e só afeta esse caminho). Para tirar, restaure as cópias do passo 2 e recarregue. Cada comando só roda se a variável tiver valor (se o terminal fechou, `ls -lt /etc/nginx/sites-available/devolucoes*.antes-entrada_*` mostra as cópias, e eu te digo as datas):
+
+  ```sh
+  [ -n "$DATA_BB" ] && cp -p /etc/nginx/sites-available/devolucoes-bitbrain.antes-entrada_$DATA_BB /etc/nginx/sites-available/devolucoes-bitbrain
+  [ -n "$DATA_DEV" ] && cp -p /etc/nginx/sites-available/devolucoes.antes-entrada_$DATA_DEV /etc/nginx/sites-available/devolucoes
   nginx -t && systemctl reload nginx
   ```
 
-  (Troque `DATA_ANOTADA` pela data de cada cópia; se as duas foram feitas em minutos diferentes, as datas são diferentes. Confira com `ls /etc/nginx/sites-available/devolucoes*`.) Se o `nginx -t` falhar, **pare** e me avise: não recarregue.
+  Se o `nginx -t` falhar, **pare**, não recarregue e me avise (se o erro for de outro site, não mexa nele).
 - **Banco:** o dump do passo 1.1 (`~/backups-devolucoes/banco-antes-entrada-bitbrain_*.dump`) só se usa em último caso, e restaurar apaga o que entrou depois dele. Não restaure sem combinar comigo.
 
 ## Limites conhecidos
 - Quem tem um passe próprio pode fazer **outra pessoa** entrar na conta dele, se ela abrir o link em 60 segundos (o passe é assinado, mas quem o recebe o apresenta). Não há como evitar só do nosso lado; por isso o passe vale 60 segundos e uma vez.
 - Um passe vale uma vez: apertar "voltar" e recarregar a entrada mostra "Não foi possível entrar" (é esperado).
+- **Sair não sai do Bitbrain:** quem entrou pelo Bitbrain e toca em "Sair" continua logado no Bitbrain, e um toque no emblema reabre a sessão sem senha. Por isso o login mostra o aviso do passo 5.6.
+- **A primeira ligação confia no e-mail que o Bitbrain manda.** Pergunte à equipe do Bitbrain se um usuário de lá consegue trocar o próprio e-mail sem verificação.
+- **As Devoluções não têm edição de e-mail.** Se a pessoa trocar o e-mail no Bitbrain e o Gestor tocar em "Desligar do Bitbrain", ela não religa (fase 2).
+- `/entrar/` com barra no fim recebe um 308 do Next, e essa linha **é registrada pelo nginx** (o `access_log off` vale só para `/entrar` sem a barra); o passe vai na query e é consumido em seguida, e vale 60 segundos.
 
 ## Depois (fase 2, ainda não feita)
 - Chave "só pelo Bitbrain": poder desligar o login com senha de quem entra pelo Bitbrain (hoje o login com senha segue como está, e o cadastro de usuário continua exigindo senha).
 - Entrada de emergência, para o caso de o Bitbrain estar fora do ar.
 - Redirecionar o endereço antigo (`sslip.io`) para o novo, só depois da fase 2, para não quebrar o atalho do Operador antes da hora.
-- Trocar as duas URLs do app no ML pelas do endereço novo (`https://devolucoes.bitbrain.com.br/api/ml/retorno` e `.../api/ml/notificacoes`) e o `ML_REDIRECT_URI` igual à de retorno: ver `docs/operacao/conexao-direta-ml.md`.
+- A conexão direta com o ML (conectar as contas) segue em `docs/operacao/conexao-direta-ml.md`, que já usa as URLs novas (`https://devolucoes.bitbrain.com.br/api/ml/retorno` e `.../api/ml/notificacoes`).

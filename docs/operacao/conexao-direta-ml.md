@@ -4,6 +4,8 @@ Roteiro para a VPS, **um passo por vez**: cole o comando, devolva a saída e só
 
 Hoje o sistema lê o Mercado Livre pelo Bitbrain. Com este roteiro, **uma conta de cada vez** passa a ser lida direto pelo ML (token próprio, renovado sozinho). As outras continuam pelo Bitbrain. Nesta etapa só a **leitura** muda: o "OK" e a contestação continuam como são hoje (a etapa 2 cuida do envio automático).
 
+**Ordem de publicação (leia antes de tudo):** a imagem que traz esta conexão direta é a mesma da entrada pelo Bitbrain, e os dois trabalhos são publicados **juntos, numa imagem só**, pelo roteiro `docs/operacao/entrada-bitbrain.md` (ele faz as cópias de segurança, as conferências do banco do passo 3 daqui e a troca da imagem). **Este roteiro começa depois disso.** Se a imagem já estiver no ar, **pule o passo 1 daqui**. O passo 1 abaixo confere isso.
+
 **Regra do chat:** nenhum comando daqui imprime segredo. Se algum dia aparecer um valor de senha, chave ou `client_secret` na tela, **não cole no chat**: avise e a gente troca o valor.
 
 ## 0. Antes de tudo (a armadilha da VPS)
@@ -16,18 +18,26 @@ dc() { env -u IMAGEM_TAG docker compose --env-file .env.producao -f docker-compo
 
 - Nos `dc exec -T`, ponha `</dev/null` no fim (o `-T` engole as linhas coladas depois dele). Todos os comandos abaixo já vêm assim.
 - Antes de subir, confira a imagem: `dc config --images` (só `--images`, sem mostrar segredo).
-- Nunca cole `client_secret` ou chave no chat. Onde aparecer `<CLIENT_SECRET>`, digite o valor direto no `nano` da VPS.
+- Nunca cole `client_secret` ou chave no chat. O `client_secret` é digitado direto no `nano` da VPS (passo 4.5).
+- Onde um passo tiver uma linha como `HASH_NOVO=COLE_AQUI`, eu te mando a linha com o valor no lugar de `COLE_AQUI`; o comando seguinte confere o valor e, se não servir, não grava nada.
 - A função `dc` some se o terminal fechar: se isso acontecer, cole as duas linhas de novo.
 
-## 1. Pré-requisito: a imagem deste ramo precisa estar publicada
-Sem a imagem nova, o botão "Conectar direto no ML" **não aparece**. Antes de começar na VPS, confirme comigo (no computador, não na VPS):
-- o ramo `ml-conexao-direta` foi juntado no `main`;
-- o CI "Imagem de produção" desse commit terminou **verde** no GitHub;
-- você anotou o **hash completo** (40 caracteres) do commit do merge: é a imagem nova.
+## 1. A imagem precisa estar no ar
+Sem a imagem nova, o botão "Conectar direto no ML" **não aparece**. Confira qual é a situação, contando as migrações aplicadas:
 
-Só siga se os três estiverem certos.
+```sh
+dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from drizzle.__drizzle_migrations" </dev/null
+```
 
-### 1.1 Cópias de segurança (a volta depende delas)
+Devolva a saída. Números absolutos:
+- **`31`**: a imagem foi publicada pelo roteiro `entrada-bitbrain.md` (a `0029` do ML direto e a `0030` da entrada). **Pule os passos 1.1 e 1.2 e vá ao passo 2.**
+- **`30`**: o ML direto já foi publicado sozinho antes (a entrada ainda não). **Pule os passos 1.1 e 1.2 e vá ao passo 2.** Neste caso, no passo 5 o esperado é `30`.
+- **`29`**: a imagem ainda **não** foi publicada. **Pare aqui** e publique pelo roteiro `docs/operacao/entrada-bitbrain.md` (os dois juntos); volte a este roteiro quando ele terminar em 31 migrações. Os passos 1.1 e 1.2 abaixo só valem se eu pedir para publicar o ML **sozinho**.
+- Outro número: **pare** e me avise.
+
+### 1.1 (só se eu pedir para publicar o ML sozinho) Cópias de segurança
+Antes de começar na VPS, confirme comigo (no computador, não na VPS): o ramo `ml-conexao-direta` foi juntado no `main`; o CI "Imagem de produção" desse commit terminou **verde**; você anotou o **hash completo** (40 caracteres) do commit do merge. Só siga se os três estiverem certos.
+
 Primeiro, o `.env.producao` de hoje, com o `IMAGEM_TAG` antigo dentro, e um dump do banco:
 
 ```sh
@@ -54,7 +64,7 @@ dc exec -T postgres pg_restore --list < ~/backups-devolucoes/banco-antes-ml-dire
 
 Esperado: algumas linhas de cabeçalho e itens. Se vier erro, **pare**.
 
-### 1.2 Trocar a imagem
+### 1.2 (só se eu pedir para publicar o ML sozinho) Trocar a imagem
 Atualize os arquivos do projeto:
 
 ```sh
@@ -77,6 +87,9 @@ Esperado: uma linha `IMAGEM_TAG=` seguida de 40 letras e números. Se aparecer `
 
 ```sh
 dc pull web worker
+```
+
+```sh
 dc config --images
 ```
 
@@ -92,6 +105,8 @@ Esperado: o `pull` termina sem erro e o `config --images` lista web e worker com
 - O `client_secret` aparece no DevCenter: **copie, mas não cole no chat**. Ele só será digitado no passo 4.
 
 ## 3. Conferir o banco (duas consultas)
+Se você publicou pelo roteiro `entrada-bitbrain.md`, o passo 1.2 dele já rodou estas duas consultas; repita agora (só leem) se passou tempo ou se alguém mexeu nas contas.
+
 **3.1** Os 5 `seller_id` precisam ser diferentes. A ligação da conta direta é pela conta do Bitbrain, e um vendedor repetido na lista bloqueia a conexão. Esta consulta deve voltar **vazia**:
 
 ```sh
@@ -140,6 +155,14 @@ grep -q '^ML_CLIENT_ID=' .env.producao || printf 'ML_CLIENT_ID=%s\n' 14668497917
 grep -q '^ML_REDIRECT_URI=' .env.producao || printf 'ML_REDIRECT_URI=%s\n' https://devolucoes.bitbrain.com.br/api/ml/retorno >> .env.producao
 ```
 
+**Atenção ao `ML_REDIRECT_URI`:** no `.env.producao` da VPS essa linha **já existe, vazia** (`ML_REDIRECT_URI=` sem nada). Por isso o segundo comando acima **não faz nada** (ele só acrescenta quando a linha não existe) e a linha continua vazia. O conferidor do passo 4.1 mostra isso como `ML_REDIRECT_URI vazia`. Nesse caso preencha a linha que já existe com este comando, que só mexe se a linha estiver **exatamente vazia** (valor fixo, não precisa digitar nada):
+
+```sh
+sed -i 's|^ML_REDIRECT_URI=$|ML_REDIRECT_URI=https://devolucoes.bitbrain.com.br/api/ml/retorno|' .env.producao
+```
+
+(Alternativa: abrir `nano .env.producao` e digitar, logo depois do `=`, `https://devolucoes.bitbrain.com.br/api/ml/retorno`.) Se o 4.1 mostrou `ML_REDIRECT_URI preenchida`, **não rode** o `sed`: me avise, para conferirmos o valor que já está lá. O passo 4.6 confirma o resultado.
+
 **4.4** A chave de criptografia é **gerada direto no arquivo, sem aparecer na tela**, e só se ainda não existir:
 
 ```sh
@@ -185,7 +208,7 @@ dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from 
 Esperado:
 - `dc ps`: web e worker `healthy` (podem levar até 1 minuto), postgres `healthy`;
 - `/api/saude`: `{"status":"ok","banco":"ok","fila":"ok"}`;
-- migrações: `30` (a `0029` foi aplicada pelo web na subida; antes eram 29).
+- migrações: **`31`** se a imagem foi publicada pelo roteiro `entrada-bitbrain.md` (0029 e 0030), ou **`30`** se o passo 1 mostrou `30` (ML direto publicado sozinho). Número absoluto do seu caso; outro número: **pare** e me avise.
 
 **Se web ou worker não ficarem `healthy`**, veja o log:
 
@@ -193,7 +216,9 @@ Esperado:
 dc logs --tail 30 web </dev/null
 ```
 
-Se aparecer "Variáveis de ambiente inválidas", o log diz **qual variável** (só o nome). Corrija no `nano` e rode `dc up -d web worker` de novo. Se não resolver, **volte tudo** (isto troca o `.env.producao` pelo de antes, com a imagem antiga e sem as variáveis `ML_*`, e **descarta qualquer edição feita no arquivo depois do backup do passo 1.1**):
+Se aparecer "Variáveis de ambiente inválidas", o log diz **qual variável** (só o nome). Corrija no `nano` e rode `dc up -d web worker` de novo. Se não resolver, **pare e me avise** antes de voltar qualquer coisa. A volta depende de como a imagem foi publicada:
+- **Publicada pelo `entrada-bitbrain.md` (31 migrações, o caminho normal):** o `.env.producao` de antes está em `~/backups-devolucoes/env.producao.antes-entrada-bitbrain`, e voltar a imagem **desfaz os dois trabalhos** (a entrada pelo Bitbrain também). Siga o passo 6 daquele roteiro ("Voltar atrás"); ele cuida também das sessões abertas pelo Bitbrain e do aviso à equipe do Bitbrain.
+- **ML publicado sozinho (30 migrações, passo 1.1 daqui):** troque o `.env.producao` pelo de antes (imagem antiga e sem as variáveis `ML_*`; isto **descarta qualquer edição feita no arquivo depois do backup do passo 1.1**) e recrie:
 
 ```sh
 cp ~/backups-devolucoes/env.producao.antes-ml-direto .env.producao
@@ -203,7 +228,7 @@ dc up -d web worker
 A migração `0029` só acrescenta uma coluna: a imagem antiga funciona com ela. Depois confira com `dc ps` e `/api/saude`.
 
 ## 6. Conta piloto (a de menor movimento)
-1. Entre como Gestor, em **Configurações › Mercado Livre**. Cada conta do Bitbrain mostra "Conexão: Bitbrain".
+1. Entre como Gestor **pelo endereço novo, `https://devolucoes.bitbrain.com.br`** (não pelo antigo `sslip.io`), em **Configurações › Mercado Livre**. Motivo: a sessão e o cookie do OAuth são do endereço; quem começa pelo endereço antigo volta do ML no endereço novo (a URL de retorno), sem sessão, e cai na tela de login. Cada conta do Bitbrain mostra "Conexão: Bitbrain".
 2. Na conta piloto, toque em **Conectar direto no ML**. O ML abre; entre **com a conta daquela loja** e autorize. Outra conta é recusada com aviso.
 3. Ao voltar, o cartão mostra a conexão direta e **Voltar ao Bitbrain**.
 4. Toque em **Sincronizar agora** e confira que a varredura da conta rodou sem erro (última sincronização andou). **Se o toque logo depois de conectar der erro, recarregue a página** (F5 ou puxar para atualizar) e toque de novo: é esperado com o ML real e não estraga nada.
@@ -232,15 +257,34 @@ Repita o passo 6 em cada uma, uma por dia ou conforme o usuário preferir.
      ```sh
      dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from contas_marketplace;" </dev/null
      ```
-  3. Volte a imagem, **de uma destas duas formas**:
-     - só o `IMAGEM_TAG` (mantém o resto do arquivo): `sed -i 's/^IMAGEM_TAG=.*/IMAGEM_TAG=e90a913bccc56938d6fed26f9adb532b63f9d368/' .env.producao && grep '^IMAGEM_TAG=' .env.producao` (esse é o hash da imagem no ar antes deste roteiro; se o passo 1.1 mostrou outro, use o que ele mostrou);
-     - o arquivo inteiro de antes: `cp ~/backups-devolucoes/env.producao.antes-ml-direto .env.producao`. **Atenção:** isso **descarta qualquer edição feita no arquivo depois do backup**, e tira também as variáveis `ML_*`.
+  3. Volte a imagem, **de uma destas duas formas** (nas duas, a imagem antiga é a de **antes dos dois trabalhos**, então some também a entrada pelo Bitbrain; veja o aviso depois do passo 5):
+     - só o `IMAGEM_TAG` (mantém o resto do arquivo). O hash de antes está no backup do passo 1.1 do roteiro que publicou a imagem. Guarde-o numa variável **escolhendo UMA das duas linhas** (a do caminho que você seguiu; o comando só lê o backup e imprime o hash, não é segredo):
+
+       ```sh
+       HASH_ANTIGO=$(grep '^IMAGEM_TAG=' ~/backups-devolucoes/env.producao.antes-entrada-bitbrain | cut -d= -f2); echo "$HASH_ANTIGO"
+       ```
+
+       (publicada pelo `entrada-bitbrain.md`) ou
+
+       ```sh
+       HASH_ANTIGO=$(grep '^IMAGEM_TAG=' ~/backups-devolucoes/env.producao.antes-ml-direto | cut -d= -f2); echo "$HASH_ANTIGO"
+       ```
+
+       (ML publicado sozinho). Esperado: 40 letras e números (pelo andamento, `e90a913bccc56938d6fed26f9adb532b63f9d368`). Troque; só grava se o hash tiver 40 letras e números, senão não mexe no arquivo:
+
+       ```sh
+       if echo "$HASH_ANTIGO" | grep -Eq '^[0-9a-f]{40}$'; then sed -i "s/^IMAGEM_TAG=.*/IMAGEM_TAG=$HASH_ANTIGO/" .env.producao && grep '^IMAGEM_TAG=' .env.producao; else echo "HASH INVALIDO: nada foi alterado"; fi
+       ```
+
+     - o arquivo inteiro de antes: `cp ~/backups-devolucoes/env.producao.antes-entrada-bitbrain .env.producao` (publicada pelo `entrada-bitbrain.md`) ou `cp ~/backups-devolucoes/env.producao.antes-ml-direto .env.producao` (ML sozinho). **Atenção:** isso **descarta qualquer edição feita no arquivo depois do backup**, e tira também as variáveis `ML_*` (e as `BITBRAIN_ENTRADA_URL` e `BITBRAIN_PASSE_SEGREDO`, se já estiverem postas).
   4. Recrie, o que **para web e worker por alguns instantes**: `dc config --images` e depois `dc up -d web worker`.
   5. Confira `dc ps` e `curl -s http://127.0.0.1:3020/api/saude`.
 
-  A imagem antiga, no modo bitbrain, ignora as contas diretas (a migração `0029` só acrescenta). Tire o app do ar no ML só se for abandonar a ideia.
+  A imagem antiga, no modo bitbrain, ignora as contas diretas (a migração `0029` só acrescenta). Tire o app do ar no ML só se for abandonar a ideia. A contagem de migrações continua a mesma (migração não se desfaz).
+
+  **O que esta volta implica para a entrada pelo Bitbrain:** voltar a imagem **desfaz também a entrada** (a imagem antiga não tem `/entrar`). Então, além dos passos acima: (a) encerre as sessões abertas pelo Bitbrain com os dois comandos do item "Encerrar as sessões abertas pelo Bitbrain" do passo 6 de `docs/operacao/entrada-bitbrain.md` (sem isso elas seguem 12 horas sem conferência); (b) peça à equipe do Bitbrain para tirar o `DEVOLUCOES_PASSE_SEGREDO` do `.env` deles, senão o emblema deles manda gente para um `/entrar` que não existe; (c) o `location = /entrar` do nginx pode ficar.
 - **Banco:** o dump do passo 1.1 (`~/backups-devolucoes/banco-antes-ml-direto_*.dump`) só se usa em último caso, e restaurar apaga o que entrou depois dele. Não restaure sem combinar comigo.
 
 ## Depois (etapa 2, ainda não feita)
 - Envio automático do "OK" e da contestação pela conta direta (desligado por padrão, por conta).
-- Pedido novo do usuário, ainda em desenho: entrar nas devoluções só com conta do Bitbrain, por subdomínio do Bitbrain.
+- Entrar nas devoluções pelo Bitbrain **já foi feito** (roteiro `docs/operacao/entrada-bitbrain.md`, passo com o passe assinado); o que fica para depois é a fase 2 dele (chave "só pelo Bitbrain" e entrada de emergência).
