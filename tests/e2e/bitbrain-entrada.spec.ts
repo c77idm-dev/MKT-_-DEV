@@ -131,8 +131,8 @@ test('login mostra o emblema do Bitbrain; o login com senha continua funcionando
     await link.focus();
     await expect(link).toBeFocused();
     // Espera a transição acabar por condição: a dica e o emblema chegam a opacidade 1 (sem espera fixa).
-    await expect(link.locator('span')).toHaveCSS('opacity', '1');
-    await expect(link.locator('svg')).toHaveCSS('opacity', '1');
+    await expect(link.getByText('Entrar pelo Bitbrain', { exact: true })).toHaveCSS('opacity', '1'); // a dica
+    await expect(link.locator('span').first()).toHaveCSS('opacity', '1'); // o emblema
     await foto(page, 'login-celular-foco');
   }
   await entrarComo(page, USUARIOS_E2E.gestor);
