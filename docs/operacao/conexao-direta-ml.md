@@ -84,8 +84,8 @@ Esperado: o `pull` termina sem erro e o `config --images` lista web e worker com
 
 ## 2. Criar o app no Mercado Livre (DevCenter, feito pelo usuário)
 - Client ID do app: `1466849791700284`.
-- **URL de retorno:** `https://devolucoes.179-199-128-100.sslip.io/api/ml/retorno`.
-- **URL de avisos:** `https://devolucoes.179-199-128-100.sslip.io/api/ml/notificacoes`.
+- **URL de retorno:** `https://devolucoes.bitbrain.com.br/api/ml/retorno`.
+- **URL de avisos:** `https://devolucoes.bitbrain.com.br/api/ml/notificacoes`.
 - **Permissões:** leitura e escrita, com acesso offline.
 - **Tópico:** `post_purchase` (reclamações e ações das reclamações: `claims` e `claims_actions`).
 - Se o domínio mudar depois, troque a URL no app e no `ML_REDIRECT_URI`; as contas já conectadas não precisam autorizar de novo.
@@ -137,7 +137,7 @@ Se vier "SEM quebra de linha", rode `echo >> .env.producao` e confira de novo.
 
 ```sh
 grep -q '^ML_CLIENT_ID=' .env.producao || printf 'ML_CLIENT_ID=%s\n' 1466849791700284 >> .env.producao
-grep -q '^ML_REDIRECT_URI=' .env.producao || printf 'ML_REDIRECT_URI=%s\n' https://devolucoes.179-199-128-100.sslip.io/api/ml/retorno >> .env.producao
+grep -q '^ML_REDIRECT_URI=' .env.producao || printf 'ML_REDIRECT_URI=%s\n' https://devolucoes.bitbrain.com.br/api/ml/retorno >> .env.producao
 ```
 
 **4.4** A chave de criptografia é **gerada direto no arquivo, sem aparecer na tela**, e só se ainda não existir:
