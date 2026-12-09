@@ -1,4 +1,5 @@
 import { lerEnv } from '@/lib/env';
+import { destinoInterno } from './passe-bitbrain';
 
 export type ConfigEntradaBitbrain = { segredo: string; entradaUrl: string; consultaUrl: string; consultaToken: string };
 
@@ -21,14 +22,16 @@ export function entradaBitbrainLigada(c: ConfigEntradaBitbrain): boolean {
   return c.segredo !== '';
 }
 
-/** Checagem local equivalente à do destino interno (a Tarefa 2 troca pelo import): só caminho do próprio sistema. */
-function caminhoInterno(destino: string): boolean {
-  return destino.startsWith('/') && !destino.startsWith('//') && !destino.includes('\\') && destino.length <= 500;
-}
-
 /** Endereço para onde mandar quem quer entrar; null sem entradaUrl. Acrescenta ?destino= só para caminho interno. */
 export function urlDeEntradaNoBitbrain(c: ConfigEntradaBitbrain, destino?: string | null): string | null {
   if (!c.entradaUrl) return null;
-  if (!destino || !caminhoInterno(destino)) return c.entradaUrl;
-  return `${c.entradaUrl}?destino=${encodeURIComponent(destino)}`;
+  const interno = destinoInterno(destino);
+  if (!interno) return c.entradaUrl;
+  try {
+    const url = new URL(c.entradaUrl);
+    url.searchParams.set('destino', interno);
+    return url.toString();
+  } catch {
+    return c.entradaUrl;
+  }
 }

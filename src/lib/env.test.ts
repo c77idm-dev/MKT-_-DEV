@@ -120,6 +120,11 @@ describe('lerEnv: ML_CONECTOR=bitbrain (integração de 18/11)', () => {
       expect(lerEnv(BASE).BITBRAIN_PASSE_SEGREDO).toBeUndefined();
     });
 
+    it('BITBRAIN_PASSE_SEGREDO: o mínimo de 32 é medido sem os espaços das pontas', () => {
+      expect(() => lerEnv({ ...BASE, BITBRAIN_PASSE_SEGREDO: `${'k'.repeat(32)} ` })).not.toThrow();
+      expect(() => lerEnv({ ...BASE, BITBRAIN_PASSE_SEGREDO: `${'k'.repeat(31)} ` })).toThrow(/BITBRAIN_PASSE_SEGREDO/);
+    });
+
     it('BITBRAIN_ENTRADA_URL: só http(s); em produção só https', () => {
       const PROD = { ...BASE, NODE_ENV: 'production', SEGREDO_LINKS: 'x'.repeat(32) };
       expect(() => lerEnv({ ...BASE, BITBRAIN_ENTRADA_URL: 'ftp://x' })).toThrow(/BITBRAIN_ENTRADA_URL/);

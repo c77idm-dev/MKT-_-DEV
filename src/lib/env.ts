@@ -89,7 +89,7 @@ function problemasBitbrain(e: EnvLido): string[] {
 /** (extra) Entrada pelo Bitbrain. As mensagens nunca trazem o valor (o segredo assina os passes). */
 function problemasEntradaBitbrain(e: EnvLido): string[] {
   const erros: string[] = [];
-  if (e.BITBRAIN_PASSE_SEGREDO && e.BITBRAIN_PASSE_SEGREDO.length < 32) {
+  if (e.BITBRAIN_PASSE_SEGREDO && e.BITBRAIN_PASSE_SEGREDO.trim().length < 32) {
     erros.push('BITBRAIN_PASSE_SEGREDO: precisa ter 32 caracteres ou mais (gere com: openssl rand -hex 32)');
   }
   const url = e.BITBRAIN_ENTRADA_URL;
