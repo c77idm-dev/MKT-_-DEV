@@ -13,11 +13,17 @@ const MODO_DEV = process.env.E2E_DEV === '1';
 
 /** Os e2e do modo Bitbrain rodam só na configuração própria (playwright.bitbrain.config.ts, D4). */
 const SPECS_BITBRAIN = /bitbrain-.*\.spec\.ts$/;
+/** (extra, fase 2) Os do modo "só pelo Bitbrain" (LOGIN_SO_PELO_BITBRAIN=1) rodam só em playwright.sobitbrain.config.ts. */
+const SPECS_SO_BITBRAIN = /sobitbrain-.*\.spec\.ts$/;
 
 export function configE2E(modo: ModoE2E) {
   return defineConfig({
     testDir: 'tests/e2e',
-    ...(modo === 'bitbrain' ? { testMatch: SPECS_BITBRAIN } : { testIgnore: SPECS_BITBRAIN }),
+    ...(modo === 'bitbrain'
+      ? { testMatch: SPECS_BITBRAIN, testIgnore: SPECS_SO_BITBRAIN }
+      : modo === 'so-bitbrain'
+        ? { testMatch: SPECS_SO_BITBRAIN }
+        : { testIgnore: [SPECS_BITBRAIN, SPECS_SO_BITBRAIN] }),
     metadata: { modoML: modo },
     fullyParallel: false,
     workers: 1,

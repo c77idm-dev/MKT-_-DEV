@@ -242,3 +242,8 @@ test('Sair sem JavaScript: o envio do formulário segue o 303 ao /logout do Bitb
   expect(violacoes).toEqual([]);
   await contexto.close();
 });
+
+test('sem a chave "só pelo Bitbrain", a entrada de emergência não existe (404) (extra)', async ({ page }) => {
+  const resposta = await page.goto('/entrada-de-emergencia');
+  expect(resposta?.status()).toBe(404);
+});
