@@ -103,8 +103,13 @@ test('conferência: o SKU de outro produto dá o aviso de produto errado e nada 
   const i = await unidadeNoBanco(d.id);
   expect(i.tipo).toBe('SKU');
   expect(i.recebido).not.toBe(i.esperado);
-  // O texto que não é EAN nem SKU de ninguém: o mesmo aviso de sempre (produto fora do cadastro).
+  // O texto que não é EAN nem SKU de ninguém (um SKU digitado errado): não é gravado como EAN.
   await page.getByLabel('EAN lido').fill('NAO-EXISTE-123');
+  await page.getByRole('button', { name: 'Conferir', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Não achamos este código como EAN nem como SKU.' })).toBeVisible();
+  expect(await unidadeNoBanco(d.id)).toMatchObject({ recebido: null, tipo: 'DESCONHECIDO' });
+  // O EAN só de dígitos que ninguém tem: o aviso de sempre.
+  await page.getByLabel('EAN lido').fill('7890000000001');
   await page.getByRole('button', { name: 'Conferir', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Diferente do esperado: produto fora do cadastro' })).toBeVisible();
   expect(await unidadeNoBanco(d.id)).toMatchObject({ recebido: null, tipo: 'EAN' });
@@ -193,7 +198,12 @@ for (const fluxo of [1, 2] as const) {
     await expect(page.getByText('Somado: Carregador turbo de teste (2).')).toBeVisible();
     await campo.fill('PRODUTO-QUE-NAO-EXISTE');
     await page.getByRole('button', { name: 'Somar', exact: true }).click();
-    // Nem EAN nem SKU de ninguém: o mesmo de sempre, pede a descrição do produto sem cadastro.
+    // Nem EAN nem SKU de ninguém (não é só dígitos): recusado, não vira item sem cadastro.
+    await expect(page.getByRole('alert').filter({ hasText: 'Não achamos este código como EAN nem como SKU.' })).toBeVisible();
+    await expect(page.getByText('não está no cadastro. Escreva uma descrição curta do produto.')).toHaveCount(0);
+    await campo.fill('7890000000009');
+    await page.getByRole('button', { name: 'Somar', exact: true }).click();
+    // EAN só de dígitos sem cadastro: o de sempre, pede a descrição.
     await expect(page.getByText('não está no cadastro. Escreva uma descrição curta do produto.')).toBeVisible();
     await semRolagemLateral(page);
     const itens = await comBanco((db) => db.select({ produtoId: itensRetiradaFull.produtoId, quantidade: itensRetiradaFull.quantidade }).from(itensRetiradaFull).where(eq(itensRetiradaFull.retiradaId, r.id)));
@@ -234,7 +244,8 @@ test('Retirada do Full: o SKU que casa com dois produtos mostra a lista; escolhe
 
 test('pacote desconhecido (E32): o SKU acha o produto no cadastro; com dois produtos mostra a lista; o EAN sem cadastro continua valendo', async ({ page }) => {
   const sku = codigoUnico('SKUP');
-  await comBanco((db) => criarProdutoTeste(db, { sku, ean: `78${String(Date.now()).slice(-9)}01`, descricao: 'Fone da Shopee por SKU' }));
+  const eanDoFone = `78${String(Date.now()).slice(-9)}01`;
+  await comBanco((db) => criarProdutoTeste(db, { sku, ean: eanDoFone, descricao: 'Fone da Shopee por SKU' }));
   const skuRepetido = codigoUnico('DUPP');
   await criarSkuRepetido(skuRepetido);
   const rastreio = codigoUnico('PRDS');
@@ -262,6 +273,16 @@ test('pacote desconhecido (E32): o SKU acha o produto no cadastro; com dois prod
   const linhas = page.getByTestId('produto-informado');
   await expect(linhas.nth(0)).toContainText('Fone da Shopee por SKU');
   await expect(linhas.nth(0)).toContainText(`SKU ${sku}`);
+  // O mesmo produto lido agora pelo EAN soma na mesma linha (não vira duas).
+  await campo.fill(eanDoFone);
+  await lista.getByRole('button', { name: 'Adicionar' }).click();
+  await expect(linhas).toHaveCount(1);
+  await expect(linhas.nth(0).getByRole('textbox')).toHaveValue('2');
+  // Texto que não é EAN nem SKU de ninguém não entra.
+  await campo.fill('SKU-QUE-NAO-EXISTE');
+  await lista.getByRole('button', { name: 'Adicionar' }).click();
+  await expect(lista.getByRole('alert').filter({ hasText: 'Não achamos este código como EAN nem como SKU.' })).toBeVisible();
+  await expect(linhas).toHaveCount(1);
 
   await campo.fill(skuRepetido);
   await lista.getByRole('button', { name: 'Adicionar' }).click();
@@ -281,11 +302,13 @@ test('pacote desconhecido (E32): o SKU acha o produto no cadastro; com dois prod
   await expect(page.getByRole('status').or(page.getByRole('alert')).first()).toBeVisible({ timeout: 15_000 });
   await expect
     .poll(async () => comBanco(async (db) => (await db.select({ sku: itensDevolucao.sku }).from(itensDevolucao).innerJoin(devolucoes, eq(devolucoes.id, itensDevolucao.devolucaoId)).where(eq(devolucoes.rastreio, rastreio))).map((u) => u.sku).sort()))
-    .toEqual([sku, skuRepetido.toUpperCase(), 'EAN 7890000000009'].sort());
+    .toEqual([sku, sku, skuRepetido.toUpperCase(), 'EAN 7890000000009'].sort());
   const evento = await comBanco(async (db) => {
     const [d] = await db.select({ id: devolucoes.id }).from(devolucoes).where(eq(devolucoes.rastreio, rastreio));
     const [e] = await db.select({ dados: eventosHistorico.dados }).from(eventosHistorico).where(eq(eventosHistorico.entidadeId, d.id));
     return e.dados as { produtos: { codigoUsado: string }[] };
   });
   expect(evento.produtos.map((p) => p.codigoUsado)).toEqual(['SKU', 'SKU', 'EAN']);
+  // O produto lido por SKU e depois por EAN virou uma linha de 2 unidades.
+  expect((await comBanco((db) => db.select({ sku: itensDevolucao.sku }).from(itensDevolucao).innerJoin(devolucoes, eq(devolucoes.id, itensDevolucao.devolucaoId)).where(eq(devolucoes.rastreio, rastreio)))).filter((u) => u.sku === sku)).toHaveLength(2);
 });

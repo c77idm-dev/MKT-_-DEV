@@ -2,6 +2,7 @@ import { and, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { devolucoes, eventosHistorico, evidencias, itensDevolucao } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { tipoDaLeitura } from '@/modules/catalogo/leitura-codigo';
 import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import { exigirTransicao } from '@/modules/devolucoes/transicoes';
 import { exigirTransicaoItem } from '@/modules/devolucoes/transicoes-item';
@@ -78,7 +79,7 @@ export async function finalizarConferencia(
         destino: item.destino,
         motivo: item.motivo,
         // (extra) Bipar pelo EAN ou pelo SKU: qual código foi usado na leitura (linhas antigas sem o tipo valem EAN).
-        ...(item.eanLido !== null ? { codigoUsado: item.codigoLidoTipo === 'SKU' ? 'SKU' : 'EAN', codigoLido: item.eanLido } : {}),
+        ...(item.eanLido !== null ? { codigoUsado: tipoDaLeitura(item), codigoLido: item.eanLido } : {}),
       },
     });
   }

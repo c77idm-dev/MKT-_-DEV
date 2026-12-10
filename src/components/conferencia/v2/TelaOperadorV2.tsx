@@ -94,7 +94,7 @@ async function larguraDaFoto(arquivo: Blob): Promise<number | null> {
 
 function leituraInicial(i: ItemConferencia): ResultadoEan | null {
   if (!i.eanLido) return null;
-  const pelaSku = i.codigoUsado === 'SKU' ? ({ codigoUsado: 'SKU' } as const) : {};
+  const pelaSku = i.codigoUsado === 'SKU' || i.codigoUsado === 'DESCONHECIDO' ? ({ codigoUsado: i.codigoUsado } as const) : {};
   return i.divergente
     ? { situacao: 'diverge', produtoRecebido: i.produtoRecebido, sugerirMotivo: 'DIVERGENTE', ...pelaSku }
     : { situacao: 'confere', produtoRecebido: i.produtoRecebido, sugerirMotivo: null, ...pelaSku };

@@ -9,6 +9,7 @@ import type { ItemConferencia } from '@/modules/conferencia/leitura';
 import type { EntradaItem } from '@/modules/conferencia/regras';
 import { DESCRICAO_EVIDENCIA, type TipoEvidencia } from '@/modules/midia/dominio';
 import type { EstadoSlot, FotoExtra } from './estadoSlot';
+import { MENSAGEM_CODIGO_DESCONHECIDO } from '@/modules/catalogo/leitura-codigo';
 import { DICA_EAN_OU_SKU, EscolhaDoProduto } from './EscolhaDoProduto';
 import { FotosAvaria } from './FotosAvaria';
 import { LeitorCodigo } from './LeitorCodigo';
@@ -25,6 +26,7 @@ function textoDaLeitura(ean: ResultadoEan): string {
     case 'sem_referencia':
       return 'O produto esperado não tem EAN no cadastro: confira pela descrição.';
     case 'diverge':
+      if (ean.codigoUsado === 'DESCONHECIDO') return `${MENSAGEM_CODIGO_DESCONHECIDO} Sugerimos Estoque Problema com o motivo Divergente.`;
       return `Diferente do esperado: ${ean.produtoRecebido ? `${ean.produtoRecebido.sku} · ${ean.produtoRecebido.descricao}` : 'produto fora do cadastro'}. Sugerimos Estoque Problema com o motivo Divergente.`;
   }
 }

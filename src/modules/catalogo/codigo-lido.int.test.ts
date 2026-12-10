@@ -1,8 +1,9 @@
+import { sql as sqlDrizzle } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { produtos } from '@/db/schema';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarProdutoTeste } from '../../../tests/helpers/fabricas';
-import { resolverCodigoLido } from './codigo-lido';
+import { eanLidoDeVerdadeSql, resolverCodigoLido } from './codigo-lido';
 
 // (extra) Bipar pelo EAN ou pelo SKU: a função de domínio que resolve o código lido.
 const { db, sql } = criarDbTeste();
@@ -104,5 +105,15 @@ describe('resolverCodigoLido', () => {
     // Escolha mandada para um código que não tem lista: só vale se for o próprio produto achado.
     expect(await resolverCodigoLido(db, 'CABO-02', { tipo: 'catalogo' }, foneId)).toEqual({ tipo: 'escolha_invalida' });
     expect(await resolverCodigoLido(db, 'CABO-02', { tipo: 'catalogo' }, caboId)).toMatchObject({ tipo: 'achou', produto: { id: caboId } });
+  });
+});
+
+describe('eanLidoDeVerdadeSql', () => {
+  it('só devolve o texto lido quando a leitura foi um EAN (tipo EAN ou vazio); SKU e desconhecido viram nulo', async () => {
+    const valor = async (tipo: string | null) => {
+      const linhas = await db.execute(sqlDrizzle`select ${eanLidoDeVerdadeSql(sqlDrizzle`'TEXTO'::text`, sqlDrizzle`${tipo}::text`)} as v`);
+      return (linhas as unknown as { v: string | null }[])[0].v;
+    };
+    expect([await valor('EAN'), await valor(null), await valor('SKU'), await valor('DESCONHECIDO')]).toEqual(['TEXTO', 'TEXTO', null, null]);
   });
 });

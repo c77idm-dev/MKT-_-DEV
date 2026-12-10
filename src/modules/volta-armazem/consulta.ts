@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, notInArray, sql, type AnyColumn, type SQL } 
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, itensDevolucao, itensRetiradaFull, produtos, retiradasFull } from '@/db/schema';
+import { eanLidoDeVerdadeSql } from '@/modules/catalogo/codigo-lido';
 import { devolucaoNoEscopo, retiradaNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
 import { SITUACAO_RETIRADA, situacaoDaUnidade, type LinhaVolta, type Periodo } from './dominio';
@@ -61,8 +62,10 @@ export async function listarVoltaAoArmazem(db: DbOuTx, escopo: Escopo, p: Period
   const ordem = opcoes.ordem === 'desc' ? desc : asc;
   const recebido = alias(produtos, 'produto_recebido');
   const esperado = alias(produtos, 'produto_esperado');
-  // (extra) EAN lido que não está no cadastro (sem produto recebido): a unidade não é mostrada como o produto da venda.
-  const eanForaDoCadastro = sql`(${itensDevolucao.eanLido} is not null and ${itensDevolucao.produtoRecebidoId} is null)`;
+  // (extra) Código lido que não está no cadastro (sem produto recebido): a unidade não é mostrada como o produto da venda.
+  // A leitura pelo SKU não entra aqui (ver leitura-codigo.ts): o SKU lido é o da própria unidade e vai para a coluna SKU.
+  const eanForaDoCadastro = sql`(${itensDevolucao.eanLido} is not null and ${itensDevolucao.produtoRecebidoId} is null and ${itensDevolucao.codigoLidoTipo} is distinct from 'SKU')`;
+  const eanDeVerdade = eanLidoDeVerdadeSql(itensDevolucao.eanLido, itensDevolucao.codigoLidoTipo);
   const consultaUnidades = db
     .select({
       id: itensDevolucao.id,
@@ -71,10 +74,10 @@ export async function listarVoltaAoArmazem(db: DbOuTx, escopo: Escopo, p: Period
       status: itensDevolucao.status,
       // O SKU da venda só vale sem produto recebido (como na lista consolidada).
       sku: sql<string>`case when ${eanForaDoCadastro} then '' else coalesce(${recebido.sku}, ${itensDevolucao.sku}) end`,
-      descricao: sql<string>`case when ${eanForaDoCadastro} then 'Sem cadastro (EAN lido: ' || ${itensDevolucao.eanLido} || ')'
+      descricao: sql<string>`case when ${eanForaDoCadastro} then 'Sem cadastro (' || case when ${itensDevolucao.codigoLidoTipo} = 'DESCONHECIDO' then 'código' else 'EAN' end || ' lido: ' || ${itensDevolucao.eanLido} || ')'
         else coalesce(${recebido.descricao}, ${esperado.descricao}, '') end`,
-      // (extra) O SKU lido (bipar pelo SKU) fica em ean_lido, mas não é um EAN: a coluna EAN mostra o do cadastro.
-      ean: sql<string | null>`coalesce(case when ${itensDevolucao.codigoLidoTipo} = 'SKU' then null else ${itensDevolucao.eanLido} end, ${recebido.ean}, ${esperado.ean})`,
+      // (extra) A coluna EAN mostra o EAN lido de verdade ou o do cadastro, nunca um SKU lido.
+      ean: sql<string | null>`coalesce(${eanDeVerdade}, ${recebido.ean}, ${esperado.ean})`,
       serial: itensDevolucao.serial,
     })
     .from(itensDevolucao)

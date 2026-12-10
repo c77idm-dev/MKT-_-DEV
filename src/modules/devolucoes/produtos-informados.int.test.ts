@@ -324,6 +324,14 @@ describe('produtos informados pelo SKU', () => {
     expect(b.id).not.toBe(a.id);
   });
 
+  it('texto que não é EAN nem SKU de ninguém é recusado, e nada é criado; o EAN só de dígitos sem cadastro segue valendo', async () => {
+    const empresa = await empresaPadraoTeste(db);
+    await expect(criarNaoIdentificada(db, 'BRSKU0000004', operador, empresa, AGORA, null, itens([{ ean: 'CABO-99', quantidade: 1 }]))).rejects.toThrow('Não achamos este código como EAN nem como SKU.');
+    expect(await db.select().from(devolucoes)).toHaveLength(0);
+    const criada = await criarNaoIdentificada(db, 'BRSKU0000005', operador, empresa, AGORA, null, itens([{ ean: '7890000000009', quantidade: 1 }]));
+    expect((await unidades(criada.id)).map((u) => u.sku)).toEqual(['EAN 7890000000009']);
+  });
+
   it('descricaoDoCodigo (a lista da tela): EAN igual a hoje; SKU diz o produto; dois produtos devolvem a lista', async () => {
     const [a] = await db
       .insert(produtos)
@@ -335,6 +343,8 @@ describe('produtos informados pelo SKU', () => {
     expect(await descricaoDoCodigo(db, EAN_FONE)).toEqual({ tipo: 'achou', codigoUsado: 'EAN', ean: EAN_FONE, sku: 'FONE-01', descricao: 'Fone Bluetooth' });
     expect(await descricaoDoCodigo(db, ' fone-01 ')).toMatchObject({ tipo: 'achou', codigoUsado: 'SKU', sku: 'FONE-01', descricao: 'Fone Bluetooth' });
     expect(await descricaoDoCodigo(db, '7890000000009')).toEqual({ tipo: 'nao_achou' });
+    // Não é só dígitos e não é EAN nem SKU de ninguém (um SKU digitado errado): não vira "sem cadastro".
+    expect(await descricaoDoCodigo(db, 'cabo-99')).toEqual({ tipo: 'desconhecido' });
     const varios = await descricaoDoCodigo(db, 'DUP-1');
     expect(varios.tipo).toBe('varios');
     expect(await descricaoDoCodigo(db, 'DUP-1', a.id)).toMatchObject({ tipo: 'achou', codigoUsado: 'SKU', sku: 'dup-1' });

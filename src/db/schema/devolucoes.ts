@@ -146,8 +146,10 @@ export const itensDevolucao = pgTable(
     produtoRecebidoId: uuid('produto_recebido_id').references(() => produtos.id, { onDelete: 'set null' }),
     eanLido: text('ean_lido'),
     /**
-     * (extra) Bipar pelo EAN ou pelo SKU: qual código foi usado na última leitura ('EAN' ou 'SKU'). Vazio sem leitura; as
-     * linhas antigas ficam vazias e são tratadas como EAN. Com 'SKU', `ean_lido` guarda o SKU lido (não é um EAN).
+     * (extra) Bipar pelo EAN ou pelo SKU: o que a última leitura foi ('EAN', 'SKU' ou 'DESCONHECIDO'). Vazio sem leitura; as
+     * linhas antigas ficam vazias e valem EAN. Com 'SKU' ou 'DESCONHECIDO', `ean_lido` guarda o texto lido e NÃO é um EAN:
+     * quem lê `ean_lido` para algo que supõe EAN usa os auxiliares de `modules/catalogo/leitura-codigo.ts` (`eanLidoDeVerdade`,
+     * `skuLido`) ou, em SQL, `eanLidoDeVerdadeSql` (`modules/catalogo/codigo-lido.ts`).
      */
     codigoLidoTipo: text('codigo_lido_tipo'),
     /** O "Lote" da Foto 4 (não confundir com o lote de remessa da Fase 5). */

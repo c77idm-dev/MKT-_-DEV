@@ -88,7 +88,7 @@ export function leituraDoCodigo(u: {
   divergente: boolean;
   descricao: string | null;
   /** (extra) Lido pelo SKU: o SKU do produto esperado confere mesmo sem EAN de referência. */
-  codigoUsado?: 'EAN' | 'SKU' | null;
+  codigoUsado?: 'EAN' | 'SKU' | 'DESCONHECIDO' | null;
 }): LeituraCodigo {
   if (u.eanLido === null) return 'nao_lido';
   if (u.descricao === null) return 'sem_referencia';
@@ -115,8 +115,8 @@ export type UnidadeDossie = {
   descricao: string | null;
   eanEsperado: string | null;
   eanLido: string | null;
-  /** (extra) 'SKU' quando a leitura foi pelo SKU (então `eanLido` é o SKU lido). */
-  codigoUsado?: 'EAN' | 'SKU' | null;
+  /** (extra) 'SKU' ou 'DESCONHECIDO' quando o que foi lido não é um EAN (então `eanLido` é o texto lido). */
+  codigoUsado?: 'EAN' | 'SKU' | 'DESCONHECIDO' | null;
   divergente: boolean;
   produtoRecebido: { sku: string; descricao: string } | null;
   serial: string | null;

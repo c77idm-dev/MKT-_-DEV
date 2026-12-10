@@ -289,12 +289,13 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
 export async function descricaoDoEanAcao(
   ean: string,
   escolhidoId?: string,
-): Promise<{ descricao: string | null; sku: string | null; codigoUsado?: 'SKU'; candidatos?: ProdutoCandidato[]; escolhaInvalida?: true }> {
+): Promise<{ descricao: string | null; sku: string | null; codigoUsado?: 'SKU'; candidatos?: ProdutoCandidato[]; escolhaInvalida?: true; desconhecido?: true }> {
   await exigirPermissao('operar_devolucoes');
   // (extra) O campo aceita o EAN ou o SKU: pelo EAN a resposta é a de sempre; pelo SKU diz o produto; dois produtos, a lista.
   const r = await descricaoDoCodigo(obterDb(), String(ean).slice(0, 100), typeof escolhidoId === 'string' ? escolhidoId : undefined);
   if (r.tipo === 'varios') return { descricao: null, sku: null, candidatos: r.candidatos };
   if (r.tipo === 'escolha_invalida') return { descricao: null, sku: null, escolhaInvalida: true };
+  if (r.tipo === 'desconhecido') return { descricao: null, sku: null, desconhecido: true };
   if (r.tipo === 'achou') return { descricao: r.descricao, sku: r.sku, ...(r.codigoUsado === 'SKU' ? { codigoUsado: 'SKU' as const } : {}) };
   return { descricao: null, sku: null };
 }

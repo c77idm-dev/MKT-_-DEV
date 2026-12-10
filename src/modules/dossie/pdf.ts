@@ -495,7 +495,7 @@ async function montar(
     if (!ausente) {
       const leitura = leituraDoCodigo(u);
       e.campo(
-        u.codigoUsado === 'SKU' ? 'SKU lido (etiqueta EAN não lida)' : 'Código de barras lido',
+        u.codigoUsado === 'SKU' ? 'Lido pelo SKU' : u.codigoUsado === 'DESCONHECIDO' ? 'Código lido (não reconhecido)' : 'Código de barras lido',
         u.eanLido ? `${u.eanLido} · ${ROTULO_LEITURA[leitura]}` : `${ROTULO_LEITURA[leitura]} (produto confirmado sem leitura)`,
       );
       if (u.divergente && u.produtoRecebido) e.campo('Produto recebido', `${u.produtoRecebido.sku} · ${u.produtoRecebido.descricao}`);

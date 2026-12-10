@@ -2,6 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, empresas, evidencias, itensDevolucao, produtos, usuarios } from '@/db/schema';
+import { tipoDaLeitura } from '@/modules/catalogo/leitura-codigo';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { exigirAcessoDevolucaoPorCodigo } from '@/modules/empresas/acesso';
@@ -26,7 +27,7 @@ export type ItemConferencia = {
   validade: string | null;
   eanLido: string | null;
   /** (extra) Qual código foi usado na leitura: com 'SKU', `eanLido` guarda o SKU lido. Sem leitura, nulo; linhas antigas valem EAN. */
-  codigoUsado?: 'EAN' | 'SKU' | null;
+  codigoUsado?: 'EAN' | 'SKU' | 'DESCONHECIDO' | null;
   produtoRecebido: { sku: string; descricao: string } | null;
   /** Leu um EAN e o produto recebido não é o esperado. */
   divergente: boolean;
@@ -171,7 +172,7 @@ export async function obterConferencia(
     videoObrigatorio: config.videoObrigatorio,
     itens: linhas.map(({ produtoEsperadoId, produtoRecebidoId, recebidoSku, recebidoDescricao, codigoLidoTipo, ...item }) => ({
       ...item,
-      codigoUsado: item.eanLido === null ? null : codigoLidoTipo === 'SKU' ? ('SKU' as const) : ('EAN' as const),
+      codigoUsado: tipoDaLeitura({ eanLido: item.eanLido, codigoLidoTipo }),
       produtoRecebido: produtoRecebidoId && recebidoSku ? { sku: recebidoSku, descricao: recebidoDescricao ?? '' } : null,
       divergente: item.eanLido !== null && produtoRecebidoId !== produtoEsperadoId,
     })),

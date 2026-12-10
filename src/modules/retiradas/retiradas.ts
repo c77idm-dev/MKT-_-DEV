@@ -7,6 +7,7 @@ import { pode } from '@/modules/auth/permissoes';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { resolverCodigoLido, type ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
+import { MENSAGEM_CODIGO_DESCONHECIDO, pareceEan } from '@/modules/catalogo/leitura-codigo';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from '@/modules/devolucoes/codigo-interno';
 import { exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
@@ -320,6 +321,8 @@ export async function biparProduto(
     // Pelo EAN sem zeros à esquerda (como na conferência); o primeiro achado, em ordem fixa, vence. Só sem achar por EAN, pelo SKU.
     const lido = await resolverCodigoLido(tx, eanBruto, { tipo: 'catalogo' }, escolhidoId);
     if (lido.tipo === 'escolha_invalida') throw new ErroRetirada('Escolha um dos produtos da lista.');
+    // (extra) Só é EAN o texto que é só dígitos: o que não é nem EAN nem SKU de ninguém (um SKU digitado errado) não vira item.
+    if (lido.tipo === 'nao_achou' && !pareceEan(ean)) throw new ErroRetirada(MENSAGEM_CODIGO_DESCONHECIDO);
     if (lido.tipo === 'varios') return { tipo: 'escolher', codigo: eanBruto.trim().toUpperCase(), candidatos: lido.candidatos };
     const produto = lido.tipo === 'achou' ? lido.produto : null;
     const codigoUsado = lido.tipo === 'achou' ? lido.codigoUsado : 'EAN';

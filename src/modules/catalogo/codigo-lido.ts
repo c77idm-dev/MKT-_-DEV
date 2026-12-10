@@ -1,6 +1,7 @@
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq, inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { produtos } from '@/db/schema';
+import { normalizarSku } from './documentos';
 
 /**
  * (extra) Bipar pelo EAN ou pelo SKU: a etiqueta EAN às vezes vem estragada e não lê, mas o SKU bate. Esta é a única função
@@ -30,6 +31,14 @@ export type ResolucaoCodigo =
   /** A escolha mandada pela tela não está entre os candidatos deste código (nunca confiar no id vindo da tela). */
   | { tipo: 'escolha_invalida' };
 
+/**
+ * A expressão SQL de `eanLidoDeVerdade` (ver `leitura-codigo.ts`): `ean_lido` só quando a leitura foi um EAN. `eanLido` e `tipo`
+ * são as colunas (ou fragmentos `sql` com o alias da consulta).
+ */
+export function eanLidoDeVerdadeSql(eanLido: AnyColumn | SQL, tipo: AnyColumn | SQL): SQL<string | null> {
+  return sql<string | null>`(case when ${tipo} in ('SKU', 'DESCONHECIDO') then null else ${eanLido} end)`;
+}
+
 const COLUNAS = { id: produtos.id, sku: produtos.sku, ean: produtos.ean, descricao: produtos.descricao };
 const LIMITE_CANDIDATOS = 20;
 
@@ -56,19 +65,24 @@ async function resolverSemEscolha(db: DbOuTx, bruto: string, contexto: ContextoL
   const porEan = await acharPorEan(db, bruto, esperadoId);
   if (porEan) return { tipo: 'achou', codigoUsado: 'EAN', produto: porEan, esperado: porEan.id === esperadoId };
 
-  const sku = bruto.trim().toUpperCase();
+  const sku = normalizarSku(bruto);
   if (sku === '') return { tipo: 'nao_achou' };
 
-  if (contexto.tipo === 'item' && contexto.skuEsperado.trim().toUpperCase() === sku) {
+  // O SKU do item esperado vence a busca no cadastro (e a lista): é o caso do pedido, "o SKU bate certinho".
+  if (contexto.tipo === 'item' && normalizarSku(contexto.skuEsperado) === sku) {
     if (!contexto.produtoEsperadoId) return { tipo: 'achou', codigoUsado: 'SKU', produto: null, esperado: true };
     const [esperado] = await db.select(COLUNAS).from(produtos).where(eq(produtos.id, contexto.produtoEsperadoId));
     return { tipo: 'achou', codigoUsado: 'SKU', produto: esperado ?? null, esperado: true };
   }
 
+  // Todo SKU é gravado normalizado (`normalizarSku`: aparado, em maiúsculas) e é único: a busca é por igualdade e usa o índice
+  // único. A lista "vários" só aparece com dado inconsistente (SKU gravado fora do padrão, como "abc-1" e "ABC-1"): por isso
+  // também procura o texto como foi digitado e em minúsculas. Fica como proteção: nunca escolhemos sozinhos.
+  const formas = [...new Set([sku, bruto.trim(), bruto.trim().toLowerCase()])];
   const candidatos = await db
     .select(COLUNAS)
     .from(produtos)
-    .where(sql`upper(${produtos.sku}) = ${sku}`)
+    .where(inArray(produtos.sku, formas))
     .orderBy(asc(produtos.sku))
     .limit(LIMITE_CANDIDATOS);
   if (candidatos.length === 0) return { tipo: 'nao_achou' };

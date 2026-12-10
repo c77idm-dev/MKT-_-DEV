@@ -131,11 +131,18 @@ describe('registrarEan pelo SKU', () => {
     expect(await item(d.itens[0])).toMatchObject({ produtoRecebidoId: outroId, codigoLidoTipo: 'SKU' });
   });
 
-  it('código que não é EAN nem SKU de ninguém: igual a hoje (diverge, produto fora do cadastro), sem o campo novo', async () => {
+  it('EAN desconhecido (só dígitos): igual a hoje (diverge, produto fora do cadastro), gravado como EAN, sem o campo novo', async () => {
     const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
-    const r = await registrarEan(db, d.id, d.itens[0], 'QUALQUER-COISA', operador);
+    const r = await registrarEan(db, d.id, d.itens[0], '7890000000001', operador);
     expect(r).toEqual({ situacao: 'diverge', produtoRecebido: null, sugerirMotivo: 'DIVERGENTE' });
-    expect(await item(d.itens[0])).toMatchObject({ eanLido: 'QUALQUER-COISA', codigoLidoTipo: 'EAN', produtoRecebidoId: null });
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: '7890000000001', codigoLidoTipo: 'EAN', produtoRecebidoId: null });
+  });
+
+  it('SKU digitado errado (não é só dígitos, não existe): não é um EAN, não confirma o esperado, tipo DESCONHECIDO', async () => {
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
+    const r = await registrarEan(db, d.id, d.itens[0], 'cabo-99', operador);
+    expect(r).toEqual({ situacao: 'diverge', produtoRecebido: null, sugerirMotivo: 'DIVERGENTE', codigoUsado: 'DESCONHECIDO' });
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: 'CABO-99', codigoLidoTipo: 'DESCONHECIDO', produtoRecebidoId: null });
   });
 
   it('o texto que é EAN de um produto e SKU de outro vale como EAN', async () => {

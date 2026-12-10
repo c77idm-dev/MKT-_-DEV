@@ -3,6 +3,7 @@ import type { Db, DbOuTx } from '@/db/client';
 import { itensDevolucao, produtos } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { resolverCodigoLido, type ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
+import { pareceEan } from '@/modules/catalogo/leitura-codigo';
 import { ErroConferencia } from './erros';
 import { compararEan, validarItem, type EntradaItem } from './regras';
 import { exigirConferente } from './trava';
@@ -27,8 +28,11 @@ export type ResultadoEan = {
   situacao: 'confere' | 'diverge' | 'sem_referencia' | 'confirmado' | 'escolher';
   produtoRecebido: { sku: string; descricao: string } | null;
   sugerirMotivo: 'DIVERGENTE' | null;
-  /** (extra) Só aparece quando a leitura foi pelo SKU; a leitura por EAN continua sem o campo. */
-  codigoUsado?: 'SKU';
+  /**
+   * (extra) Só aparece quando a leitura foi pelo SKU ('SKU') ou o texto não é EAN nem SKU de ninguém ('DESCONHECIDO', só
+   * quando não é só dígitos); a leitura por EAN continua sem o campo.
+   */
+  codigoUsado?: 'SKU' | 'DESCONHECIDO';
   candidatos?: ProdutoCandidato[];
 };
 
@@ -88,6 +92,13 @@ export async function registrarEan(
         : compararEan({ esperado, lido, achado: r.produto });
       await tx.update(itensDevolucao).set({ eanLido: sku, codigoLidoTipo: 'SKU', produtoRecebidoId: c.produtoRecebidoId }).where(eq(itensDevolucao.id, itemId));
       return { situacao: c.situacao, produtoRecebido: await resumoProduto(tx, c.produtoRecebidoId), sugerirMotivo: c.sugerirMotivo, codigoUsado: 'SKU' };
+    }
+
+    // (extra) Texto que não é só dígitos e não é EAN nem SKU de ninguém (um SKU digitado errado): não é um EAN. Guarda o que foi
+    // lido como 'DESCONHECIDO', dá o aviso de produto errado e nunca confirma o esperado (o EAN desconhecido segue como sempre).
+    if (r.tipo === 'nao_achou' && !pareceEan(lido)) {
+      await tx.update(itensDevolucao).set({ eanLido: lido, codigoLidoTipo: 'DESCONHECIDO', produtoRecebidoId: null }).where(eq(itensDevolucao.id, itemId));
+      return { situacao: 'diverge', produtoRecebido: null, sugerirMotivo: 'DIVERGENTE', codigoUsado: 'DESCONHECIDO' };
     }
 
     const achado = r.tipo === 'achou' ? r.produto : null;

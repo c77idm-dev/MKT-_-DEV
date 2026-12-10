@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { MENSAGEM_CODIGO_DESCONHECIDO } from '@/modules/catalogo/leitura-codigo';
 import { DICA_EAN_OU_SKU, EscolhaDoProduto } from '@/components/conferencia/EscolhaDoProduto';
 import { LeitorCodigo } from '@/components/conferencia/LeitorCodigo';
 import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, ROTULO } from '@/components/estilos';
@@ -12,7 +13,7 @@ import { descricaoDoEanAcao } from './acoes';
 export const TITULO_DOS_PRODUTOS = 'Quais produtos vieram?';
 
 /** `escolhido` e `codigoUsado` (extra): o campo aceita o EAN ou o SKU; `escolhido` é o produto tocado na lista de um SKU repetido. */
-type Linha = { chave: number; ean: string; quantidade: string; descricao: string | null | undefined; escolhido: string; codigoUsado?: 'SKU' };
+type Linha = { chave: number; ean: string; quantidade: string; descricao: string | null | undefined; escolhido: string; codigoUsado?: 'SKU'; sku?: string };
 
 const SEM_ESPACOS = /\s+/g;
 
@@ -76,13 +77,28 @@ export function ProdutosDoPacote({
     void (escolhidoId ? descricaoDoEanAcao(lido, escolhidoId) : descricaoDoEanAcao(lido))
       .then((r) => {
         // (extra) O SKU casa com mais de um produto: a linha sai e a pessoa escolhe na lista (nunca escolhemos sozinhos).
+        if (r.desconhecido) {
+          setLinhas((atual) => atual.filter((l) => l.chave !== chave));
+          setAviso(MENSAGEM_CODIGO_DESCONHECIDO);
+          return;
+        }
         if (r.candidatos || r.escolhaInvalida) {
           setLinhas((atual) => atual.filter((l) => l.chave !== chave));
           if (r.candidatos) setEscolha({ codigo: lido, candidatos: r.candidatos });
           else setAviso('Escolha um dos produtos da lista.');
           return;
         }
-        setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, descricao: r.descricao, ...(r.codigoUsado ? { codigoUsado: r.codigoUsado } : {}) } : l)));
+        // (extra) O mesmo produto lido uma vez pelo EAN e outra pelo SKU soma na mesma linha (não vira duas).
+        setLinhas((atual) => {
+          const nova = atual.find((l) => l.chave === chave);
+          if (!nova) return atual;
+          const outra = r.sku ? atual.find((l) => l.chave !== chave && l.sku === r.sku) : undefined;
+          if (outra) {
+            const soma = Math.min(LIMITE_QUANTIDADE_INFORMADA, (Number(outra.quantidade) || 0) + (Number(nova.quantidade) || 1));
+            return atual.filter((l) => l.chave !== chave).map((l) => (l.chave === outra.chave ? { ...l, quantidade: String(soma) } : l));
+          }
+          return atual.map((l) => (l.chave === chave ? { ...l, descricao: r.descricao, ...(r.sku ? { sku: r.sku } : {}), ...(r.codigoUsado ? { codigoUsado: r.codigoUsado } : {}) } : l));
+        });
       })
       .catch(() => setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, descricao: null } : l))));
     if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches) campoEan.current?.focus();

@@ -7,6 +7,7 @@ import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import type { ResultadoEan } from '@/modules/conferencia/itens';
 import type { ItemConferencia } from '@/modules/conferencia/leitura';
 import type { EntradaItemV2 } from '@/modules/conferencia/regras-v2';
+import { MENSAGEM_CODIGO_DESCONHECIDO, rotuloDoCodigoLido } from '@/modules/catalogo/leitura-codigo';
 import { DICA_EAN_OU_SKU, EscolhaDoProduto } from '../EscolhaDoProduto';
 import { LeitorCodigo } from '../LeitorCodigo';
 
@@ -21,6 +22,7 @@ function textoDaLeitura(ean: ResultadoEan): string {
     case 'sem_referencia':
       return 'O produto esperado não tem EAN no cadastro: confira pela descrição.';
     case 'diverge':
+      if (ean.codigoUsado === 'DESCONHECIDO') return `${MENSAGEM_CODIGO_DESCONHECIDO} Anote na observação; o Gestor decide.`;
       return `Diferente do esperado: ${ean.produtoRecebido ? `${ean.produtoRecebido.sku} · ${ean.produtoRecebido.descricao}` : 'produto fora do cadastro'}. Anote na observação; o Gestor decide.`;
   }
 }
@@ -137,7 +139,7 @@ export function UnidadeV2({ item, valor, ean, aoMudar, aoSalvar, modo, alterada 
           ) : (
             item.eanLido && (
               <p className="text-sm text-texto-2">
-                {item.codigoUsado === 'SKU' ? 'SKU lido' : 'EAN lido'}: <span className="font-mono font-semibold text-texto">{item.eanLido}</span>
+                {rotuloDoCodigoLido(item.codigoUsado)}: <span className="font-mono font-semibold text-texto">{item.eanLido}</span>
               </p>
             )
           )}

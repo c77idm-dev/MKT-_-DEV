@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { produtos } from '@/db/schema';
 import { resolverCodigoLido, type CodigoUsado, type ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
+import { MENSAGEM_CODIGO_DESCONHECIDO, pareceEan } from '@/modules/catalogo/leitura-codigo';
 import { mensagemLimiteUnidades } from './criar';
 import { LIMITE_QUANTIDADE_INFORMADA, LIMITE_UNIDADES_DEVOLUCAO } from './dominio';
 import { ErroDevolucao } from './erros';
@@ -62,6 +63,8 @@ export async function resolverProdutosInformados(db: DbOuTx, itens: ProdutoInfor
     const r = await resolverCodigoLido(db, item.ean, { tipo: 'catalogo' }, item.produtoEscolhidoId);
     if (r.tipo === 'escolha_invalida') throw new ErroDevolucao('Escolha um dos produtos da lista.');
     if (r.tipo === 'varios') throw new ErroDevolucao(`O SKU ${item.ean} serve para mais de um produto: escolha qual na lista.`);
+    // (extra) Só é EAN o texto que é só dígitos: o que não é nem EAN nem SKU de ninguém (um SKU digitado errado) não entra.
+    if (r.tipo === 'nao_achou' && !pareceEan(item.ean)) throw new ErroDevolucao(MENSAGEM_CODIGO_DESCONHECIDO);
     const produto = r.tipo === 'achou' ? r.produto : null;
     resolvidos.push({
       ...item,
@@ -103,6 +106,8 @@ export type DescricaoDoCodigo =
   | { tipo: 'achou'; codigoUsado: CodigoUsado; ean: string; sku: string; descricao: string }
   | { tipo: 'varios'; candidatos: ProdutoCandidato[] }
   | { tipo: 'nao_achou' }
+  /** (extra) Não é só dígitos e não é EAN nem SKU de ninguém: a tela avisa e a linha não entra. */
+  | { tipo: 'desconhecido' }
   | { tipo: 'escolha_invalida' };
 
 export async function descricaoDoCodigo(db: DbOuTx, bruto: string, escolhidoId?: string): Promise<DescricaoDoCodigo> {
@@ -111,5 +116,6 @@ export async function descricaoDoCodigo(db: DbOuTx, bruto: string, escolhidoId?:
   const r = await resolverCodigoLido(db, ean, { tipo: 'catalogo' }, escolhidoId);
   if (r.tipo === 'varios') return { tipo: 'varios', candidatos: r.candidatos };
   if (r.tipo === 'achou' && r.produto) return { tipo: 'achou', codigoUsado: r.codigoUsado, ean, sku: r.produto.sku, descricao: r.produto.descricao };
-  return r.tipo === 'escolha_invalida' ? { tipo: 'escolha_invalida' } : { tipo: 'nao_achou' };
+  if (r.tipo === 'escolha_invalida') return { tipo: 'escolha_invalida' };
+  return pareceEan(ean) ? { tipo: 'nao_achou' } : { tipo: 'desconhecido' };
 }

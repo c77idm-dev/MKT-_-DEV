@@ -116,6 +116,7 @@ export async function cadastrarProdutosDosAnuncios(
   // Como criarProduto e a planilha: liga os itens ainda não lidos de TODAS as devoluções com esses SKUs (dentro do savepoint).
   const skus = anuncios.map(([sku]) => sku);
   if (skus.length > 0) {
+    // `ean_lido` nulo = nenhuma leitura de qualquer tipo (EAN, SKU ou desconhecido): não é o "EAN de verdade" (leitura-codigo.ts).
     await tx
       .update(itensDevolucao)
       .set({ produtoEsperadoId: produtos.id })
@@ -126,7 +127,7 @@ export async function cadastrarProdutosDosAnuncios(
 }
 
 /**
- * Liga ao produto do mesmo SKU os itens desta devolução que ainda estão sem produto esperado e não foram lidos na bancada (um item lido com o catálogo vazio não vira divergente) (as devoluções sincronizadas
+ * Liga ao produto do mesmo SKU os itens desta devolução que ainda estão sem produto esperado e não foram lidos na bancada (`ean_lido` nulo = nenhuma leitura, de qualquer tipo; um item lido com o catálogo vazio não vira divergente) (as devoluções sincronizadas
  * antes dos produtos do ML ganham o vínculo na próxima sincronização). Não troca uma ligação que já existe.
  */
 export async function ligarItensSemProduto(tx: DbOuTx, devolucaoId: string): Promise<void> {

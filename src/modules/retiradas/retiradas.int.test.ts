@@ -18,7 +18,7 @@ import { processarFoto } from '@/modules/midia/processamento';
 import { autorizarEnvio, registrarRecebida, type MetadadosEnvio } from '@/modules/midia/recepcao';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
-import { listarRetiradas, obterRetirada } from './consultas';
+import { listarItensRetirada, listarRetiradas, obterRetirada } from './consultas';
 import { ErroRetirada } from './erros';
 import {
   alterarQuantidade,
@@ -404,6 +404,8 @@ describe('biparProduto pelo SKU', () => {
     expect(itens).toHaveLength(1);
     // O SKU não é um EAN: o item criado pelo SKU não guarda "EAN lido" (a planilha mostra o EAN do cadastro).
     expect(itens[0]).toMatchObject({ produtoId, quantidade: 3, eanLido: null });
+    // A tela mostra o EAN do cadastro no lugar do "EAN —".
+    expect((await listarItensRetirada(db, r.id)).map((i) => i.eanLido)).toEqual(['7891000000014']);
     const eventos = await listarEventos(db, 'retirada_full', r.id);
     const incluido = eventos.find((e) => e.acao === 'retirada_full_item_incluido');
     expect(incluido?.dados).toMatchObject({ produtoId, codigoUsado: 'SKU', codigo: 'CABO-02' });
@@ -432,9 +434,11 @@ describe('biparProduto pelo SKU', () => {
     expect((await itensDe(r.id)).map((i) => i.produtoId)).toEqual([cabo]);
   });
 
-  it('texto que não é EAN nem SKU de ninguém: igual a hoje (pede a descrição); vazio ou só espaços, recusado', async () => {
+  it('EAN desconhecido (só dígitos): igual a hoje, pede a descrição; texto que não é EAN nem SKU de ninguém é recusado e não vira item; vazio, recusado', async () => {
     const r = await criarRetirada(db, 'FULLNADA', operador, await empresaPadraoTeste(db));
-    expect(await biparProduto(db, r.id, 'NAO-EXISTE', null, operador)).toEqual({ tipo: 'pedir_descricao', ean: 'NAO-EXISTE' });
+    expect(await biparProduto(db, r.id, '7890000000009', null, operador)).toEqual({ tipo: 'pedir_descricao', ean: '7890000000009' });
+    await expect(biparProduto(db, r.id, 'NAO-EXISTE', null, operador)).rejects.toThrow(new ErroRetirada('Não achamos este código como EAN nem como SKU.'));
+    await expect(biparProduto(db, r.id, 'NAO-EXISTE', 'Capa', operador)).rejects.toThrow('Não achamos este código como EAN nem como SKU.');
     await expect(biparProduto(db, r.id, '   ', null, operador)).rejects.toThrow('Leia ou digite o código de barras (até 50 caracteres).');
     expect(await itensDe(r.id)).toHaveLength(0);
   });
