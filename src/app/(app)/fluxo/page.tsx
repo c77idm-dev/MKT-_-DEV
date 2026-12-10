@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { AlertasPainel, ALERTAS_NO_PAINEL } from '@/components/acabamento/AlertasPainel';
 import { AtalhoReputacao } from '@/components/AtalhoReputacao';
 import { BuscaAvancada } from '@/components/BuscaAvancada';
 import { EtapasCelular } from '@/components/EtapasCelular';
@@ -15,7 +14,6 @@ import { DivisaoEstoque } from '@/components/fiscal/DivisaoEstoque';
 import { CartaoLote } from '@/components/lotes/CartaoLote';
 import { obterDb } from '@/db';
 import { primeiroValor, type ParametrosBusca } from '@/lib/parametros';
-import { carregarAlertas } from '@/modules/acabamento/alertas';
 import { contagemParaDecidir } from '@/modules/analise/consultas';
 import { mensagemApagada } from '@/modules/apagadas/dominio';
 import { pode, type Acao } from '@/modules/auth/permissoes';
@@ -68,9 +66,8 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
   // (extra, E34) Tudo da empresa ativa (contrato §3.3); a coluna dos lotes continua reunindo as empresas.
   const escopo = await obterEscopo(usuario, primeiroValor(parametros.empresa));
   const db = obterDb();
-  const [quadro, alertas, afetamReputacao, paraDecidir] = await Promise.all([
+  const [quadro, afetamReputacao, paraDecidir] = await Promise.all([
     montarQuadro(db, escopo),
-    carregarAlertas(db, escopo),
     contarAfetamReputacao(db, escopo),
     contagemParaDecidir(db, escopo),
   ]);
@@ -120,7 +117,6 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
         </div>
       </div>
       {confirmacao && <MensagemSucesso texto={confirmacao} />}
-      <AlertasPainel alertas={alertas} limite={ALERTAS_NO_PAINEL} />
       {/* (extra) "Afetam a reputação · N" ao lado de "Filtros" (aprovado pelo usuário); some quando N = 0. Na Planilha (computador),
           a barra de ferramentas da própria planilha faz esse papel; no celular e no Quadro, fica a Busca Avançada. */}
       <div className={visao === 'planilha' ? 'md:hidden' : undefined}>

@@ -9,6 +9,7 @@ import type { DestinoEstoque, SituacaoNotaFiscal } from '@/modules/fiscal/domini
 import type { AfetaReputacao } from '@/modules/mercado-livre/dominio';
 import type { Canal, StatusDevolucao } from './dominio';
 import { POR_PAGINA_DEVOLUCOES, type FiltrosBusca } from './filtros';
+import { tituloDoAnuncioSql } from './nome-produto';
 import { normalizarRastreio } from './rastreio';
 import { condicaoAfetaReputacao } from './reputacao';
 import { selosDaDevolucao, type DadosSelo } from './selos';
@@ -23,7 +24,7 @@ export type ResumoDevolucao = {
   status: StatusDevolucao;
   rastreio: string | null;
   pedidos: string[];
-  /** Descrição do produto da unidade 1 (ou o SKU, se estiver fora do cadastro). */
+  /** Nome do produto da unidade 1: o do cadastro; sem ele, o título do anúncio do ML já guardado (extra); sem nenhum, o SKU. */
   produto: string | null;
   /** Foto do anúncio do ML do produto da unidade 1 (produtos do ML, extra); null sem foto. */
   fotoProduto?: string | null;
@@ -159,7 +160,7 @@ export async function buscarDevolucoes(db: DbOuTx, escopo: Escopo, filtros: Filt
       analisadaEm: devolucoes.analisadaEm,
       // Colunas qualificadas à mão: o drizzle omite o nome da tabela nas subconsultas correlacionadas e o "id" ficaria ambíguo.
       produto: sql<string | null>`(
-        select coalesce("produtos"."descricao", "itens_devolucao"."sku")
+        select coalesce("produtos"."descricao", ${tituloDoAnuncioSql(sql`"itens_devolucao"."sku"`, sql`"devolucoes"."pedidos_externos"`)}, "itens_devolucao"."sku")
         from "itens_devolucao"
         left join "produtos" on "produtos"."id" = "itens_devolucao"."produto_esperado_id"
         where "itens_devolucao"."devolucao_id" = "devolucoes"."id"

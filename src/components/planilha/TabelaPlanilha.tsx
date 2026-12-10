@@ -31,6 +31,7 @@ export function prepararLinha(l: Linha): DadosLinha {
     sku: primeiro ? (resto.length > 0 ? `${primeiro} +${resto.length}` : primeiro) : '—',
     skuPrimeiro: primeiro ?? null,
     skuExtras: resto.length,
+    produto: l.nomes[0] ?? null,
     quantidade: l.quantidade,
     etapa: l.etapa ? String(l.etapa) : '—',
     situacao: ROTULO_SITUACAO_PLANILHA[l.situacao],
@@ -39,7 +40,7 @@ export function prepararLinha(l: Linha): DadosLinha {
 }
 
 /**
- * (extra, E33) A planilha densa: Ref, Data, Tipo, Canal, Nota Fiscal, SKU (primeiro e "+N"), Qtd, Etapa e Status. Só a Data
+ * (extra, E33) A planilha densa: Ref, Data, Tipo, Canal, Nota Fiscal, SKU (primeiro e "+N"), Produto (extra: o nome do item do SKU mostrado), Qtd, Etapa e Status. Só a Data
  * ordena (alterna do mais novo para o mais antigo). Sem coluna de valor: o banco não guarda valor.
  */
 export function TabelaPlanilha({ atual, linhas, podeCorrigir }: { atual: ParametrosPlanilha; linhas: Linha[]; podeCorrigir: boolean }) {
@@ -47,7 +48,7 @@ export function TabelaPlanilha({ atual, linhas, podeCorrigir }: { atual: Paramet
   const proxima = crescente ? 'data_desc' : 'data_asc';
   return (
     <div className="overflow-x-auto rounded-xl border border-borda bg-superficie">
-      <table className="w-full min-w-[56rem] border-collapse text-sm">
+      <table className="w-full min-w-[68rem] border-collapse text-sm">
         <caption className="sr-only">Devoluções e retiradas do Full</caption>
         <thead className="border-b border-borda-forte bg-fundo text-texto-2">
           <tr>
@@ -74,6 +75,9 @@ export function TabelaPlanilha({ atual, linhas, podeCorrigir }: { atual: Paramet
             </th>
             <th scope="col" className={TH}>
               SKU
+            </th>
+            <th scope="col" className={`${TH} max-w-[16rem]`}>
+              Produto
             </th>
             <th scope="col" className={`${TH} text-right`}>
               Qtd

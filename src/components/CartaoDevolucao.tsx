@@ -31,9 +31,12 @@ export function CartaoDevolucao({ devolucao: d }: { devolucao: ResumoDevolucao }
         // Produtos do ML (extra): a foto do anúncio ao lado do nome. w-0 + min-w-full: a linha não alarga o cartão.
         <span className="flex w-0 min-w-full items-center gap-2.5">
           <FotoProduto url={d.fotoProduto} descricao={d.produto} />
-          <span className="min-w-0 break-words text-sm">
-            {d.produto}
-            {outras > 0 ? ` + ${outras} ${outras === 1 ? 'unidade' : 'unidades'}` : ''}
+          {/* (extra, 10/12) O nome numa linha só, cortado com "…"; o inteiro aparece ao passar o mouse. */}
+          <span className="flex min-w-0 flex-1 items-baseline gap-1 text-sm">
+            <span className="min-w-0 truncate" title={d.produto}>
+              {d.produto}
+            </span>
+            {outras > 0 && <span className="shrink-0">{`+ ${outras} ${outras === 1 ? 'unidade' : 'unidades'}`}</span>}
           </span>
         </span>
       ) : (

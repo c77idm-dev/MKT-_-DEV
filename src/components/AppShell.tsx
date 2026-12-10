@@ -3,7 +3,9 @@ import { iniciais } from '@/lib/iniciais';
 import { ROTULO_PERFIL } from '@/modules/auth/perfis';
 import { abasVisiveis } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import type { AlertaPainel } from '@/modules/acabamento/alertas';
 import type { Empresa } from '@/modules/empresas/tipos';
+import { BotaoAlertas } from './acabamento/BotaoAlertas';
 import { NavAbas } from './NavAbas';
 import { PilulaEmpresa } from './planilha/PilulaEmpresa';
 
@@ -18,14 +20,16 @@ type Props = {
   trocarEmpresa?: (empresaId: string) => void | Promise<void>;
   /** (extra) Origem do Bitbrain, passada pelo layout só com a entrada ligada; sem ela não há link. */
   urlBitbrain?: string | null;
+  /** (extra) Alertas do perfil, carregados no servidor pelo layout; `undefined` (perfil que não vê alertas) = sem botão "Alertas". */
+  alertas?: AlertaPainel[];
 };
 
 /** Casca da área logada. No celular a navegação vai para a barra fixa embaixo e o conteúdo ganha respiro (espaco-barra). */
-export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarEmpresa, urlBitbrain }: Props) {
+export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarEmpresa, urlBitbrain, alertas }: Props) {
   const abas = abasVisiveis(usuario.perfil).map(({ rotulo, href }) => ({ rotulo, href }));
   return (
     <div className="min-h-screen bg-fundo">
-      <header className="flex items-center gap-x-3 gap-y-3 md:gap-x-6 border-b border-borda bg-superficie px-4 py-2.5 sm:px-8 md:flex-wrap md:py-3">
+      <header className="relative flex items-center gap-x-3 gap-y-3 md:gap-x-6 border-b border-borda bg-superficie px-4 py-2.5 sm:px-8 md:flex-wrap md:py-3">
         <div className="flex shrink-0 items-center gap-2.5">
           <span aria-hidden="true" className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-acao">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#13201d" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -42,6 +46,7 @@ export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarE
           <NavAbas abas={abas} />
         </div>
         <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3 md:ml-0">
+          {alertas ? <BotaoAlertas alertas={alertas} /> : null}
           {ativa ? (
             <PilulaEmpresa
               empresas={(empresas ?? [ativa]).map(({ id, nome }) => ({ id, nome }))}

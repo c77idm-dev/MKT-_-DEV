@@ -50,7 +50,7 @@ export function BarraPlanilha({
             type="search"
             defaultValue={atual.q ?? ''}
             maxLength={BUSCA_TAMANHO_MAXIMO}
-            placeholder="Buscar por ref, NF, SKU, pedido ou rastreio"
+            placeholder="Buscar por ref, NF, SKU, produto, pedido ou rastreio"
             autoComplete="off"
             className={`${CAMPO} pl-10`}
           />

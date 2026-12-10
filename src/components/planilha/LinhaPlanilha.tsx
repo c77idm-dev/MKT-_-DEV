@@ -18,6 +18,8 @@ export type DadosLinha = {
   /** O primeiro SKU e quantos mais a linha tem (o texto junto fica em `sku`). */
   skuPrimeiro: string | null;
   skuExtras: number;
+  /** (extra) Nome do produto do SKU mostrado; null = sem nome (a célula mostra "—"). */
+  produto: string | null;
   cor: CorPonto;
 };
 
@@ -66,6 +68,9 @@ export function LinhaPlanilha({ linha, podeCorrigir }: { linha: DadosLinha; pode
         ) : (
           linha.sku
         )}
+      </td>
+      <td className="max-w-[16rem] truncate px-2 py-3" title={linha.produto ?? undefined}>
+        {linha.produto ?? '—'}
       </td>
       <td className={`${TD} text-right tabular-nums`}>{linha.quantidade}</td>
       <td className={`${TD} text-center`}>{linha.etapa}</td>
