@@ -9,7 +9,7 @@ test('o manifesto e os ícones PNG do app instalável respondem sem login', asyn
     short_name: 'Devoluções',
     display: 'standalone',
     start_url: '/fluxo',
-    theme_color: '#0F766E',
+    theme_color: '#C97A2E',
     background_color: '#F2F4F3',
   });
   for (const tamanho of [192, 512]) {
@@ -23,6 +23,6 @@ test('o manifesto e os ícones PNG do app instalável respondem sem login', asyn
 test('a tela de login cabe no celular e traz a cor do tema e o manifesto', async ({ page }) => {
   await page.goto('/login');
   await semRolagemLateral(page);
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0F766E');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#C97A2E');
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', /manifest\.webmanifest/);
 });

@@ -35,7 +35,7 @@ export default async function PaginaLogin({ searchParams }: { searchParams: Prom
           <div className="flex flex-col gap-3 md:mx-auto md:w-full md:max-w-[380px] md:gap-4">
             <MarcaLogin urlBitbrain={urlBitbrain} />
             <p className="text-2xl font-bold md:text-4xl">Devoluções</p>
-            {/* destaque-suave sobre #0F766E: 4,75:1 (a legenda do código de barras usa a mesma cor). */}
+            {/* destaque-suave sobre bg-destaque (#a35e1c): 4,6:1 (a legenda do código de barras usa a mesma cor). */}
             <p className="max-w-[30ch] text-[15px] leading-snug text-destaque-suave md:text-lg">
               Recebimento, conferência, NF e remessas num só lugar.
             </p>
