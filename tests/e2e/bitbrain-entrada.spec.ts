@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { passesBitbrainUsados, usuarios } from '../../src/db/schema';
 import { comBanco, ehCelular, entrarComo, semRolagemLateral } from './apoio';
 import { SEGREDO_PASSE_E2E, URL_E2E, URL_ENTRADA_BITBRAIN_E2E, USUARIOS_E2E } from './dados';
@@ -35,6 +35,9 @@ async function foto(page: Page, nome: string) {
   mkdirSync(CAPTURAS, { recursive: true });
   await page.screenshot({ path: `${CAPTURAS}/${nome}.png`, fullPage: true });
 }
+
+// O service worker do PWA atende as navegações e esconde o redirecionamento do `page.route`: sem ele, a interceptação é de verdade.
+test.use({ serviceWorkers: 'block' });
 
 test.beforeEach(async () => {
   // Estado conhecido: ninguém ligado ao Bitbrain no começo de cada teste.
@@ -180,6 +183,19 @@ test('Usuários: quem entrou pelo passe mostra "Entra pelo Bitbrain"; Desligar d
   await semRolagemLateral(page);
 });
 
+/** Aborta tudo que não seja o servidor de teste nem o Bitbrain (nada sai para a rede) e devolve a lista do que tentou sair. */
+async function fecharARede(alvo: Page | BrowserContext): Promise<string[]> {
+  const foraDeCasa: string[] = [];
+  await alvo.route(
+    (url) => url.hostname !== 'localhost' && url.hostname !== 'app.bitbrain.com.br',
+    (rota) => {
+      foraDeCasa.push(rota.request().url());
+      return rota.abort();
+    },
+  );
+  return foraDeCasa;
+}
+
 test('Sair de uma sessão aberta pelo passe leva ao /logout do Bitbrain, encerra a sessão e não viola a CSP (extra)', async ({ page }) => {
   const violacoes: string[] = [];
   page.on('console', (m) => {
@@ -187,6 +203,7 @@ test('Sair de uma sessão aberta pelo passe leva ao /logout do Bitbrain, encerra
   });
   // O teste não depende da internet: o Bitbrain é interceptado e só se confere o endereço pedido.
   const pedidos: string[] = [];
+  const foraDeCasa = await fecharARede(page);
   await page.route('https://app.bitbrain.com.br/**', (rota) => {
     pedidos.push(rota.request().url());
     return rota.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Bitbrain falso</title><h1>Login do Bitbrain</h1>' });
@@ -206,6 +223,8 @@ test('Sair de uma sessão aberta pelo passe leva ao /logout do Bitbrain, encerra
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole('note')).toHaveCount(0);
   expect(violacoes).toEqual([]);
+  // Só as imagens dos falsos (.example) tentam sair; nada de endereço real.
+  expect(foraDeCasa.filter((u) => !new URL(u).hostname.endsWith('.example'))).toEqual([]);
 });
 
 test('Sair de uma sessão de senha leva ao /login das Devoluções, sem aviso e sem ir ao Bitbrain (extra)', async ({ page }) => {
@@ -223,14 +242,16 @@ test('Sair de uma sessão de senha leva ao /login das Devoluções, sem aviso e 
 });
 
 test('Sair sem JavaScript: o envio do formulário segue o 303 ao /logout do Bitbrain e a CSP (form-action) deixa ir (extra)', async ({ browser }) => {
-  // Sem JS o navegador envia o formulário e segue o redirecionamento: é aí que o `form-action` da CSP vale. A interceptação de rota
-  // não alcança esse redirecionamento nativo, então a prova é o pedido ao /logout sair (o evento `request`), sem olhar a resposta.
-  const contexto = await browser.newContext({ javaScriptEnabled: false, baseURL: URL_E2E, extraHTTPHeaders: { 'x-forwarded-for': '198.51.100.8' } });
+  // Sem JS o navegador envia o formulário e segue o redirecionamento: é aí que o `form-action` da CSP vale (com a origem tirada
+  // da CSP este teste falha: o envio é bloqueado e a página fica no Fluxo).
+  const contexto = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block', baseURL: URL_E2E, extraHTTPHeaders: { 'x-forwarded-for': '198.51.100.8' } });
   const page = await contexto.newPage();
   const violacoes: string[] = [];
   page.on('console', (m) => {
     if (/Content Security Policy|form-action/i.test(m.text())) violacoes.push(m.text());
   });
+  // O redirecionamento nativo do formulário não passa pelo `route`; a prova é o pedido ao /logout sair (evento `request`). O navegador
+  // deste modo não resolve app.bitbrain.com.br (playwright.config.ts), então nada chega ao Bitbrain de produção.
   const pedidos: string[] = [];
   page.on('request', (r) => {
     if (r.url().startsWith('https://app.bitbrain.com.br/')) pedidos.push(r.url());

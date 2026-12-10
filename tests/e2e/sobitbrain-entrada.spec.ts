@@ -12,29 +12,44 @@ const BITBRAIN = 'https://app.bitbrain.com.br/**';
 const SUB = { gestor: '7101', operador: '7102' } as const;
 const caminhoDoPasse = (email: string, sub: string) => `/entrar?passe=${assinarPasse({ sub, email })}`;
 
-/** Intercepta o Bitbrain e guarda os endereços pedidos. */
-async function bitbrainFalso(page: Page): Promise<string[]> {
-  const pedidos: string[] = [];
-  await page.route(BITBRAIN, (rota) => {
-    pedidos.push(rota.request().url());
-    return rota.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Bitbrain falso</title><h1>Bitbrain</h1>' });
-  });
-  return pedidos;
-}
+// O service worker do PWA atende as navegações e esconde o redirecionamento do `page.route`: sem ele, a interceptação é de verdade.
+test.use({ serviceWorkers: 'block' });
+
+type Pedidos = { bitbrain: string[]; foraDeCasa: string[] };
 
 /**
- * Abre um caminho sem sessão e devolve o primeiro endereço do Bitbrain pedido pelo navegador. O redirecionamento do servidor
- * (307) não passa pela interceptação de rota, então a prova é o evento `request` (sai mesmo sem internet); o `goto` pode falhar
- * ou parar no login real do Bitbrain e isso não importa.
+ * Abre um caminho e devolve os endereços do Bitbrain pedidos pelo navegador. O redirecionamento de servidor (307) não passa pelo
+ * `page.route`; a prova é o evento `request`. O navegador do modo não resolve app.bitbrain.com.br (playwright.config.ts), então
+ * nada chega ao Bitbrain de produção: o `goto` termina em erro de rede e isso não importa.
  */
-async function primeiroPedidoAoBitbrain(page: Page, caminho: string): Promise<string | undefined> {
+async function pedidosAoBitbrain(page: Page, caminho: string): Promise<string[]> {
   const pedidos: string[] = [];
   page.on('request', (r) => {
     if (r.url().startsWith('https://app.bitbrain.com.br/')) pedidos.push(r.url());
   });
-  await page.goto(caminho, { waitUntil: 'commit' }).catch(() => undefined);
+  await page.goto(caminho).catch(() => undefined);
   await expect.poll(() => pedidos.length, { timeout: 15_000 }).toBeGreaterThan(0);
-  return pedidos[0];
+  return pedidos;
+}
+
+/**
+ * Intercepta o Bitbrain (responde uma página local e guarda os endereços pedidos) e aborta qualquer outro endereço que não seja
+ * o do servidor de teste: nada sai para a rede nem chega ao Bitbrain de produção.
+ */
+async function bitbrainFalso(page: Page): Promise<Pedidos> {
+  const pedidos: Pedidos = { bitbrain: [], foraDeCasa: [] };
+  await page.route(
+    (url) => url.hostname !== 'localhost' && url.hostname !== 'app.bitbrain.com.br',
+    (rota) => {
+      pedidos.foraDeCasa.push(rota.request().url());
+      return rota.abort();
+    },
+  );
+  await page.route(BITBRAIN, (rota) => {
+    pedidos.bitbrain.push(rota.request().url());
+    return rota.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Bitbrain falso</title><h1>Bitbrain falso</h1>' });
+  });
+  return pedidos;
 }
 
 test.beforeEach(async () => {
@@ -49,7 +64,7 @@ test.afterAll(async () => {
 
 for (const caminho of ['/', '/fluxo', '/login']) {
   test(`sem sessão, ${caminho} manda para a entrada no Bitbrain`, async ({ page }) => {
-    expect(await primeiroPedidoAoBitbrain(page, caminho)).toBe(URL_ENTRADA_BITBRAIN_E2E);
+    expect((await pedidosAoBitbrain(page, caminho))[0]).toBe(URL_ENTRADA_BITBRAIN_E2E);
   });
 }
 
@@ -60,15 +75,17 @@ test('entra com o passe e cai na página do perfil; Sair leva ao /logout do Bitb
   await expect(page).toHaveURL(/\/fluxo$/);
   await page.getByRole('button', { name: 'Sair' }).click();
   await expect(page).toHaveURL('https://app.bitbrain.com.br/logout');
-  expect(pedidos).toEqual(['https://app.bitbrain.com.br/logout']);
-  expect(await primeiroPedidoAoBitbrain(page, '/fluxo')).toBe(URL_ENTRADA_BITBRAIN_E2E);
+  expect(pedidos.bitbrain).toEqual(['https://app.bitbrain.com.br/logout']);
+  expect((await pedidosAoBitbrain(page, '/fluxo'))[0]).toBe(URL_ENTRADA_BITBRAIN_E2E);
+  expect(pedidos.foraDeCasa).toEqual([]);
 });
 
 test('o Operador entra com o passe e cai na Bancada', async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'x-forwarded-for': '198.51.100.22' });
-  await bitbrainFalso(page);
+  const pedidos = await bitbrainFalso(page);
   await page.goto(caminhoDoPasse(USUARIOS_E2E.operador.email, SUB.operador));
   await expect(page).toHaveURL(/\/bancada$/);
+  expect(pedidos).toEqual({ bitbrain: [], foraDeCasa: [] });
 });
 
 test('/entrar/falhou só oferece Voltar ao Bitbrain, nunca o login', async ({ page }) => {
@@ -90,11 +107,12 @@ test('entrada de emergência: o Gestor entra; o painel mostra o alerta de uso', 
 });
 
 test('entrada de emergência: o Operador com a senha certa recebe o erro genérico e não entra', async ({ page }) => {
+  await bitbrainFalso(page);
   await page.goto('/entrada-de-emergencia');
   await page.getByLabel('E-mail').fill(USUARIOS_E2E.operador.email);
   await page.getByLabel('Senha').fill(USUARIOS_E2E.operador.senha);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByText('E-mail ou senha incorretos.')).toBeVisible();
   await expect(page).toHaveURL(/\/entrada-de-emergencia$/);
-  expect(await primeiroPedidoAoBitbrain(page, '/bancada')).toBe(URL_ENTRADA_BITBRAIN_E2E);
+  expect((await pedidosAoBitbrain(page, '/bancada'))[0]).toBe(URL_ENTRADA_BITBRAIN_E2E);
 });

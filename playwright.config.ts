@@ -29,7 +29,16 @@ export function configE2E(modo: ModoE2E) {
     workers: 1,
     globalSetup: './tests/e2e/global-setup.ts',
     expect: { timeout: 15_000 },
-    use: { baseURL: URL_E2E, trace: 'retain-on-failure', actionTimeout: 15_000, navigationTimeout: 30_000 },
+    use: {
+      baseURL: URL_E2E,
+      trace: 'retain-on-failure',
+      actionTimeout: 15_000,
+      navigationTimeout: 30_000,
+      // (extra) Nos modos do Bitbrain o navegador nunca resolve app.bitbrain.com.br: o redirecionamento de servidor para o Bitbrain não
+      // passa pelo page.route (nem sem service worker) e, sem isto, iria ao Bitbrain de produção. Os pedidos continuam visíveis no
+      // evento `request`; o que o teste quer responder, ele responde com page.route (isso vem antes da rede).
+      ...(modo === 'falso' ? {} : { launchOptions: { args: ['--host-resolver-rules=MAP app.bitbrain.com.br ~NOTFOUND'] } }),
+    },
     // Mobile-first: todo spec roda no computador e no celular (390×844, Chromium).
     projects: [
       { name: 'computador', use: { ...devices['Desktop Chrome'] } },

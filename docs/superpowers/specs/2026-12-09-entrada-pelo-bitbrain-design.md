@@ -84,7 +84,7 @@ Seria fracasso, mesmo funcionando:
 
 ### 5.3 O passe
 
-- Formato: JWT assinado com HMAC-SHA256 (HS256), com um segredo só para isso, de pelo menos 32 bytes aleatórios, guardado dos dois lados (`BITBRAIN_SSO_SEGREDO` nas Devoluções). Não é o `BITBRAIN_TOKEN` de hoje.
+- Formato: JWT assinado com HMAC-SHA256 (HS256), com um segredo só para isso, de pelo menos 32 bytes aleatórios, guardado dos dois lados (`BITBRAIN_PASSE_SEGREDO` nas Devoluções). Não é o `BITBRAIN_TOKEN` de hoje.
 - Campos:
   - `iss`: `bitbrain`
   - `aud`: `devolucoes`
@@ -123,9 +123,9 @@ Seria fracasso, mesmo funcionando:
   - Quem chega sem sessão vai para a entrada no Bitbrain (`urlDeEntradaNoBitbrain`), que leva ao login dele e volta com o passe. Um ponto só decide o destino, `destinoSemSessao`, usado por `exigirUsuario`, pela página inicial e pelo retorno do OAuth do ML (`/api/ml/retorno`). Sem a chave, `destinoSemSessao` é `/login`. As rotas de API continuam respondendo "não autorizado".
   - `/login` redireciona para o mesmo destino (com sessão, continua indo à página inicial do perfil). A ação `entrar` (senha) recusa com o erro genérico de credenciais, para ninguém entrar por requisição montada à mão.
   - "Sair", de qualquer sessão (senha ou Bitbrain), leva ao `/logout` do Bitbrain. `/entrar/falhou` e `/entrar/sem-acesso` só oferecem "Voltar ao Bitbrain".
-  - Antes de ligar: todo usuário ativo precisa ter entrado ao menos uma vez pelo Bitbrain. A tela de Usuários (com a entrada ligada) mostra o selo "Ainda não entrou pelo Bitbrain" em cada um e um aviso no topo com a contagem.
+  - Antes de ligar: cada usuário ativo precisa ter conta no Bitbrain com o mesmo e-mail daqui (a primeira entrada liga pelo e-mail, mesmo com a chave ligada). A tela de Usuários (com a entrada ligada) mostra o selo "Ainda não entrou pelo Bitbrain" em cada um e um aviso no topo com a contagem. A chave aceita `0` e `1` (ausente ou vazio = `0`); outro valor recusa na subida.
   - Publicado desligado; o usuário liga na VPS, sem imagem nova (roteiro: `docs/operacao/entrada-bitbrain.md`, passo 7).
-- **Entrada de emergência (fase 2, feita).** `/entrada-de-emergencia`, sem link em lugar nenhum e com `robots: noindex`; sem a chave, `notFound()`. E-mail e senha, só para Gestor, para o caso de o Bitbrain estar fora do ar. Ação própria (`src/app/entrada-de-emergencia/acoes.ts`): mesmo limite por IP e mesmo `autenticar` do login; Operador ou Fiscal com a senha certa recebem o mesmo erro genérico (e contam como falha do IP), sem sessão. Sucesso: sessão de origem `senha` (não é conferida no Bitbrain, seção 5.5), evento `usuario_entrou_emergencia` ("Entrou pela entrada de emergência") ligado ao Gestor, e vai à página inicial. O evento vira o alerta "Entrada de emergência usada nas últimas 24 horas" (id `entrada_emergencia`, só Gestor, tom de atenção, link para Usuários, quantidade = eventos das últimas 24 h), no mecanismo de `alertas-regras.ts`.
+- **Entrada de emergência (fase 2, feita).** `/entrada-de-emergencia`, sem link em lugar nenhum e com `robots: noindex`; sem a chave, `notFound()`. E-mail e senha, só para Gestor, para o caso de o Bitbrain estar fora do ar. Ação própria (`src/app/entrada-de-emergencia/acoes.ts`): mesmo limite por IP e mesmo `autenticar` do login; Operador ou Fiscal com a senha certa recebem o mesmo erro genérico (e contam como falha do IP), sem sessão. Sucesso: sessão de origem `senha` (não é conferida no Bitbrain, seção 5.5), evento `usuario_entrou_emergencia` ("Entrou pela entrada de emergência") ligado ao Gestor, e vai à página inicial. O evento vira o alerta "Entrada de emergência usada nas últimas 24 horas" (id `entrada_emergencia`, só Gestor, tom de atenção, link para Usuários, quantidade = eventos das últimas 24 h, detalhe com nome e data/hora de até 5 usos e "e mais N", sem IP nem e-mail), no mecanismo de `alertas-regras.ts`.
 - **Operador na fase 2.** Precisa de conta no Bitbrain. Se ele não deve ver vendas, o Bitbrain precisa de um perfil que só mostra o item Devoluções. Decisão do administrador, na hora da fase 2.
 
 ### 5.7 Dentro das Devoluções
@@ -136,7 +136,7 @@ Seria fracasso, mesmo funcionando:
 
 ### 5.8 Configuração
 
-- `BITBRAIN_SSO_SEGREDO`: o segredo do passe. Sem ele, `/entrar` responde "entrada pelo Bitbrain desligada" e o botão não aparece: publicar este trabalho sem a variável não muda nada.
+- `BITBRAIN_PASSE_SEGREDO`: o segredo do passe. Sem ele, `/entrar` responde "entrada pelo Bitbrain desligada" e o botão não aparece: publicar este trabalho sem a variável não muda nada.
 - `BITBRAIN_ENTRADA_URL`: o endereço do Bitbrain que gera o passe (para o botão e para os redirecionamentos).
 - `LOGIN_SO_PELO_BITBRAIN`: a chave da fase 2.
 
@@ -179,7 +179,7 @@ Seria fracasso, mesmo funcionando:
 ## 7. Testes
 
 - Unidade: validação do passe (assinatura, algoritmo, `iss`, `aud`, vencido, `iat` no futuro, validade maior que 60 s, campo faltando, texto que não é JWT); destino interno e externo.
-- Integração: primeira entrada por e-mail grava o `sub`; segunda entrada pelo `sub` com e-mail trocado; e-mail desconhecido; usuário inativo; e-mail duplicado; `jti` repetido (inclusive duas entradas ao mesmo tempo com o mesmo passe: só uma abre sessão); reconferência (ativo, inativo, Bitbrain fora do ar, 24 horas sem confirmação); sem `BITBRAIN_SSO_SEGREDO` nada muda; fase 2 manda ao Bitbrain; entrada de emergência só para Gestor, com evento e alerta.
+- Integração: primeira entrada por e-mail grava o `sub`; segunda entrada pelo `sub` com e-mail trocado; e-mail desconhecido; usuário inativo; e-mail duplicado; `jti` repetido (inclusive duas entradas ao mesmo tempo com o mesmo passe: só uma abre sessão); reconferência (ativo, inativo, Bitbrain fora do ar, 24 horas sem confirmação); sem `BITBRAIN_PASSE_SEGREDO` nada muda; fase 2 manda ao Bitbrain; entrada de emergência só para Gestor, com evento e alerta.
 - e2e (com um Bitbrain falso que gera passe): entrar pelo botão, cair na tela do perfil, "sem acesso", passe repetido, fase 2, celular e computador.
 - A bateria de hoje continua verde com a variável ausente.
 
