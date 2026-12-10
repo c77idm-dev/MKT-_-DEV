@@ -5,6 +5,7 @@ import { ALERTA_ATENCAO, BOTAO_PRIMARIO, CARTAO } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
 import { mostraOperacao, pode } from '@/modules/auth/permissoes';
+import { rotuloDoCodigoLido } from '@/modules/catalogo/leitura-codigo';
 import { obterConferencia, type DadosConferencia, type EvidenciaConferencia } from '@/modules/conferencia/leitura';
 import { ROTULO_DESTINO, ROTULO_MOTIVO, ROTULO_STATUS_ITEM, type StatusDevolucao } from '@/modules/devolucoes/dominio';
 import { ROTULO_EVIDENCIA, ROTULO_SITUACAO_PROCESSAMENTO } from '@/modules/midia/dominio';
@@ -73,7 +74,7 @@ function ResultadoUnidades({ d }: { d: DadosConferencia }) {
           {i.observacao && <span>{i.observacao}</span>}
           <span className="font-mono text-xs text-texto-2">
             S/N {i.serial ?? '—'} · Lote {i.loteFabricacao ?? '—'} · Validade {i.validade ?? '—'}
-            {i.eanLido ? ` · EAN lido ${i.eanLido}${i.divergente ? ' (divergente)' : ''}` : ''}
+            {i.eanLido ? ` · ${rotuloDoCodigoLido(i.codigoUsado)} ${i.eanLido}${i.divergente ? ' (divergente)' : ''}` : ''}
           </span>
         </li>
       ))}

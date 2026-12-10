@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, exists, ilike, inArray, like, or, sql, type 
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, fornecedores, itensDevolucao, produtos } from '@/db/schema';
 import { escaparLike } from '@/lib/texto';
+import { eanLidoDeVerdadeSql } from '@/modules/catalogo/codigo-lido';
 import { somenteDigitos } from '@/modules/catalogo/documentos';
 import { devolucaoNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
@@ -103,7 +104,7 @@ function condicoes(db: DbOuTx, f: FiltrosBusca): SQL[] {
               or(
                 ean ? eq(produtos.ean, ean) : undefined,
                 sql`upper(${itensDevolucao.serial}) = upper(${codigo})`,
-                sql`upper(${itensDevolucao.eanLido}) = upper(${codigo})`,
+                sql`upper(${eanLidoDeVerdadeSql(itensDevolucao.eanLido, itensDevolucao.codigoLidoTipo)}) = upper(${codigo})`,
                 sql`upper(${itensDevolucao.sku}) = upper(${codigo})`,
               ),
             ),

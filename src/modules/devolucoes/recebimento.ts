@@ -556,7 +556,7 @@ export async function criarNaoIdentificada(
         ...(linhas.length > 0
           ? {
               unidades: linhas.length,
-              produtos: resolvidos.map((r) => ({ ean: r.ean, quantidade: r.quantidade, sku: r.sku, semCadastro: r.semCadastro })),
+              produtos: resolvidos.map((r) => ({ ean: r.ean, quantidade: r.quantidade, sku: r.sku, semCadastro: r.semCadastro, codigoUsado: r.codigoUsado })),
               ...(pedido ? { pedidoInformado: pedido } : {}),
             }
           : {}),

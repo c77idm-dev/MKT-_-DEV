@@ -2,6 +2,7 @@ import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import type { Destinatario, ItemNota, NotaParaEmissao } from '@/conectores/nfe/tipos';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, itensDevolucao, notasVenda, produtos } from '@/db/schema';
+import { eanLidoDeVerdade } from '@/modules/catalogo/leitura-codigo';
 import type { RegimeTributario } from '@/modules/configuracoes/dominio';
 import { ROTULO_STATUS, type Canal, type StatusDevolucao } from '@/modules/devolucoes/dominio';
 import { casarItens, chaveAlvo, type UnidadeParaCasar } from './casamento';
@@ -160,6 +161,7 @@ export async function carregarDadosDevolucao(db: DbOuTx, devolucaoId: string): P
       sku: itensDevolucao.sku,
       eanProduto: produtos.ean,
       eanLido: itensDevolucao.eanLido,
+      codigoLidoTipo: itensDevolucao.codigoLidoTipo,
       serial: itensDevolucao.serial,
       destino: itensDevolucao.destino,
       descricao: produtos.descricao,
@@ -189,8 +191,9 @@ export async function carregarDadosDevolucao(db: DbOuTx, devolucaoId: string): P
       itemId: l.itemId,
       unidade: l.unidade,
       sku: l.sku,
-      // O EAN do produto vendido (esperado); sem cadastro, o que o leitor leu na bancada.
-      ean: l.eanProduto ?? l.eanLido ?? null,
+      // O EAN do produto vendido (esperado); sem cadastro, o que o leitor leu na bancada. (extra) O SKU lido (bipar pelo SKU)
+      // fica em ean_lido, mas não é um EAN: nunca vai para a NF (ver leitura-codigo.ts).
+      ean: l.eanProduto ?? eanLidoDeVerdade(l) ?? null,
       serial: l.serial,
       destino: l.destino as 'BOM' | 'PROBLEMA',
       descricao: l.descricao,

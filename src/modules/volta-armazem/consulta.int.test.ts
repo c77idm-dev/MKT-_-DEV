@@ -133,6 +133,21 @@ describe('listarVoltaAoArmazem (melhoria 4)', () => {
     expect(await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).toMatchObject([{ sku: '', descricao: 'Sem cadastro (EAN lido: 7770001)', ean: '7770001' }]);
   });
 
+  // (extra) Bipar pelo SKU: o SKU lido não é um EAN fora do cadastro.
+  it('unidade fora do cadastro conferida pelo próprio SKU: o SKU vai para a coluna SKU, sem "EAN lido" nem EAN na planilha', async () => {
+    const dev = await criarDevolucaoNoEstoqueTeste(db, gestor, { unidades: [{ sku: 'FORA-DO-CAD-1', destino: 'BOM', eanLido: 'FORA-DO-CAD-1' }], agora: DIA_16 });
+    await db.update(itensDevolucao).set({ codigoLidoTipo: 'SKU' }).where(eq(itensDevolucao.id, dev.itens[0].id));
+    const [linha] = await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE);
+    expect(linha).toMatchObject({ sku: 'FORA-DO-CAD-1', ean: null });
+    expect(linha.descricao).not.toContain('EAN lido');
+  });
+
+  it('código desconhecido (não é EAN nem SKU) não vai para a coluna EAN: fica como código lido, sem cadastro', async () => {
+    const dev = await criarDevolucaoNoEstoqueTeste(db, gestor, { unidades: [{ sku: 'VENDIDO-9', destino: 'BOM', eanLido: 'CABO-99' }], agora: DIA_16 });
+    await db.update(itensDevolucao).set({ codigoLidoTipo: 'DESCONHECIDO' }).where(eq(itensDevolucao.id, dev.itens[0].id));
+    expect(await listarVoltaAoArmazem(db, await escopoPadraoTeste(db), HOJE)).toMatchObject([{ sku: '', descricao: 'Sem cadastro (código lido: CABO-99)', ean: null }]);
+  });
+
   it('a página pede as mais recentes primeiro e com limite; o resumo soma tudo', async () => {
     const d1 = await criarDevolucaoNoEstoqueTeste(db, gestor, { unidades: [{ destino: 'BOM' }, { destino: 'BOM' }], agora: new Date('2026-11-16T12:00:00Z') });
     const r1 = await criarRetiradaTeste(db, gestor, {

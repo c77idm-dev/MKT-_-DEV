@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
+import { DICA_EAN_OU_SKU, EscolhaDoProduto } from '@/components/conferencia/EscolhaDoProduto';
 import { LeitorCodigo } from '@/components/conferencia/LeitorCodigo';
 import { SlotEvidencia } from '@/components/conferencia/SlotEvidencia';
 import { estadoDoSlot, type EvidenciaServidor } from '@/components/conferencia/estadoSlot';
@@ -9,6 +10,7 @@ import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, C
 import { comprimirFoto } from '@/components/midia/comprimirFoto';
 import { novoIdCliente } from '@/components/midia/idCliente';
 import { useFilaEnvios } from '@/components/midia/useFilaEnvios';
+import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import type { TipoEvidencia } from '@/modules/midia/dominio';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { pendenciasParaConcluir, TAMANHO_DESCRICAO } from '@/modules/retiradas/dominio';
@@ -18,7 +20,7 @@ import { ItemRetirada } from './ItemRetirada';
 import type { EscolhaItem } from '@/components/retiradas/EscolhaDestino';
 
 export type AcoesRetirada = {
-  bipar: (retiradaId: string, ean: string, descricao: string | null) => Promise<ResultadoAcaoRetirada>;
+  bipar: (retiradaId: string, ean: string, descricao: string | null, escolhidoId?: string) => Promise<ResultadoAcaoRetirada>;
   quantidade: (retiradaId: string, itemId: string, delta: 1 | -1) => Promise<ResultadoAcaoRetirada>;
   remover: (retiradaId: string, itemId: string) => Promise<ResultadoAcaoRetirada>;
   concluir: (retiradaId: string) => Promise<ResultadoAcaoRetirada>;
@@ -73,6 +75,8 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
   const escolhasRef = useRef(escolhas);
   const [ean, setEan] = useState('');
   const [pedido, setPedido] = useState<string | null>(null);
+  // (extra) O SKU lido casa com mais de um produto: a lista para escolher (nada foi registrado).
+  const [escolha, setEscolha] = useState<{ codigo: string; candidatos: ProdutoCandidato[] } | null>(null);
   const [descricao, setDescricao] = useState('');
   const [aviso, setAviso] = useState('');
   const [erroBipe, setErroBipe] = useState<string[] | null>(null);
@@ -111,13 +115,18 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
     return true;
   }
 
-  function bipar(lido: string, texto: string | null) {
+  function bipar(lido: string, texto: string | null, escolhidoId?: string) {
     if (!lido.trim()) return;
     setErroBipe(null);
     setAviso('');
     iniciar(async () => {
-      const r = await acoes.bipar(retirada.id, lido, texto);
+      const r = await (escolhidoId === undefined ? acoes.bipar(retirada.id, lido, texto) : acoes.bipar(retirada.id, lido, texto, escolhidoId));
       if (!aplicar(r, setErroBipe) || !r.ok) return;
+      if (r.escolher) {
+        setEscolha(r.escolher);
+        return;
+      }
+      setEscolha(null);
       if (r.pedirDescricao) {
         setPedido(r.pedirDescricao);
         setDescricao('');
@@ -125,7 +134,8 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
       }
       setPedido(null);
       setEan('');
-      const somado = r.itens.find((i) => i.eanLido === lido.replace(/\s+/g, '').toUpperCase()) ?? null;
+      const lidoNormalizado = lido.replace(/\s+/g, '').toUpperCase();
+      const somado = r.itens.find((i) => i.id === r.somadoItemId) ?? r.itens.find((i) => i.eanLido === lidoNormalizado) ?? null;
       setAviso(somado ? `Somado: ${somado.descricao} (${somado.quantidade}).` : 'Produto somado.');
       if (window.matchMedia?.('(pointer: fine)').matches) campoEanRef.current?.focus();
     });
@@ -244,7 +254,8 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
               id="ean-retirada"
               value={ean}
               onChange={(e) => setEan(e.target.value)}
-              inputMode="numeric"
+              placeholder={DICA_EAN_OU_SKU}
+              autoCapitalize="characters"
               autoComplete="off"
               spellCheck={false}
               enterKeyHint="go"
@@ -255,6 +266,15 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
             </button>
           </div>
         </form>
+        {escolha && (
+          <EscolhaDoProduto
+            codigo={escolha.codigo}
+            candidatos={escolha.candidatos}
+            ocupado={ocupado}
+            aoEscolher={(produtoId) => bipar(escolha.codigo, null, produtoId)}
+            aoCancelar={() => setEscolha(null)}
+          />
+        )}
         {pedido && (
           <form
             onSubmit={(e) => {

@@ -82,10 +82,18 @@ export const ROTULO_LEITURA: Record<LeituraCodigo, string> = {
  * Sem EAN esperado nada foi comparado, e o PDF não pode dizer "Confere": a tela pede "confira pela descrição".
  * Com o SKU fora do cadastro (`descricao` null) a tela também diz "sem referência", mesmo que o EAN ache outro produto.
  */
-export function leituraDoCodigo(u: { eanLido: string | null; eanEsperado: string | null; divergente: boolean; descricao: string | null }): LeituraCodigo {
+export function leituraDoCodigo(u: {
+  eanLido: string | null;
+  eanEsperado: string | null;
+  divergente: boolean;
+  descricao: string | null;
+  /** (extra) Lido pelo SKU: o SKU do produto esperado confere mesmo sem EAN de referência. */
+  codigoUsado?: 'EAN' | 'SKU' | 'DESCONHECIDO' | null;
+}): LeituraCodigo {
   if (u.eanLido === null) return 'nao_lido';
   if (u.descricao === null) return 'sem_referencia';
   if (u.divergente) return 'nao_confere';
+  if (u.codigoUsado === 'SKU') return 'confere';
   return u.eanEsperado === null ? 'sem_referencia' : 'confere';
 }
 
@@ -107,6 +115,8 @@ export type UnidadeDossie = {
   descricao: string | null;
   eanEsperado: string | null;
   eanLido: string | null;
+  /** (extra) 'SKU' ou 'DESCONHECIDO' quando o que foi lido não é um EAN (então `eanLido` é o texto lido). */
+  codigoUsado?: 'EAN' | 'SKU' | 'DESCONHECIDO' | null;
   divergente: boolean;
   produtoRecebido: { sku: string; descricao: string } | null;
   serial: string | null;

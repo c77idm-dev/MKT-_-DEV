@@ -19,6 +19,10 @@ export function detalheDoEventoRetirada(acao: string, dados: Record<string, unkn
   if (!dados) return null;
   const nome = typeof dados.itemId === 'string' ? nomeDoItem(dados.itemId) : null;
   const com = (texto: string) => (nome ? `${nome}: ${texto}` : texto);
+  // (extra, bipar pelo SKU) O produto bipado pelo SKU diz como foi lido; pelo EAN (ou evento antigo, sem o campo) não diz nada.
+  if (acao === 'retirada_full_item_incluido' || acao === 'retirada_full_quantidade_alterada') {
+    return dados.codigoUsado === 'SKU' ? (nome ? `${nome} (lido pelo SKU)` : '(lido pelo SKU)') : null;
+  }
   if (acao === 'retirada_full_item_dividido') {
     const nova = dados.novaLinha as (EstadoDestino & { quantidade?: number }) | undefined;
     const qtd = nova?.quantidade ?? 0;

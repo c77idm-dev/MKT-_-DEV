@@ -3,20 +3,26 @@
 import { useId, useState } from 'react';
 import { FotoProduto } from '@/components/FotoProduto';
 import { ALERTA_ATENCAO, ALERTA_OK, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, CARTAO, ROTULO } from '@/components/estilos';
+import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import type { ResultadoEan } from '@/modules/conferencia/itens';
 import type { ItemConferencia } from '@/modules/conferencia/leitura';
 import type { EntradaItemV2 } from '@/modules/conferencia/regras-v2';
+import { MENSAGEM_CODIGO_DESCONHECIDO, rotuloDoCodigoLido } from '@/modules/catalogo/leitura-codigo';
+import { DICA_EAN_OU_SKU, EscolhaDoProduto } from '../EscolhaDoProduto';
 import { LeitorCodigo } from '../LeitorCodigo';
 
 function textoDaLeitura(ean: ResultadoEan): string {
   switch (ean.situacao) {
+    case 'escolher':
+      return '';
     case 'confere':
-      return 'Confere com o esperado.';
+      return ean.codigoUsado === 'SKU' ? 'Confere com o esperado (lido pelo SKU).' : 'Confere com o esperado.';
     case 'confirmado':
       return 'Produto confirmado sem leitura.';
     case 'sem_referencia':
       return 'O produto esperado não tem EAN no cadastro: confira pela descrição.';
     case 'diverge':
+      if (ean.codigoUsado === 'DESCONHECIDO') return `${MENSAGEM_CODIGO_DESCONHECIDO} Anote na observação; o Gestor decide.`;
       return `Diferente do esperado: ${ean.produtoRecebido ? `${ean.produtoRecebido.sku} · ${ean.produtoRecebido.descricao}` : 'produto fora do cadastro'}. Anote na observação; o Gestor decide.`;
   }
 }
@@ -31,7 +37,12 @@ type Props = {
   item: ItemConferencia;
   valor: EntradaItemV2;
   /** Na conferência: lê o código de barras (mesma trava da v1). Depois do envio, só mostra o que foi lido. */
-  ean?: { leitura: ResultadoEan | null; aoConferir: (lido: string | null) => void };
+  ean?: {
+    leitura: ResultadoEan | null;
+    aoConferir: (lido: string | null) => void;
+    /** (extra) O SKU lido casa com mais de um produto: a lista para escolher (nada foi conferido ainda). */
+    escolha?: { lido: string; candidatos: ProdutoCandidato[]; aoEscolher: (produtoId: string) => void; aoCancelar: () => void } | null;
+  };
   aoMudar: (parcial: Partial<EntradaItemV2>) => void;
   /** Na conferência, salva ao sair do campo; depois do envio, o botão "Salvar" (cada edição avisa o Gestor). */
   aoSalvar: (valor?: EntradaItemV2) => void;
@@ -100,7 +111,8 @@ export function UnidadeV2({ item, valor, ean, aoMudar, aoSalvar, modo, alterada 
                     id={`${id}-ean`}
                     value={digitado}
                     onChange={(e) => setDigitado(e.target.value)}
-                    inputMode="numeric"
+                    placeholder={DICA_EAN_OU_SKU}
+                    autoCapitalize="characters"
                     autoComplete="off"
                     spellCheck={false}
                     enterKeyHint="go"
@@ -114,7 +126,10 @@ export function UnidadeV2({ item, valor, ean, aoMudar, aoSalvar, modo, alterada 
               <button type="button" onClick={() => ean.aoConferir(null)} className="min-h-11 text-left text-sm font-semibold text-destaque underline">
                 Não dá para ler: o produto é o esperado
               </button>
-              {ean.leitura && (
+              {ean.escolha && (
+                <EscolhaDoProduto codigo={ean.escolha.lido} candidatos={ean.escolha.candidatos} aoEscolher={ean.escolha.aoEscolher} aoCancelar={ean.escolha.aoCancelar} />
+              )}
+              {ean.leitura && ean.leitura.situacao !== 'escolher' && !ean.escolha && (
                 <p role="status" className={confere ? ALERTA_OK : ALERTA_ATENCAO}>
                   {confere && <span aria-hidden="true">✓ </span>}
                   {textoDaLeitura(ean.leitura)}
@@ -124,7 +139,7 @@ export function UnidadeV2({ item, valor, ean, aoMudar, aoSalvar, modo, alterada 
           ) : (
             item.eanLido && (
               <p className="text-sm text-texto-2">
-                EAN lido: <span className="font-mono font-semibold text-texto">{item.eanLido}</span>
+                {rotuloDoCodigoLido(item.codigoUsado)}: <span className="font-mono font-semibold text-texto">{item.eanLido}</span>
               </p>
             )
           )}

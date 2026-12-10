@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { escaparLike } from '@/lib/texto';
+import { eanLidoDeVerdadeSql } from '@/modules/catalogo/codigo-lido';
 import { ETAPA_DO_STATUS, type Canal } from '@/modules/devolucoes/dominio';
 import { devolucaoNoEscopo, retiradaNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
@@ -112,7 +113,7 @@ function uniao(escopo: Escopo): SQL {
       "devolucoes"."rastreio",
       array_to_string("devolucoes"."pedidos_externos", ' '),
       "devolucoes"."reclamacao_id",
-      (select string_agg(concat_ws(' ', "ib"."ean_lido", "pb"."ean", "pb"."descricao"), ' ')
+      (select string_agg(concat_ws(' ', ${eanLidoDeVerdadeSql(sql`"ib"."ean_lido"`, sql`"ib"."codigo_lido_tipo"`)}, "pb"."ean", "pb"."descricao"), ' ')
          from "itens_devolucao" "ib" left join "produtos" "pb" on "pb"."id" = "ib"."produto_esperado_id"
          where "ib"."devolucao_id" = "devolucoes"."id"),
       ${titulosDosPedidosSql(sql`"devolucoes"."pedidos_externos"`)}

@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { devolucoes, eventosHistorico, itensDevolucao } from '@/db/schema';
+import { devolucoes, eventosHistorico, itensDevolucao, produtos } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarFilaBancada } from '@/modules/bancada/fila';
 import { escopoDe } from '@/modules/empresas/escopo';
@@ -16,7 +17,7 @@ import { criarEvidenciasCompletas } from '../../../tests/helpers/fabricas-confer
 import { buscarDevolucoes } from './busca';
 import { encerrarPendente, identificarDevolucao } from './excecoes';
 import { criarNaoIdentificada, devolucaoPeloCodigo } from './recebimento';
-import { validarProdutosInformados } from './produtos-informados';
+import { descricaoDoCodigo, validarProdutosInformados } from './produtos-informados';
 
 import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
 
@@ -50,7 +51,7 @@ beforeEach(async () => {
 });
 afterAll(() => sql.end());
 
-const itens = (lista: { ean: string; quantidade: number }[]) => ({ itens: validarProdutosInformados(lista) });
+const itens = (lista: { ean: string; quantidade: number; produtoEscolhidoId?: string }[]) => ({ itens: validarProdutosInformados(lista) });
 
 async function linha(id: string) {
   const [d] = await db.select().from(devolucoes).where(eq(devolucoes.id, id));
@@ -264,5 +265,89 @@ describe('as regras da E29 valem para o pacote com produtos informados (E32)', (
     await encerrarPendente(db, criada.id, 'CANCELADA', 'Pacote de outra loja', gestor, AGORA);
     expect(await linha(criada.id)).toMatchObject({ status: 'CANCELADA' });
     expect((await listarFilaBancada(db, await escopoPadrao(operador), AGORA)).esperando).toEqual([]);
+  });
+});
+
+// (extra) Bipar pelo EAN ou pelo SKU: no pacote desconhecido não há produto esperado, o SKU acha o produto no cadastro.
+describe('produtos informados pelo SKU', () => {
+  it('SKU do cadastro (maiúsculas trocadas) vira unidades do produto; o evento guarda o código usado de cada produto', async () => {
+    await criarProdutoTeste(db, { sku: 'CABO-02', ean: '7891000000014', descricao: 'Cabo USB-C' });
+    const criada = await criarNaoIdentificada(db, 'BRSKU0000001', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', {
+      ...itens([
+        { ean: ' cabo-02 ', quantidade: 2 },
+        { ean: EAN_FONE, quantidade: 1 },
+        { ean: '7890000000009', quantidade: 1 },
+      ]),
+    });
+    const linhas = await unidades(criada.id);
+    expect(linhas.map((u) => [u.sku, u.produtoEsperadoId !== null])).toEqual([
+      ['CABO-02', true],
+      ['CABO-02', true],
+      ['FONE-01', true],
+      ['EAN 7890000000009', false],
+    ]);
+    const [evento] = await db.select().from(eventosHistorico).where(eq(eventosHistorico.entidadeId, criada.id));
+    expect((evento.dados as { produtos: unknown[] }).produtos).toEqual([
+      expect.objectContaining({ sku: 'CABO-02', quantidade: 2, semCadastro: false, codigoUsado: 'SKU' }),
+      expect.objectContaining({ sku: 'FONE-01', quantidade: 1, semCadastro: false, codigoUsado: 'EAN' }),
+      expect.objectContaining({ sku: 'EAN 7890000000009', quantidade: 1, semCadastro: true, codigoUsado: 'EAN' }),
+    ]);
+  });
+
+  it('o texto que é o EAN de um produto e o SKU de outro vale como EAN', async () => {
+    await criarProdutoTeste(db, { sku: EAN_FONE, ean: null, descricao: 'SKU igual ao EAN do fone' });
+    const criada = await criarNaoIdentificada(db, 'BRSKU0000002', operador, await empresaPadraoTeste(db), AGORA, 'SHOPEE', itens([{ ean: EAN_FONE, quantidade: 1 }]));
+    expect((await unidades(criada.id)).map((u) => u.sku)).toEqual(['FONE-01']);
+  });
+
+  it('o SKU que casa com dois produtos não é escolhido sozinho: sem a escolha, recusa e não cria nada; com a escolha confere de novo', async () => {
+    const [a, b] = await db
+      .insert(produtos)
+      .values([
+        { sku: 'dup-1', descricao: 'Minúsculo' },
+        { sku: 'DUP-1', descricao: 'Maiúsculo' },
+      ])
+      .returning({ id: produtos.id });
+    const outro = await criarProdutoTeste(db, { sku: 'OUTRO-9', descricao: 'Outro' });
+    const empresa = await empresaPadraoTeste(db);
+    await expect(criarNaoIdentificada(db, 'BRSKU0000003', operador, empresa, AGORA, null, itens([{ ean: 'Dup-1', quantidade: 1 }]))).rejects.toThrow('mais de um produto');
+    const comOutro = { itens: validarProdutosInformados([{ ean: 'Dup-1', quantidade: 1, produtoEscolhidoId: outro }]) };
+    await expect(criarNaoIdentificada(db, 'BRSKU0000003', operador, empresa, AGORA, null, comOutro)).rejects.toThrow('Escolha um dos produtos da lista.');
+    expect(await db.select().from(devolucoes)).toHaveLength(0);
+
+    const certo = { itens: validarProdutosInformados([{ ean: 'Dup-1', quantidade: 2, produtoEscolhidoId: a.id }]) };
+    const criada = await criarNaoIdentificada(db, 'BRSKU0000003', operador, empresa, AGORA, null, certo);
+    expect((await unidades(criada.id)).map((u) => [u.sku, u.produtoEsperadoId])).toEqual([
+      ['dup-1', a.id],
+      ['dup-1', a.id],
+    ]);
+    expect(b.id).not.toBe(a.id);
+  });
+
+  it('texto que não é EAN nem SKU de ninguém é recusado, e nada é criado; o EAN só de dígitos sem cadastro segue valendo', async () => {
+    const empresa = await empresaPadraoTeste(db);
+    await expect(criarNaoIdentificada(db, 'BRSKU0000004', operador, empresa, AGORA, null, itens([{ ean: 'CABO-99', quantidade: 1 }]))).rejects.toThrow('Não achamos este código como EAN nem como SKU.');
+    expect(await db.select().from(devolucoes)).toHaveLength(0);
+    const criada = await criarNaoIdentificada(db, 'BRSKU0000005', operador, empresa, AGORA, null, itens([{ ean: '7890000000009', quantidade: 1 }]));
+    expect((await unidades(criada.id)).map((u) => u.sku)).toEqual(['EAN 7890000000009']);
+  });
+
+  it('descricaoDoCodigo (a lista da tela): EAN igual a hoje; SKU diz o produto; dois produtos devolvem a lista', async () => {
+    const [a] = await db
+      .insert(produtos)
+      .values([
+        { sku: 'dup-1', descricao: 'Minúsculo' },
+        { sku: 'DUP-1', descricao: 'Maiúsculo' },
+      ])
+      .returning({ id: produtos.id });
+    expect(await descricaoDoCodigo(db, EAN_FONE)).toEqual({ tipo: 'achou', codigoUsado: 'EAN', ean: EAN_FONE, sku: 'FONE-01', descricao: 'Fone Bluetooth' });
+    expect(await descricaoDoCodigo(db, ' fone-01 ')).toMatchObject({ tipo: 'achou', codigoUsado: 'SKU', sku: 'FONE-01', descricao: 'Fone Bluetooth' });
+    expect(await descricaoDoCodigo(db, '7890000000009')).toEqual({ tipo: 'nao_achou' });
+    // Não é só dígitos e não é EAN nem SKU de ninguém (um SKU digitado errado): não vira "sem cadastro".
+    expect(await descricaoDoCodigo(db, 'cabo-99')).toEqual({ tipo: 'desconhecido' });
+    const varios = await descricaoDoCodigo(db, 'DUP-1');
+    expect(varios.tipo).toBe('varios');
+    expect(await descricaoDoCodigo(db, 'DUP-1', a.id)).toMatchObject({ tipo: 'achou', codigoUsado: 'SKU', sku: 'dup-1' });
+    expect(await descricaoDoCodigo(db, 'DUP-1', randomUUID())).toEqual({ tipo: 'escolha_invalida' });
   });
 });

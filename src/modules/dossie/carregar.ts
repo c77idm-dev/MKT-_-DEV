@@ -76,6 +76,7 @@ export async function carregarDossie(db: DbOuTx, codigo: string, usuario: Usuari
       descricao: i.descricao,
       eanEsperado: i.eanEsperado,
       eanLido: i.eanLido,
+      codigoUsado: i.codigoUsado ?? null,
       divergente: i.divergente,
       produtoRecebido: i.produtoRecebido,
       serial: i.serial,

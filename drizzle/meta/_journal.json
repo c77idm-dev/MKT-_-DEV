@@ -218,6 +218,13 @@
       "when": 1796836344785,
       "tag": "0030_fearless_microbe",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796928558847,
+      "tag": "0031_codigo_lido_tipo",
+      "breakpoints": true
     }
   ]
 }

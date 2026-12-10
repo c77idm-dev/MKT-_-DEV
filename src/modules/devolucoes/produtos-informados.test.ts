@@ -36,3 +36,21 @@ describe('validarProdutosInformados (E32)', () => {
     expect(skuSemCadastro('7890')).toBe('EAN 7890');
   });
 });
+
+// (extra) Bipar pelo EAN ou pelo SKU: a escolha do produto vai junto da linha e entra na soma.
+describe('validarProdutosInformados com a escolha do produto (extra)', () => {
+  it('guarda o produto escolhido; o mesmo código com escolhas diferentes não soma junto', () => {
+    expect(
+      validarProdutosInformados([
+        { ean: 'dup-1', quantidade: 1, produtoEscolhidoId: 'A' },
+        { ean: ' DUP-1 ', quantidade: 2, produtoEscolhidoId: 'A' },
+        { ean: 'DUP-1', quantidade: 1, produtoEscolhidoId: 'B' },
+        { ean: '7891', quantidade: 1, produtoEscolhidoId: '' },
+      ]),
+    ).toEqual([
+      { ean: 'DUP-1', quantidade: 3, produtoEscolhidoId: 'A' },
+      { ean: 'DUP-1', quantidade: 1, produtoEscolhidoId: 'B' },
+      { ean: '7891', quantidade: 1 },
+    ]);
+  });
+});

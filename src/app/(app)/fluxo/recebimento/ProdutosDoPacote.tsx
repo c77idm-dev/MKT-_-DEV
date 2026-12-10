@@ -1,15 +1,19 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { MENSAGEM_CODIGO_DESCONHECIDO } from '@/modules/catalogo/leitura-codigo';
+import { DICA_EAN_OU_SKU, EscolhaDoProduto } from '@/components/conferencia/EscolhaDoProduto';
 import { LeitorCodigo } from '@/components/conferencia/LeitorCodigo';
 import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, ROTULO } from '@/components/estilos';
 import { useTravaToqueDuplo } from '@/components/venda/useTravaToqueDuplo';
+import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import { LIMITE_QUANTIDADE_INFORMADA, ROTULO_CANAL, type Canal } from '@/modules/devolucoes/dominio';
 import { descricaoDoEanAcao } from './acoes';
 
 export const TITULO_DOS_PRODUTOS = 'Quais produtos vieram?';
 
-type Linha = { chave: number; ean: string; quantidade: string; descricao: string | null | undefined };
+/** `escolhido` e `codigoUsado` (extra): o campo aceita o EAN ou o SKU; `escolhido` é o produto tocado na lista de um SKU repetido. */
+type Linha = { chave: number; ean: string; quantidade: string; descricao: string | null | undefined; escolhido: string; codigoUsado?: 'SKU'; sku?: string };
 
 const SEM_ESPACOS = /\s+/g;
 
@@ -48,8 +52,9 @@ export function ProdutosDoPacote({
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [ean, setEan] = useState('');
   const [aviso, setAviso] = useState('');
+  const [escolha, setEscolha] = useState<{ codigo: string; candidatos: ProdutoCandidato[] } | null>(null);
 
-  function adicionar(bruto: string) {
+  function adicionar(bruto: string, escolhidoId = '') {
     const lido = bruto.replace(SEM_ESPACOS, '').toUpperCase();
     if (!lido) {
       setAviso('Leia ou digite o código de barras do produto.');
@@ -61,15 +66,40 @@ export function ProdutosDoPacote({
     }
     setAviso('');
     setEan('');
-    const existente = linhas.find((l) => l.ean === lido);
+    setEscolha(null);
+    const existente = linhas.find((l) => l.ean === lido && l.escolhido === escolhidoId);
     if (existente) {
       setLinhas((atual) => atual.map((l) => (l.chave === existente.chave ? { ...l, quantidade: String(Math.min(LIMITE_QUANTIDADE_INFORMADA, Number(l.quantidade) + 1 || 1)) } : l)));
       return;
     }
     const chave = proxima.current++;
-    setLinhas((atual) => [...atual, { chave, ean: lido, quantidade: '1', descricao: undefined }]);
-    void descricaoDoEanAcao(lido)
-      .then((r) => setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, descricao: r.descricao } : l))))
+    setLinhas((atual) => [...atual, { chave, ean: lido, quantidade: '1', descricao: undefined, escolhido: escolhidoId }]);
+    void (escolhidoId ? descricaoDoEanAcao(lido, escolhidoId) : descricaoDoEanAcao(lido))
+      .then((r) => {
+        // (extra) O SKU casa com mais de um produto: a linha sai e a pessoa escolhe na lista (nunca escolhemos sozinhos).
+        if (r.desconhecido) {
+          setLinhas((atual) => atual.filter((l) => l.chave !== chave));
+          setAviso(MENSAGEM_CODIGO_DESCONHECIDO);
+          return;
+        }
+        if (r.candidatos || r.escolhaInvalida) {
+          setLinhas((atual) => atual.filter((l) => l.chave !== chave));
+          if (r.candidatos) setEscolha({ codigo: lido, candidatos: r.candidatos });
+          else setAviso('Escolha um dos produtos da lista.');
+          return;
+        }
+        // (extra) O mesmo produto lido uma vez pelo EAN e outra pelo SKU soma na mesma linha (não vira duas).
+        setLinhas((atual) => {
+          const nova = atual.find((l) => l.chave === chave);
+          if (!nova) return atual;
+          const outra = r.sku ? atual.find((l) => l.chave !== chave && l.sku === r.sku) : undefined;
+          if (outra) {
+            const soma = Math.min(LIMITE_QUANTIDADE_INFORMADA, (Number(outra.quantidade) || 0) + (Number(nova.quantidade) || 1));
+            return atual.filter((l) => l.chave !== chave).map((l) => (l.chave === outra.chave ? { ...l, quantidade: String(soma) } : l));
+          }
+          return atual.map((l) => (l.chave === chave ? { ...l, descricao: r.descricao, ...(r.sku ? { sku: r.sku } : {}), ...(r.codigoUsado ? { codigoUsado: r.codigoUsado } : {}) } : l));
+        });
+      })
       .catch(() => setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, descricao: null } : l))));
     if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches) campoEan.current?.focus();
   }
@@ -102,6 +132,7 @@ export function ProdutosDoPacote({
         <span key={l.chave} hidden>
           <input type="hidden" name="produtoEan" value={l.ean} />
           <input type="hidden" name="produtoQuantidade" value={l.quantidade} />
+          <input type="hidden" name="produtoEscolhido" value={l.escolhido} />
         </span>
       ))}
 
@@ -137,7 +168,8 @@ export function ProdutosDoPacote({
                 adicionar(ean);
               }
             }}
-            inputMode="numeric"
+            placeholder={DICA_EAN_OU_SKU}
+            autoCapitalize="characters"
             autoComplete="off"
             spellCheck={false}
             enterKeyHint="go"
@@ -148,6 +180,14 @@ export function ProdutosDoPacote({
           </button>
         </div>
       </div>
+      {escolha && (
+        <EscolhaDoProduto
+          codigo={escolha.codigo}
+          candidatos={escolha.candidatos}
+          aoEscolher={(produtoId) => adicionar(escolha.codigo, produtoId)}
+          aoCancelar={() => setEscolha(null)}
+        />
+      )}
       {aviso && (
         <p role="alert" className={ALERTA_ERRO}>
           {aviso}
@@ -167,7 +207,9 @@ export function ProdutosDoPacote({
                     <span className="text-[15px] font-semibold">
                       {l.descricao === undefined ? 'Procurando no cadastro…' : (l.descricao ?? 'Sem cadastro')}
                     </span>
-                    <span className="break-all font-mono text-sm text-texto-2">EAN {l.ean}</span>
+                    <span className="break-all font-mono text-sm text-texto-2">
+                      {l.codigoUsado === 'SKU' ? 'SKU' : 'EAN'} {l.ean}
+                    </span>
                     {l.descricao === null && <span className="text-sm text-atencao">Produto sem cadastro: entra mesmo assim, o Gestor vê.</span>}
                   </div>
                   <div className="flex items-center gap-2">

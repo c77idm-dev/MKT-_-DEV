@@ -8,6 +8,7 @@ import { ALERTA_ATENCAO, BOTAO_PERIGO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, LINK_VO
 import { comprimirFoto } from '@/components/midia/comprimirFoto';
 import { novoIdCliente } from '@/components/midia/idCliente';
 import { useFilaEnvios } from '@/components/midia/useFilaEnvios';
+import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import type { ResultadoEan } from '@/modules/conferencia/itens';
 import type { ItemConferencia } from '@/modules/conferencia/leitura';
 import { colunasDaDecisao, entradaDoItem, pendenciasDaConclusao, videoExigido, type EntradaItem } from '@/modules/conferencia/regras';
@@ -23,7 +24,7 @@ import type { RespostaAcao } from './tipos';
 
 export type AcoesConferencia = {
   salvarItem: (devolucaoId: string, itemId: string, entrada: EntradaItem) => Promise<RespostaAcao>;
-  registrarEan: (devolucaoId: string, itemId: string, lido: string | null) => Promise<RespostaAcao<{ resultado: ResultadoEan }>>;
+  registrarEan: (devolucaoId: string, itemId: string, lido: string | null, escolhidoId?: string) => Promise<RespostaAcao<{ resultado: ResultadoEan }>>;
   concluir: (devolucaoId: string, codigo: string) => Promise<RespostaAcao<{ destino: string }>>;
   desistir: (devolucaoId: string, codigo: string) => Promise<RespostaAcao<{ destino: string }>>;
   /** Melhoria 2: remove uma foto da avaria (EXTRA) que já está no servidor. */
@@ -45,9 +46,10 @@ const SEM_REDE_CONCLUIR = 'Sem conexão. A conferência só termina com internet
 
 function leituraInicial(i: ItemConferencia): ResultadoEan | null {
   if (!i.eanLido) return null;
+  const pelaSku = i.codigoUsado === 'SKU' || i.codigoUsado === 'DESCONHECIDO' ? ({ codigoUsado: i.codigoUsado } as const) : {};
   return i.divergente
-    ? { situacao: 'diverge', produtoRecebido: i.produtoRecebido, sugerirMotivo: 'DIVERGENTE' }
-    : { situacao: 'confere', produtoRecebido: i.produtoRecebido, sugerirMotivo: null };
+    ? { situacao: 'diverge', produtoRecebido: i.produtoRecebido, sugerirMotivo: 'DIVERGENTE', ...pelaSku }
+    : { situacao: 'confere', produtoRecebido: i.produtoRecebido, sugerirMotivo: null, ...pelaSku };
 }
 
 /**
@@ -62,6 +64,7 @@ export function AssistenteConferencia({ devolucao, itens, evidencias, videoObrig
   // Valor mais recente de cada unidade: respostas assíncronas (leitura do EAN) não podem partir de uma renderização velha.
   const valoresRef = useRef(valores);
   const [leituras, setLeituras] = useState<Record<string, ResultadoEan | null>>(() => Object.fromEntries(itens.map((i) => [i.id, leituraInicial(i)])));
+  const [escolha, setEscolha] = useState<{ itemId: string; lido: string; candidatos: ProdutoCandidato[] } | null>(null);
   const [naoSalvos, setNaoSalvos] = useState<string[]>([]);
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -177,14 +180,20 @@ export function AssistenteConferencia({ devolucao, itens, evidencias, videoObrig
     });
   }
 
-  async function conferirEan(itemId: string, lido: string | null) {
+  async function conferirEan(itemId: string, lido: string | null, escolhidoId?: string) {
     setErros([]);
     try {
-      const r = await acoes.registrarEan(devolucao.id, itemId, lido);
+      const r = await (escolhidoId === undefined ? acoes.registrarEan(devolucao.id, itemId, lido) : acoes.registrarEan(devolucao.id, itemId, lido, escolhidoId));
       if (!r.ok) {
         setErros(r.erros);
         return;
       }
+      // (extra) O SKU casa com mais de um produto: a lista para escolher; nada foi conferido.
+      if (r.resultado.situacao === 'escolher') {
+        setEscolha({ itemId, lido: lido ?? '', candidatos: r.resultado.candidatos ?? [] });
+        return;
+      }
+      setEscolha(null);
       setLeituras((l) => ({ ...l, [itemId]: r.resultado }));
       // Spec §6.3: EAN diferente do esperado sugere o motivo "divergente" (a pessoa pode trocar no destino).
       if (r.resultado.sugerirMotivo && valoresRef.current[itemId].decisao === null) mudar(itemId, { decisao: 'PROBLEMA', motivo: r.resultado.sugerirMotivo });
@@ -331,6 +340,16 @@ export function AssistenteConferencia({ devolucao, itens, evidencias, videoObrig
           item={itemDoPasso}
           valor={valores[itemDoPasso.id]}
           ean={leituras[itemDoPasso.id]}
+          escolha={
+            escolha && escolha.itemId === itemDoPasso.id
+              ? {
+                  lido: escolha.lido,
+                  candidatos: escolha.candidatos,
+                  aoEscolher: (produtoId) => void conferirEan(itemDoPasso.id, escolha.lido, produtoId),
+                  aoCancelar: () => setEscolha(null),
+                }
+              : null
+          }
           slot={(tipo, itemId) => slot(tipo, itemId)}
           aoMudar={(parcial, salvarAgora) => mudar(itemDoPasso.id, parcial, salvarAgora)}
           aoConferirEan={(lido) => void conferirEan(itemDoPasso.id, lido)}

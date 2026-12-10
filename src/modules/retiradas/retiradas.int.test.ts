@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { devolucoes, evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
+import { devolucoes, evidencias, itensRetiradaFull, produtos, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { buscarDevolucoes } from '@/modules/devolucoes/busca';
 import { montarQuadro } from '@/modules/devolucoes/quadro';
@@ -18,7 +18,7 @@ import { processarFoto } from '@/modules/midia/processamento';
 import { autorizarEnvio, registrarRecebida, type MetadadosEnvio } from '@/modules/midia/recepcao';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioDaEmpresa, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
-import { listarRetiradas, obterRetirada } from './consultas';
+import { listarItensRetirada, listarRetiradas, obterRetirada } from './consultas';
 import { ErroRetirada } from './erros';
 import {
   alterarQuantidade,
@@ -389,5 +389,80 @@ describe('etiqueta amarela: devolução do ML no meio da retirada (extra, emenda
     await darChegadaPelaEtiquetaAmarela(db, r.id, { devolucaoId: e.id, codigoLido: '2000044440000008' }, operador);
     expect((await obterRetirada(db, r.codigo))?.chegadasEtiquetaAmarela).toBe(1);
     await concluirRetirada(db, r.id, operador);
+  });
+});
+
+// (extra) Bipar pelo EAN ou pelo SKU na Retirada do Full: o mesmo campo; o SKU só vale se achar no cadastro.
+describe('biparProduto pelo SKU', () => {
+  it('SKU do cadastro (maiúsculas trocadas, espaços nas pontas) cria e soma o item; o evento guarda o código usado', async () => {
+    const produtoId = await criarProdutoTeste(db, { sku: 'CABO-02', ean: '7891000000014', descricao: 'Cabo USB-C' });
+    const r = await criarRetirada(db, 'FULLSKU', operador, await empresaPadraoTeste(db));
+    expect(await biparProduto(db, r.id, '  cabo-02 ', null, operador)).toMatchObject({ tipo: 'somado' });
+    await biparProduto(db, r.id, '7891000000014', null, operador); // pelo EAN: soma no mesmo item
+    await biparProduto(db, r.id, 'CABO-02', null, operador);
+    const itens = await itensDe(r.id);
+    expect(itens).toHaveLength(1);
+    // O SKU não é um EAN: o item criado pelo SKU não guarda "EAN lido" (a planilha mostra o EAN do cadastro).
+    expect(itens[0]).toMatchObject({ produtoId, quantidade: 3, eanLido: null });
+    // A tela mostra o EAN do cadastro no lugar do "EAN —".
+    expect((await listarItensRetirada(db, r.id)).map((i) => i.eanLido)).toEqual(['7891000000014']);
+    const eventos = await listarEventos(db, 'retirada_full', r.id);
+    const incluido = eventos.find((e) => e.acao === 'retirada_full_item_incluido');
+    expect(incluido?.dados).toMatchObject({ produtoId, codigoUsado: 'SKU', codigo: 'CABO-02' });
+    const somas = eventos.filter((e) => e.acao === 'retirada_full_quantidade_alterada').map((e) => e.dados?.codigoUsado);
+    expect(somas).toEqual(['EAN', 'SKU']);
+  });
+
+  it('a leitura por EAN grava codigoUsado EAN e continua igual (EAN do cadastro e sem cadastro)', async () => {
+    await criarProdutoTeste(db, { sku: 'CABO-02', ean: '7891000000014', descricao: 'Cabo USB-C' });
+    const r = await criarRetirada(db, 'FULLEAN', operador, await empresaPadraoTeste(db));
+    await biparProduto(db, r.id, '7891000000014', null, operador);
+    await biparProduto(db, r.id, '555', 'Sem cadastro', operador);
+    const incluidos = (await listarEventos(db, 'retirada_full', r.id)).filter((e) => e.acao === 'retirada_full_item_incluido');
+    expect(incluidos.map((e) => e.dados)).toEqual([
+      expect.objectContaining({ ean: '7891000000014', codigoUsado: 'EAN' }),
+      expect.objectContaining({ ean: '555', codigoUsado: 'EAN', descricao: 'Sem cadastro' }),
+    ]);
+    expect((await itensDe(r.id)).map((i) => i.eanLido).sort()).toEqual(['555', '7891000000014']);
+  });
+
+  it('texto que é o EAN de um produto e o SKU de outro vale como EAN', async () => {
+    const cabo = await criarProdutoTeste(db, { sku: 'CABO-02', ean: '7891000000014', descricao: 'Cabo USB-C' });
+    await criarProdutoTeste(db, { sku: '7891000000014', ean: null, descricao: 'SKU igual ao EAN' });
+    const r = await criarRetirada(db, 'FULLAMB', operador, await empresaPadraoTeste(db));
+    await biparProduto(db, r.id, '7891000000014', null, operador);
+    expect((await itensDe(r.id)).map((i) => i.produtoId)).toEqual([cabo]);
+  });
+
+  it('EAN desconhecido (só dígitos): igual a hoje, pede a descrição; texto que não é EAN nem SKU de ninguém é recusado e não vira item; vazio, recusado', async () => {
+    const r = await criarRetirada(db, 'FULLNADA', operador, await empresaPadraoTeste(db));
+    expect(await biparProduto(db, r.id, '7890000000009', null, operador)).toEqual({ tipo: 'pedir_descricao', ean: '7890000000009' });
+    await expect(biparProduto(db, r.id, 'NAO-EXISTE', null, operador)).rejects.toThrow(new ErroRetirada('Não achamos este código como EAN nem como SKU.'));
+    await expect(biparProduto(db, r.id, 'NAO-EXISTE', 'Capa', operador)).rejects.toThrow('Não achamos este código como EAN nem como SKU.');
+    await expect(biparProduto(db, r.id, '   ', null, operador)).rejects.toThrow('Leia ou digite o código de barras (até 50 caracteres).');
+    expect(await itensDe(r.id)).toHaveLength(0);
+  });
+
+  it('o SKU casa com mais de um produto: devolve a lista e não cria nada; a escolha é conferida de novo no servidor', async () => {
+    const [a, b] = await db
+      .insert(produtos)
+      .values([
+        { sku: 'dup-1', descricao: 'Minúsculo' },
+        { sku: 'DUP-1', descricao: 'Maiúsculo' },
+      ])
+      .returning({ id: produtos.id });
+    const outro = await criarProdutoTeste(db, { sku: 'OUTRO-9', descricao: 'Outro' });
+    const r = await criarRetirada(db, 'FULLDUP', operador, await empresaPadraoTeste(db));
+    const lista = await biparProduto(db, r.id, 'Dup-1', null, operador);
+    expect(lista.tipo).toBe('escolher');
+    if (lista.tipo !== 'escolher') return;
+    expect(lista.candidatos.map((c) => c.id).sort()).toEqual([a.id, b.id].sort());
+    expect(await itensDe(r.id)).toHaveLength(0);
+
+    await expect(biparProduto(db, r.id, 'Dup-1', null, operador, outro)).rejects.toThrow(new ErroRetirada('Escolha um dos produtos da lista.'));
+    expect(await itensDe(r.id)).toHaveLength(0);
+
+    expect(await biparProduto(db, r.id, 'Dup-1', null, operador, b.id)).toMatchObject({ tipo: 'somado' });
+    expect((await itensDe(r.id)).map((i) => [i.produtoId, i.quantidade])).toEqual([[b.id, 1]]);
   });
 });

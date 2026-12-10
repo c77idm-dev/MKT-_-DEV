@@ -37,10 +37,22 @@ import {
   type ResultadoEtiquetaAmarelaML,
 } from '@/modules/retiradas/retiradas';
 import { textoDoForm } from '@/lib/formulario';
+import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import { mensagemChegada } from '../../recebimento/mensagens';
 
 /** `semDefeito` (extra, E35): os itens marcados "Sem defeito" (fluxo novo; no antigo, sempre vazio). */
-export type ResultadoAcaoRetirada = { ok: true; itens: ItemRetiradaVista[]; semDefeito?: string[]; pedirDescricao?: string } | { ok: false; mensagem: string };
+export type ResultadoAcaoRetirada =
+  | {
+      ok: true;
+      itens: ItemRetiradaVista[];
+      semDefeito?: string[];
+      pedirDescricao?: string;
+      /** (extra) Bipar pelo SKU: o SKU casa com mais de um produto; a tela mostra a lista e nada foi registrado. */
+      escolher?: { codigo: string; candidatos: ProdutoCandidato[] };
+      /** (extra) O item que a leitura somou ou criou (o aviso "Somado: …" não depende do EAN guardado: o SKU não é um EAN). */
+      somadoItemId?: string;
+    }
+  | { ok: false; mensagem: string };
 
 /**
  * (extra, E27) Etiqueta amarela: a devolução do ML que vem no meio da retirada. `escolher`: a ficha da venda (ou a lista)
@@ -204,12 +216,26 @@ async function executar(
   }
 }
 
-export async function biparAcao(retiradaId: string, ean: string, descricao: string | null): Promise<ResultadoAcaoRetirada> {
+/** (extra) O campo aceita o EAN ou o SKU; `escolhidoId` é o produto tocado na lista (o servidor confere de novo). */
+export async function biparAcao(retiradaId: string, ean: string, descricao: string | null, escolhidoId?: string): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return executar(retiradaId, usuario, async (db) => {
-    const r = await biparProduto(db, String(retiradaId), String(ean ?? ''), descricao === null ? null : String(descricao), usuario);
+  let escolher: { codigo: string; candidatos: ProdutoCandidato[] } | undefined;
+  let somadoItemId: string | undefined;
+  const resposta = await executar(retiradaId, usuario, async (db) => {
+    const r = await biparProduto(
+      db,
+      String(retiradaId),
+      String(ean ?? ''),
+      descricao === null ? null : String(descricao),
+      usuario,
+      typeof escolhidoId === 'string' ? escolhidoId : undefined,
+    );
+    if (r.tipo === 'escolher') escolher = { codigo: r.codigo, candidatos: r.candidatos };
+    if (r.tipo === 'somado') somadoItemId = r.itemId;
     return r.tipo === 'pedir_descricao' ? r.ean : undefined;
   });
+  if (!resposta.ok) return resposta;
+  return { ...resposta, ...(escolher ? { escolher } : {}), ...(somadoItemId ? { somadoItemId } : {}) };
 }
 
 export async function quantidadeAcao(retiradaId: string, itemId: string, delta: 1 | -1): Promise<ResultadoAcaoRetirada> {

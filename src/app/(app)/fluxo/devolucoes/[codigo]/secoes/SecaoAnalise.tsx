@@ -4,6 +4,7 @@ import { Selo } from '@/components/Selo';
 import { CARTAO } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
+import { rotuloDoCodigoLido, tipoDaLeitura } from '@/modules/catalogo/leitura-codigo';
 import { detalheDaAnalise, type DetalheAnalise } from '@/modules/analise/consultas';
 import type { ResumoDecisao } from '@/modules/analise/dominio';
 import { pode } from '@/modules/auth/permissoes';
@@ -35,7 +36,7 @@ function Dados({ d }: { d: DetalheAnalise }) {
           </span>
           <span className="[overflow-wrap:anywhere]">{u.descricao ?? 'SKU fora do cadastro de produtos'}</span>
           <span className="text-xs text-texto-2 [overflow-wrap:anywhere]">
-            EAN lido <span className="font-mono">{u.eanLido ?? '—'}</span>
+            {rotuloDoCodigoLido(tipoDaLeitura({ eanLido: u.eanLido, codigoLidoTipo: u.codigoLidoTipo }))} <span className="font-mono">{u.eanLido ?? '—'}</span>
             {u.eanEsperado ? (
               <>
                 {' '}
