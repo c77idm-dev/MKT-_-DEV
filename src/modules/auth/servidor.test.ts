@@ -4,6 +4,7 @@ import type { Perfil } from './perfis';
 const mocks = vi.hoisted(() => ({
   token: 't' as string | undefined,
   usuario: null as null | { id: string; nome: string; email: string; perfil: Perfil },
+  chave: false,
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({ cookies: vi.fn(async () => ({ get: () => (mocks.token ? { value: mocks.token } : undefined) })) }));
@@ -16,15 +17,26 @@ vi.mock('next/navigation', () => ({
   }),
 }));
 vi.mock('@/db', () => ({ obterDb: () => ({}) }));
+vi.mock('./config-bitbrain', async (original) => ({
+  ...(await original<typeof import('./config-bitbrain')>()),
+  configEntradaBitbrain: () => ({
+    segredo: 's'.repeat(32),
+    entradaUrl: 'https://app.bitbrain.com.br/devolucoes/entrar',
+    consultaUrl: '',
+    consultaToken: '',
+    chaveSoBitbrain: mocks.chave,
+  }),
+}));
 vi.mock('./sessoes', () => ({ validarSessao: vi.fn(async () => mocks.usuario) }));
 
-import { exigirOuBancada } from './servidor';
+import { exigirOuBancada, exigirUsuario } from './servidor';
 
 const usuario = (perfil: Perfil) => ({ id: 'u1', nome: 'U', email: 'u@x', perfil });
 
 beforeEach(() => {
   mocks.token = 't';
   mocks.usuario = null;
+  mocks.chave = false;
 });
 
 describe('exigirOuBancada (E29)', () => {
@@ -52,5 +64,12 @@ describe('exigirOuBancada (E29)', () => {
   it('sem sessão, vai para o login', async () => {
     mocks.token = undefined;
     await expect(exigirOuBancada('acompanhar')).rejects.toThrow('NEXT_REDIRECT /login');
+  });
+
+  it('sem sessão e só pelo Bitbrain (extra, fase 2), vai para a entrada no Bitbrain', async () => {
+    mocks.token = undefined;
+    mocks.chave = true;
+    await expect(exigirOuBancada('acompanhar')).rejects.toThrow('NEXT_REDIRECT https://app.bitbrain.com.br/devolucoes/entrar');
+    await expect(exigirUsuario()).rejects.toThrow('NEXT_REDIRECT https://app.bitbrain.com.br/devolucoes/entrar');
   });
 });
