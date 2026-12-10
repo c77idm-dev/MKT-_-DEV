@@ -4,6 +4,7 @@ import { escaparLike } from '@/lib/texto';
 import { ETAPA_DO_STATUS, type Canal } from '@/modules/devolucoes/dominio';
 import { devolucaoNoEscopo, retiradaNoEscopo } from '@/modules/empresas/escopo';
 import type { Escopo } from '@/modules/empresas/tipos';
+import { tituloDoAnuncioSql, titulosDosPedidosSql } from '@/modules/devolucoes/nome-produto';
 import { condicaoAfetaReputacao, STATUS_EM_ANDAMENTO } from '@/modules/devolucoes/reputacao';
 import { GRUPOS, POR_PAGINA_PADRAO, situacoesDoGrupo, type Grupo, type SituacaoPlanilha, type TipoPlanilha } from './dominio';
 import type { ParametrosPlanilha } from './parametros';
@@ -19,7 +20,7 @@ import type { ParametrosPlanilha } from './parametros';
  * - Etapa (1 a 5 do quadro): a do status da devolução; a 5 é a Concluída com alguma unidade em lote de remessa; a retirada
  *   não tem etapa (null) e some quando o filtro de etapa está ligado;
  * - (E34) só a empresa do escopo (no balde, também as ainda sem empresa);
- * - a "Busca" olha o código (ref), a NF, os SKUs, o EAN e a descrição, o pedido, o rastreio e a reclamação. O banco não
+ * - a "Busca" olha o código (ref), a NF, os SKUs, o EAN, a descrição (nome do cadastro e título do anúncio do ML), o pedido, o rastreio e a reclamação. O banco não
  *   guarda o nome do cliente, então não há busca por ele;
  * - as apagadas (E29) ficam de fora.
  */
@@ -34,6 +35,8 @@ export type LinhaPlanilha = {
   nf: string | null;
   /** SKUs distintos, na ordem das unidades. A tabela mostra o primeiro e "+N". */
   skus: string[];
+  /** (extra) Nome do produto de cada SKU de `skus`, na mesma ordem: o do cadastro; sem ele, o título do anúncio; sem nenhum, null. */
+  nomes: (string | null)[];
   quantidade: number;
   etapa: number | null;
   situacao: SituacaoPlanilha;
@@ -67,6 +70,16 @@ const ETAPA_POR_STATUS = sql.join(
   sql` `,
 );
 
+/** Os SKUs distintos de uma devolução (na ordem das unidades) com o nome do cadastro: o produto esperado do item ou, sem ele, o do SKU. */
+const SKUS_DA_DEVOLUCAO = sql`(
+      select "it"."sku", min("it"."unidade") as primeira, coalesce(max("pe"."descricao"), max("pk"."descricao")) as cadastro
+      from "itens_devolucao" "it"
+      left join "produtos" "pe" on "pe"."id" = "it"."produto_esperado_id"
+      left join "produtos" "pk" on "pk"."sku" = upper(btrim("it"."sku"))
+      where "it"."devolucao_id" = "devolucoes"."id"
+      group by "it"."sku"
+    )`;
+
 /**
  * As duas fontes com as mesmas colunas, filtradas pelo escopo (E34: a empresa e as não apagadas). Tabelas sem apelido: os
  * filtros de `empresas/escopo.ts` e de `reputacao.ts` as qualificam.
@@ -88,8 +101,12 @@ function uniao(escopo: Escopo): SQL {
     (select "notas_fiscais"."numero" from "notas_fiscais" where "notas_fiscais"."devolucao_id" = "devolucoes"."id" and "notas_fiscais"."situacao" <> 'CANCELADA' limit 1) as nf,
     coalesce((
       select array_agg("s"."sku" order by "s"."primeira", "s"."sku")
-      from (select "it"."sku", min("it"."unidade") as primeira from "itens_devolucao" "it" where "it"."devolucao_id" = "devolucoes"."id" group by "it"."sku") "s"
+      from ${SKUS_DA_DEVOLUCAO} "s"
     ), '{}'::text[]) as skus,
+    coalesce((
+      select array_agg(coalesce("s"."cadastro", ${tituloDoAnuncioSql(sql`"s"."sku"`, sql`"devolucoes"."pedidos_externos"`)}, '') order by "s"."primeira", "s"."sku")
+      from ${SKUS_DA_DEVOLUCAO} "s"
+    ), '{}'::text[]) as nomes,
     (select count(*) from "itens_devolucao" "iq" where "iq"."devolucao_id" = "devolucoes"."id")::int as quantidade,
     concat_ws(' ',
       "devolucoes"."rastreio",
@@ -97,7 +114,8 @@ function uniao(escopo: Escopo): SQL {
       "devolucoes"."reclamacao_id",
       (select string_agg(concat_ws(' ', "ib"."ean_lido", "pb"."ean", "pb"."descricao"), ' ')
          from "itens_devolucao" "ib" left join "produtos" "pb" on "pb"."id" = "ib"."produto_esperado_id"
-         where "ib"."devolucao_id" = "devolucoes"."id")
+         where "ib"."devolucao_id" = "devolucoes"."id"),
+      ${titulosDosPedidosSql(sql`"devolucoes"."pedidos_externos"`)}
     ) as busca,
     coalesce((${condicaoAfetaReputacao(true)}), false) as afeta_reputacao
   from "devolucoes"
@@ -118,6 +136,16 @@ function uniao(escopo: Escopo): SQL {
       select array_agg("s"."chave" order by "s"."primeira", "s"."chave")
       from (
         select coalesce("pr"."sku", "ir"."ean_lido", "ir"."descricao", '?') as chave, min("ir"."criado_em") as primeira
+        from "itens_retirada_full" "ir" left join "produtos" "pr" on "pr"."id" = "ir"."produto_id"
+        where "ir"."retirada_id" = "retiradas_full"."id"
+        group by 1
+      ) "s"
+    ), '{}'::text[]),
+    coalesce((
+      select array_agg("s"."nome" order by "s"."primeira", "s"."chave")
+      from (
+        select coalesce("pr"."sku", "ir"."ean_lido", "ir"."descricao", '?') as chave, min("ir"."criado_em") as primeira,
+          coalesce(max("pr"."descricao"), max(nullif(btrim("ir"."descricao"), '')), '') as nome
         from "itens_retirada_full" "ir" left join "produtos" "pr" on "pr"."id" = "ir"."produto_id"
         where "ir"."retirada_id" = "retiradas_full"."id"
         group by 1
@@ -170,6 +198,7 @@ type LinhaBruta = {
   canal: Canal | null;
   nf: string | null;
   skus: string[];
+  nomes: (string | null)[];
   quantidade: number;
   etapa: number | null;
   situacao: SituacaoPlanilha;
@@ -204,7 +233,7 @@ export async function consultarPlanilha(db: DbOuTx, escopo: Escopo, p: Parametro
   const pagina = Math.min(Math.max(1, p.pagina), totalPaginas);
   const sentido = p.ordem === 'data_asc' ? sql`asc` : sql`desc`;
   const linhas = await db.execute<LinhaBruta>(sql`
-    select u.tipo, u.codigo, u.canal, u.nf, u.skus, u.quantidade, u.etapa, u.situacao, u.troca,
+    select u.tipo, u.codigo, u.canal, u.nf, u.skus, u.nomes, u.quantidade, u.etapa, u.situacao, u.troca,
       to_char(u.data at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as data_iso
     from (${uniao(escopo)}) u ${condicoes(p, false)}
     order by u.data ${sentido}, u.numero ${sentido}, u.tipo
@@ -218,6 +247,7 @@ export async function consultarPlanilha(db: DbOuTx, escopo: Escopo, p: Parametro
       canal: l.canal,
       nf: l.nf,
       skus: l.skus,
+      nomes: l.nomes.map((n) => (n && n.trim() ? n.trim() : null)),
       quantidade: l.quantidade,
       etapa: l.etapa,
       situacao: l.situacao,

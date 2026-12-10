@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
-import { devolucoes, retiradasFull } from '../../src/db/schema';
-import { criarDevolucaoTeste } from '../helpers/fabricas';
+import { devolucoes, retiradasFull, vendasMl } from '../../src/db/schema';
+import { criarDevolucaoTeste, criarProdutoTeste } from '../helpers/fabricas';
 import { criarRetiradaTeste } from '../helpers/fabricas-retiradas';
 import { aguardarHidratacao, codigoUnico, comBanco, ehCelular, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
@@ -91,6 +91,7 @@ test.describe('Planilha do Gestor (computador)', () => {
       'Canal',
       'Nota Fiscal',
       'SKU',
+      'Produto',
       'Qtd',
       'Etapa',
       'Status',
@@ -140,6 +141,68 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(linhas(page).first()).toContainText(d.retiradaConferida);
   });
 
+  test('(extra) coluna Produto: nome do cadastro, título do anúncio, traço; nome longo cortado com o texto inteiro no title; a busca acha pelo nome; o cartão do Quadro mostra o nome', async ({
+    page,
+  }) => {
+    const marca = codigoUnico('PROD');
+    const nomeLongo = `${marca} Fone de ouvido Bluetooth sem fio com cancelamento de ruído ativo e estojo de carregamento rápido`;
+    const tituloAnuncio = `${marca} Cabo USB-C reforçado 2 metros`;
+    const d = await comBanco(async (db) => {
+      const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
+      await criarProdutoTeste(db, { sku: `${marca}-CAD`, descricao: nomeLongo });
+      const comCadastro = await criarDevolucaoTeste(db, operador, {
+        pedido: `${marca}-P1`,
+        itens: [
+          { sku: `${marca}-CAD`, quantidade: 1 },
+          { sku: `${marca}-EXTRA`, quantidade: 1 },
+        ],
+      });
+      const soAnuncio = await criarDevolucaoTeste(db, operador, { pedido: `${marca}-P2`, itens: [{ sku: `${marca}-ML`, quantidade: 1 }] });
+      const semNome = await criarDevolucaoTeste(db, operador, { pedido: `${marca}-P3`, itens: [{ sku: `${marca}-VAZIO`, quantidade: 1 }] });
+      await db.insert(vendasMl).values({
+        pedidoId: `${marca}-P2`,
+        atualizadaEm: new Date(),
+        itens: [{ anuncioId: 'MLB1', titulo: tituloAnuncio, sku: `${marca}-ML`, variacaoId: null, quantidade: 1, valorUnitario: 10 }],
+      });
+      return { comCadastro: comCadastro.codigo, soAnuncio: soAnuncio.codigo, semNome: semNome.codigo };
+    });
+    await entrarComo(page, USUARIOS_E2E.gestor);
+    await abrirPlanilha(page, `/fluxo?q=${marca}`);
+    await expect(linhas(page)).toHaveCount(3);
+    const celulaProduto = (codigo: string) => linhas(page).filter({ hasText: codigo }).getByRole('cell').nth(5);
+    // Cadastro (e "+1" continua só no SKU); nome longo: o texto inteiro no title, cortado por CSS.
+    const longa = celulaProduto(d.comCadastro);
+    await expect(longa).toHaveText(nomeLongo);
+    await expect(longa).toHaveAttribute('title', nomeLongo);
+    await expect(linhas(page).filter({ hasText: d.comCadastro })).toContainText(`${marca}-CAD +1`);
+    expect(await longa.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+    expect(await longa.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    // Sem cadastro: o título do anúncio do ML.
+    await expect(celulaProduto(d.soAnuncio)).toHaveText(tituloAnuncio);
+    // Sem nenhum dos dois: traço.
+    await expect(celulaProduto(d.semNome)).toHaveText('—');
+    await semRolagemLateral(page);
+
+    // A busca acha pelo nome do cadastro e pelo título do anúncio (sem diferenciar maiúsculas).
+    await abrirPlanilha(page, `/fluxo?q=${encodeURIComponent('CANCELAMENTO de ruído')}`);
+    await expect(linhas(page)).toHaveCount(1);
+    await expect(linhas(page).first()).toContainText(d.comCadastro);
+    await abrirPlanilha(page, `/fluxo?q=${encodeURIComponent('usb-c reforçado')}`);
+    await expect(linhas(page)).toHaveCount(1);
+    await expect(linhas(page).first()).toContainText(d.soAnuncio);
+    await expect(page.getByRole('searchbox', { name: 'Buscar na planilha' })).toHaveAttribute('placeholder', /produto/);
+
+    // Quadro: o cartão mostra o mesmo nome, numa linha, com o texto inteiro no title.
+    await page.goto('/fluxo?visao=quadro');
+    await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
+    const cartao = page.getByRole('link', { name: new RegExp(d.comCadastro) });
+    await expect(cartao).toBeVisible();
+    const nomeNoCartao = cartao.locator('span[title]', { hasText: nomeLongo });
+    await expect(nomeNoCartao).toHaveAttribute('title', nomeLongo);
+    expect(await nomeNoCartao.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+    await expect(page.getByRole('link', { name: new RegExp(d.soAnuncio) }).getByText(tituloAnuncio)).toBeVisible();
+  });
+
   test('busca por SKU e por ref, mostra o primeiro SKU com +N, a quantidade e o canal', async ({ page }) => {
     const d = await criarDados();
     await entrarComo(page, USUARIOS_E2E.gestor);
@@ -155,14 +218,14 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(linha).toContainText(`${d.marca}-A +1`);
     await expect(linha).toContainText('Shopee');
     await expect(linha).toContainText('Devolução');
-    await expect(linha.getByRole('cell').nth(5)).toHaveText('3');
+    await expect(linha.getByRole('cell').nth(6)).toHaveText('3');
     await expect(page.getByText('1-1 de 1 registro')).toBeVisible();
 
     await abrirPlanilha(page, `/fluxo?q=${d.devolucoes[1].codigo.toLowerCase()}`);
     await expect(linhas(page)).toHaveCount(1);
     await expect(linhas(page).first()).toContainText('Amazon');
     await expect(linhas(page).first()).toContainText('Aguardando conferência');
-    await expect(linhas(page).first().getByRole('cell').nth(6)).toHaveText('2');
+    await expect(linhas(page).first().getByRole('cell').nth(7)).toHaveText('2');
     // Nada achado.
     await abrirPlanilha(page, `/fluxo?q=${d.marca}-NAO-EXISTE`);
     await expect(page.getByText('Nenhum registro com estes filtros.')).toBeVisible();

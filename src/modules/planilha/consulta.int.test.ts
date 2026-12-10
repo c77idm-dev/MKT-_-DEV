@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { devolucoes, itensDevolucao, notasFiscais, retiradasFull } from '@/db/schema';
+import { devolucoes, itensDevolucao, notasFiscais, retiradasFull, vendasMl } from '@/db/schema';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { escopoPadraoTeste, escopoTeste } from '../../../tests/apoio-e34e/escopo';
 import { criarDevolucaoTeste, criarEmpresaTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
@@ -106,6 +106,50 @@ describe('consultarPlanilha (E33)', () => {
     expect(res.linhas.map((l) => l.codigo)).toEqual([d2.codigo]);
     expect(res.total).toBe(1);
     expect(res.contagem.total).toBe(1);
+  });
+
+  it('(extra) o nome do produto: o do cadastro; sem cadastro, o título do anúncio do ML; sem nenhum, nulo; e a busca acha pelos dois', async () => {
+    await criarProdutoTeste(db, { sku: 'NM-CAD', descricao: 'Fone Bluetooth Premium com estojo' });
+    const comCadastro = await criarDevolucaoTeste(db, operador, {
+      pedido: 'NM-PED-1',
+      itens: [
+        { sku: 'NM-CAD', quantidade: 1 },
+        { sku: 'NM-OUTRO', quantidade: 1 },
+      ],
+    });
+    const soAnuncio = await criarDevolucaoTeste(db, operador, { pedido: 'NM-PED-2', itens: [{ sku: 'nm-ml', quantidade: 1 }] });
+    const semNada = await criarDevolucaoTeste(db, operador, { pedido: 'NM-PED-3', itens: [{ sku: 'NM-VAZIO', quantidade: 1 }] });
+    await db.insert(vendasMl).values([
+      {
+        pedidoId: 'NM-PED-2',
+        atualizadaEm: new Date(),
+        itens: [
+          { anuncioId: 'MLB1', titulo: 'Cabo USB-C 2m reforçado', sku: 'NM-ML', variacaoId: null, quantidade: 1, valorUnitario: 10 },
+          { anuncioId: 'MLB2', titulo: 'Capinha transparente', sku: 'NM-OUTRO-ANUNCIO', variacaoId: null, quantidade: 1, valorUnitario: 5 },
+        ],
+      },
+      // O título do anúncio não vence o cadastro.
+      {
+        pedidoId: 'NM-PED-1',
+        atualizadaEm: new Date(),
+        itens: [{ anuncioId: 'MLB3', titulo: 'Título do anúncio do fone', sku: 'NM-CAD', variacaoId: null, quantidade: 1, valorUnitario: 99 }],
+      },
+    ]);
+    const r = await criarRetiradaTeste(db, operador, { itens: [{ eanLido: '777000', descricao: 'Teclado mecânico', quantidade: 1 }] });
+
+    const res = await consultar();
+    const linha = (c: string) => res.linhas.find((l) => l.codigo === c)!;
+    expect(linha(comCadastro.codigo).skus).toEqual(['NM-CAD', 'NM-OUTRO']);
+    expect(linha(comCadastro.codigo).nomes).toEqual(['Fone Bluetooth Premium com estojo', null]);
+    expect(linha(soAnuncio.codigo).nomes).toEqual(['Cabo USB-C 2m reforçado']);
+    expect(linha(semNada.codigo).nomes).toEqual([null]);
+    expect(linha(r.codigo).nomes).toEqual(['Teclado mecânico']);
+
+    expect(await codigos({ q: 'bluetooth premium' })).toEqual([comCadastro.codigo]);
+    expect(await codigos({ q: 'USB-C 2M' })).toEqual([soAnuncio.codigo]);
+    expect(await codigos({ q: 'capinha' })).toEqual([soAnuncio.codigo]);
+    expect(await codigos({ q: 'teclado' })).toEqual([r.codigo]);
+    expect(await codigos({ q: 'nome-que-nao-existe' })).toEqual([]);
   });
 
   it('busca por ref, NF, SKU, EAN, pedido e rastreio, sem diferenciar maiúsculas', async () => {
