@@ -6,8 +6,8 @@ describe('avisoSemEntradaBitbrain (extra, fase 2)', () => {
     expect(avisoSemEntradaBitbrain(0)).toBeNull();
   });
   it('singular e plural', () => {
-    expect(avisoSemEntradaBitbrain(1)).toBe('1 usuário ativo ainda não entrou pelo Bitbrain. Com a chave "só pelo Bitbrain" ligada, ele não consegue entrar.');
-    expect(avisoSemEntradaBitbrain(3)).toBe('3 usuários ativos ainda não entraram pelo Bitbrain. Com a chave "só pelo Bitbrain" ligada, eles não conseguem entrar.');
+    expect(avisoSemEntradaBitbrain(1)).toBe('1 usuário ativo ainda não entrou pelo Bitbrain. Confirme que cada um tem conta no Bitbrain com o mesmo e-mail daqui.');
+    expect(avisoSemEntradaBitbrain(3)).toBe('3 usuários ativos ainda não entraram pelo Bitbrain. Confirme que cada um tem conta no Bitbrain com o mesmo e-mail daqui.');
   });
 });
 
