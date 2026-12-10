@@ -120,12 +120,14 @@ describe('lerEnv: ML_CONECTOR=bitbrain (integração de 18/11)', () => {
       expect(lerEnv(BASE).BITBRAIN_PASSE_SEGREDO).toBeUndefined();
     });
 
-    it('LOGIN_SO_PELO_BITBRAIN: só aceita 1; vazio e ausente valem como desligado; outro valor recusa', () => {
+    it('LOGIN_SO_PELO_BITBRAIN: aceita 0 e 1; vazio e ausente valem 0 (o sistema sobe); outro valor recusa citando o nome e os aceitos', () => {
       expect(lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: '1' }).LOGIN_SO_PELO_BITBRAIN).toBe('1');
-      expect(lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: '' }).LOGIN_SO_PELO_BITBRAIN).toBeUndefined();
-      expect(lerEnv(BASE).LOGIN_SO_PELO_BITBRAIN).toBeUndefined();
-      expect(() => lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: '0' })).toThrow('LOGIN_SO_PELO_BITBRAIN');
-      expect(() => lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: 'true' })).toThrow('LOGIN_SO_PELO_BITBRAIN');
+      expect(lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: '0' }).LOGIN_SO_PELO_BITBRAIN).toBe('0');
+      expect(lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: '' }).LOGIN_SO_PELO_BITBRAIN).toBe('0');
+      expect(lerEnv(BASE).LOGIN_SO_PELO_BITBRAIN).toBe('0');
+      for (const ruim of ['true', 'sim', '2']) {
+        expect(() => lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: ruim })).toThrow(/LOGIN_SO_PELO_BITBRAIN.*"0".*"1"/);
+      }
     });
 
     it('BITBRAIN_PASSE_SEGREDO: o mínimo de 32 é medido sem os espaços das pontas', () => {

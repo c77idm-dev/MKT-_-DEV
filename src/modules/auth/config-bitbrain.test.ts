@@ -62,6 +62,7 @@ describe('configEntradaBitbrain (extra)', () => {
     expect(soPeloBitbrain(configEntradaBitbrain(base))).toBe(false);
     expect(soPeloBitbrain(configEntradaBitbrain({ ...base, LOGIN_SO_PELO_BITBRAIN: '0' }))).toBe(false);
     expect(soPeloBitbrain(configEntradaBitbrain({ ...base, LOGIN_SO_PELO_BITBRAIN: '' }))).toBe(false);
+    expect(soPeloBitbrain(configEntradaBitbrain({ ...base, LOGIN_SO_PELO_BITBRAIN: 'true' }))).toBe(false);
     expect(soPeloBitbrain(configEntradaBitbrain({ BITBRAIN_ENTRADA_URL: ENTRADA, LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe(false);
     expect(soPeloBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe(false);
     expect(soPeloBitbrain(configEntradaBitbrain({ ...base, BITBRAIN_ENTRADA_URL: 'nao é url', LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe(false);
