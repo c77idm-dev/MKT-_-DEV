@@ -49,8 +49,12 @@ export async function sair(): Promise<void> {
   // (extra) Quem entrou pelo Bitbrain sai também de lá: a origem é lida antes de encerrar e, se a leitura falhar, a sessão
   // e o cookie são encerrados do mesmo jeito (a origem vira desconhecida e vai para o /login).
   const origem = token ? await origemDaSessao(db, token).catch(() => null) : null;
-  if (token) await encerrarSessao(db, token);
-  loja.delete(COOKIE_SESSAO);
+  try {
+    if (token) await encerrarSessao(db, token);
+  } finally {
+    // O cookie sai mesmo que o banco falhe ao encerrar a sessão.
+    loja.delete(COOKIE_SESSAO);
+  }
   // O endereço externo vem só da configuração do servidor; nada do pedido entra nele.
   // Só pelo Bitbrain (fase 2): qualquer sessão, de senha ou do Bitbrain, sai pelo Bitbrain.
   const config = configEntradaBitbrain();

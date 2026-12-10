@@ -11,7 +11,7 @@ vi.mock('next/headers', () => ({
 vi.mock('next/navigation', () => ({ redirect: vi.fn(() => { throw new Error('NEXT_REDIRECT'); }) }));
 vi.mock('@/db', () => ({ obterDb: () => ({ transaction: async (f: (tx: object) => unknown) => f({}) }) }));
 vi.mock('@/modules/auth/servidor', () => ({ COOKIE_SESSAO: 'sessao' }));
-vi.mock('@/modules/auth/autenticar', () => ({ autenticar }));
+vi.mock('@/modules/auth/autenticar', () => ({ autenticarGestor: autenticar }));
 vi.mock('@/modules/auth/sessoes', () => ({ criarSessao }));
 vi.mock('@/modules/historico/eventos', () => ({ registrarEvento }));
 vi.mock('@/modules/auth/config-bitbrain', async (original) => ({

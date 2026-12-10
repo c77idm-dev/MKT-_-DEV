@@ -18,6 +18,21 @@ function obterHashFicticio(): Promise<string> {
   return hashFicticio;
 }
 
+/**
+ * (extra, fase 2) Para a entrada de emergência, só do Gestor. Quem não é Gestor ativo (Operador, Fiscal, desativado ou
+ * inexistente) tem a senha conferida contra o hash fictício (mesmo tempo de resposta) e a resposta é sempre "credenciais",
+ * sem tocar nos contadores dele: assim a senha certa não zera `falhas_login` e ninguém descobre, combinando tentativas,
+ * se a senha de um Operador está certa.
+ */
+export async function autenticarGestor(db: Db, email: string, senha: string, agora: Date = new Date()): Promise<ResultadoLogin> {
+  const [u] = await db.select({ perfil: usuarios.perfil, ativo: usuarios.ativo }).from(usuarios).where(eq(usuarios.email, email.trim().toLowerCase())).limit(1);
+  if (!u || !u.ativo || u.perfil !== 'GESTOR') {
+    await verificarSenha(await obterHashFicticio(), senha);
+    return { ok: false, motivo: 'credenciais' };
+  }
+  return autenticar(db, email, senha, agora);
+}
+
 export async function autenticar(
   db: Db,
   email: string,

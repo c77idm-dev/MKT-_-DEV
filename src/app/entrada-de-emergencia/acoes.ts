@@ -4,7 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { obterDb } from '@/db';
 import { ipDaRequisicao } from '@/lib/limite-taxa';
-import { autenticar } from '@/modules/auth/autenticar';
+import { autenticarGestor } from '@/modules/auth/autenticar';
 import { configEntradaBitbrain, soPeloBitbrain } from '@/modules/auth/config-bitbrain';
 import { opcoesCookieSessao } from '@/modules/auth/cookie-sessao';
 import { limiteLoginPadrao, MENSAGEM_LIMITE_IP } from '@/modules/auth/limite-login';
@@ -32,11 +32,12 @@ export async function entrarEmergencia(_anterior: EstadoEmergencia, formulario: 
   if (limiteLoginPadrao().bloqueado(ip)) return { erro: MENSAGEM_LIMITE_IP };
 
   const db = obterDb();
-  const resultado = await autenticar(db, email, senha);
+  const resultado = await autenticarGestor(db, email, senha);
   if (!resultado.ok) {
     limiteLoginPadrao().registrarFalha(ip);
     return { erro: resultado.motivo === 'bloqueado' ? 'Acesso bloqueado por muitas tentativas. Tente de novo em 15 minutos.' : ERRO_CREDENCIAIS };
   }
+  // Defesa em profundidade: autenticarGestor já recusa quem não é Gestor.
   if (resultado.usuario.perfil !== 'GESTOR') {
     limiteLoginPadrao().registrarFalha(ip);
     return { erro: ERRO_CREDENCIAIS };

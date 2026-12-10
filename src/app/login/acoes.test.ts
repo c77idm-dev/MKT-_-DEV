@@ -152,6 +152,13 @@ describe('sair (extra: sessão aberta pelo Bitbrain volta ao login do Bitbrain)'
     expect(await sairERedirecionar()).toBe('/login');
   });
 
+  it('encerrarSessao lança erro: o cookie é apagado mesmo assim e o erro segue', async () => {
+    estado.token = 'tok';
+    encerrarSessao.mockRejectedValueOnce(new Error('banco fora'));
+    await expect(sair()).rejects.toThrow('banco fora');
+    expect(estado.cookieApagado).toHaveBeenCalledWith('sessao');
+  });
+
   it('a leitura da origem lança erro: a sessão é encerrada, o cookie apagado e vai para /login', async () => {
     const { origemDaSessao } = await import('@/modules/auth/sessoes');
     vi.mocked(origemDaSessao).mockRejectedValueOnce(new Error('banco fora'));
