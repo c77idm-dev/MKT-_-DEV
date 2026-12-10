@@ -2,10 +2,7 @@ import Link from 'next/link';
 import type { AlertaPainel } from '@/modules/acabamento/alertas';
 import type { TomSelo } from '@/modules/devolucoes/selos';
 
-/** Quantos alertas o painel do Fluxo mostra; o resto fica em /fluxo/alertas (decisão 13). */
-export const ALERTAS_NO_PAINEL = 3;
-
-const COR_DO_TOM: Record<TomSelo, string> = {
+export const COR_DO_TOM: Record<TomSelo, string> = {
   erro: 'bg-erro-suave text-erro',
   atencao: 'bg-atencao-suave text-atencao',
   destaque: 'bg-destaque-suave text-destaque',

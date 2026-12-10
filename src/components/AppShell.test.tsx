@@ -83,4 +83,21 @@ describe('AppShell', () => {
     expect(link.className).toMatch(/(^|\s)hidden(\s|$)/);
     expect(link.className).toMatch(/sm:inline-flex/);
   });
+
+  it('(extra, item 3) o botão "Alertas" aparece só quando o layout passa os alertas (perfil que os vê)', () => {
+    const props = { usuario: { id: '1', nome: 'Maria', email: 'm@e.com', perfil: 'GESTOR' as const }, acaoSair: async () => {} };
+    const { unmount } = render(
+      <AppShell {...props}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.queryByRole('button', { name: /^Alertas/ })).toBeNull();
+    unmount();
+    render(
+      <AppShell {...props} alertas={[{ id: 'falhas', titulo: 'Tarefas em Falhas', quantidade: 2, detalhe: null, tom: 'erro', href: '/configuracoes/falhas' }]}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.getByRole('button', { name: 'Alertas: 2, 2 urgentes' })).toBeTruthy();
+  });
 });

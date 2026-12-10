@@ -4,7 +4,8 @@ import { AlertasPainel } from '@/components/acabamento/AlertasPainel';
 import { CartaoDevolucao } from '@/components/CartaoDevolucao';
 import { ITEM_LISTA, LINK_VOLTAR, VAZIO } from '@/components/estilos';
 import { obterDb } from '@/db';
-import { carregarAlertas, detalhesDosAlertas } from '@/modules/acabamento/alertas';
+import { detalhesDosAlertas } from '@/modules/acabamento/alertas';
+import { alertasDaRequisicao } from '@/modules/acabamento/alertas-servidor';
 import { primeiroValor, type ParametrosBusca } from '@/lib/parametros';
 import { exigirOuBancada } from '@/modules/auth/servidor';
 import { buscarDevolucoes } from '@/modules/devolucoes/busca';
@@ -20,7 +21,7 @@ export default async function PaginaAlertas({ searchParams }: { searchParams: Pr
   const usuario = await exigirOuBancada('acompanhar'); // (E29) o Operador vai para a Bancada
   const escopo = await obterEscopo(usuario, primeiroValor((await searchParams).empresa));
   const db = obterDb();
-  const [todos, detalhes] = await Promise.all([carregarAlertas(db, escopo), detalhesDosAlertas(db, escopo)]);
+  const [todos, detalhes] = await Promise.all([alertasDaRequisicao(escopo), detalhesDosAlertas(db, escopo)]);
   const secoes = await Promise.all(
     detalhes.map(async (d) => ({
       ...d,

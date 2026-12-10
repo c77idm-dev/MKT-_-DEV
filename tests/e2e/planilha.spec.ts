@@ -344,7 +344,7 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(linhas(page).first()).toBeVisible();
   });
 
-  test('a aba Quadro mostra o quadro por etapas e a aba Planilha volta; alertas e menu de ações ficam no topo', async ({ page }) => {
+  test('a aba Quadro mostra o quadro por etapas e a aba Planilha volta; o menu de ações fica no topo e as faixas de alerta não ocupam o Fluxo (item 3)', async ({ page }) => {
     await entrarComo(page, USUARIOS_E2E.gestor);
     await abrirPlanilha(page, '/fluxo');
     const abas = page.getByRole('navigation', { name: 'Visão do fluxo' });
@@ -354,6 +354,7 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(page.locator('section[aria-labelledby^="coluna-"]')).toHaveCount(5);
     await expect(page.getByRole('table', { name: 'Devoluções e retiradas do Full' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'O que você quer fazer?' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Alertas' })).toHaveCount(0);
     await semRolagemLateral(page);
     await abas.getByRole('link', { name: 'Planilha' }).click();
     await expect(page.getByRole('table', { name: 'Devoluções e retiradas do Full' })).toBeVisible();
