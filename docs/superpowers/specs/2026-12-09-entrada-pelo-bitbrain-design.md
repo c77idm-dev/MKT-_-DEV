@@ -26,7 +26,7 @@ Fora deste trabalho:
 - Refazer as Devoluções dentro do Bitbrain, juntar bancos ou juntar código.
 - Mostrar telas das Devoluções dentro de uma página do Bitbrain (embutido).
 - O Bitbrain definir papéis ou empresas das Devoluções.
-- Sair das Devoluções derrubar a sessão do Bitbrain (e o contrário).
+- A sessão do Bitbrain derrubar a das Devoluções (a conferência de hora em hora já cobre a conta desligada). O contrário, sair das Devoluções derrubar a do Bitbrain, passou a valer para quem entrou pelo Bitbrain (seção 5.7, decisão de 10/12/2026).
 - A leitura do ML: segue o trabalho da conexão direta, que é outro.
 
 Seria fracasso, mesmo funcionando:
@@ -126,7 +126,7 @@ Seria fracasso, mesmo funcionando:
 ### 5.7 Dentro das Devoluções
 
 - O menu ganha "Voltar ao Bitbrain" (link para o Bitbrain).
-- "Sair" encerra só a sessão das Devoluções.
+- "Sair" encerra a sessão das Devoluções e, para quem entrou pelo Bitbrain (sessão com origem `bitbrain`, com a entrada ligada), leva ao `/logout` do Bitbrain, que encerra a sessão de lá e volta ao login dele. Decisão do usuário em 10/12/2026 ("ele está dentro do bitbrain"), no lugar do aviso de aparelho dividido da fase 1. O endereço vem só da configuração do servidor (origem de `BITBRAIN_ENTRADA_URL` + `/logout`); a CSP ganha a origem do Bitbrain em `form-action`. Sessão de senha, sem cookie ou entrada desligada: `/login`, como sempre.
 - `/entrar` aceita um destino opcional só se for caminho interno (começa com `/`, sem `//` e sem domínio); fora disso, ignora.
 
 ### 5.8 Configuração

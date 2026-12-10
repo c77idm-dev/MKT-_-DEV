@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const estado = vi.hoisted(() => ({ ip: '9.9.9.9', token: undefined as string | undefined, origem: 'senha' as 'senha' | 'bitbrain' | null, segredo: '' }));
+const estado = vi.hoisted(() => ({ ip: '9.9.9.9', token: undefined as string | undefined, origem: 'senha' as 'senha' | 'bitbrain' | null, segredo: '', cookieApagado: vi.fn() }));
 const encerrarSessao = vi.hoisted(() => vi.fn());
 const autenticar = vi.hoisted(() => vi.fn());
 vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers({ 'x-forwarded-for': `10.0.0.1, ${estado.ip}` })),
-  cookies: vi.fn(async () => ({ set: vi.fn(), get: vi.fn(() => (estado.token ? { value: estado.token } : undefined)), delete: vi.fn() })),
+  cookies: vi.fn(async () => ({ set: vi.fn(), get: vi.fn(() => (estado.token ? { value: estado.token } : undefined)), delete: estado.cookieApagado })),
 }));
 vi.mock('next/navigation', () => ({ redirect: vi.fn(() => { throw new Error('NEXT_REDIRECT'); }) }));
 vi.mock('@/db', () => ({ obterDb: () => ({}) }));
@@ -40,6 +40,7 @@ beforeEach(() => {
   estado.origem = 'senha';
   estado.segredo = '';
   encerrarSessao.mockReset();
+  estado.cookieApagado.mockClear();
 });
 
 describe('entrar: limite por IP', () => {
@@ -81,7 +82,7 @@ describe('entrar: página inicial por perfil (E29)', () => {
   });
 });
 
-describe('sair (extra: aparelho dividido com o Bitbrain)', () => {
+describe('sair (extra: sessão aberta pelo Bitbrain volta ao login do Bitbrain)', () => {
   const sairERedirecionar = async () => {
     const { redirect } = await import('next/navigation');
     vi.mocked(redirect).mockClear();
@@ -89,15 +90,16 @@ describe('sair (extra: aparelho dividido com o Bitbrain)', () => {
     return vi.mocked(redirect).mock.calls[0]![0];
   };
 
-  it('sessão aberta pelo Bitbrain, entrada ligada: encerra e vai para /login?aviso=bitbrain', async () => {
+  it('sessão aberta pelo Bitbrain, entrada ligada: encerra, apaga o cookie e vai para o /logout do Bitbrain', async () => {
     estado.token = 'tok';
     estado.origem = 'bitbrain';
     estado.segredo = 's'.repeat(32);
-    expect(await sairERedirecionar()).toBe('/login?aviso=bitbrain');
+    expect(await sairERedirecionar()).toBe('https://app.bitbrain.com.br/logout');
     expect(encerrarSessao).toHaveBeenCalledTimes(1);
+    expect(estado.cookieApagado).toHaveBeenCalledWith('sessao');
   });
 
-  it('sessão aberta pelo Bitbrain, mas a entrada foi desligada: /login, sem aviso', async () => {
+  it('sessão aberta pelo Bitbrain, mas a entrada foi desligada: /login', async () => {
     estado.token = 'tok';
     estado.origem = 'bitbrain';
     expect(await sairERedirecionar()).toBe('/login');
@@ -116,5 +118,15 @@ describe('sair (extra: aparelho dividido com o Bitbrain)', () => {
     estado.segredo = 's'.repeat(32);
     expect(await sairERedirecionar()).toBe('/login');
     expect(encerrarSessao).not.toHaveBeenCalled();
+  });
+
+  it('a leitura da origem lança erro: a sessão é encerrada, o cookie apagado e vai para /login', async () => {
+    const { origemDaSessao } = await import('@/modules/auth/sessoes');
+    vi.mocked(origemDaSessao).mockRejectedValueOnce(new Error('banco fora'));
+    estado.token = 'tok';
+    estado.segredo = 's'.repeat(32);
+    expect(await sairERedirecionar()).toBe('/login');
+    expect(encerrarSessao).toHaveBeenCalledTimes(1);
+    expect(estado.cookieApagado).toHaveBeenCalledWith('sessao');
   });
 });

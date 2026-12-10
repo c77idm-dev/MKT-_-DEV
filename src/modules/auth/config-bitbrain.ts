@@ -45,3 +45,12 @@ export function origemDoBitbrain(c: ConfigEntradaBitbrain): string | null {
     return null;
   }
 }
+
+/**
+ * (extra) Endereço do /logout do Bitbrain (encerra a sessão de lá e volta ao login dele): origem + /logout. Vem só da configuração do
+ * servidor; null com a entrada desligada ou sem entradaUrl válida.
+ */
+export function urlDeSaidaDoBitbrain(c: ConfigEntradaBitbrain): string | null {
+  const origem = origemDoBitbrain(c);
+  return origem ? `${origem}/logout` : null;
+}

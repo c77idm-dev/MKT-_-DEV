@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configEntradaBitbrain, entradaBitbrainLigada, origemDoBitbrain, urlDeEntradaNoBitbrain } from './config-bitbrain';
+import { configEntradaBitbrain, entradaBitbrainLigada, origemDoBitbrain, urlDeEntradaNoBitbrain, urlDeSaidaDoBitbrain } from './config-bitbrain';
 
 const ENTRADA = 'https://app.bitbrain.com.br/devolucoes/entrar';
 
@@ -45,5 +45,13 @@ describe('configEntradaBitbrain (extra)', () => {
     expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_ENTRADA_URL: ENTRADA }))).toBeNull();
     expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo }))).toBeNull();
     expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: 'nao é url' }))).toBeNull();
+  });
+
+  it('urlDeSaidaDoBitbrain: origem do Bitbrain + /logout; null sem segredo, sem URL ou com URL inválida', () => {
+    const segredo = 's'.repeat(32);
+    expect(urlDeSaidaDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: `${ENTRADA}?a=1` }))).toBe('https://app.bitbrain.com.br/logout');
+    expect(urlDeSaidaDoBitbrain(configEntradaBitbrain({ BITBRAIN_ENTRADA_URL: ENTRADA }))).toBeNull();
+    expect(urlDeSaidaDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo }))).toBeNull();
+    expect(urlDeSaidaDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: 'nao é url' }))).toBeNull();
   });
 });

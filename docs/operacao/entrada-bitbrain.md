@@ -415,17 +415,13 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://devolucoes.bitb
 curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://devolucoes.179-199-128-100.sslip.io/entrar
 ```
 
-Esperado nos dois: `303` e o destino terminando em `/entrar/falhou`. E que o login mostra o emblema e, depois de "Sair", o aviso do aparelho dividido (a página só mostra o emblema com as duas variáveis preenchidas):
+Esperado nos dois: `303` e o destino terminando em `/entrar/falhou`. E que o login mostra o emblema (a página só mostra o emblema com as duas variáveis preenchidas):
 
 ```sh
 curl -s https://devolucoes.bitbrain.com.br/login | grep -c 'Entrar pelo Bitbrain'
 ```
 
-```sh
-curl -s 'https://devolucoes.bitbrain.com.br/login?aviso=bitbrain' | grep -c 'continua logado no Bitbrain'
-```
-
-Esperado: `1` ou mais nos dois. `0` = a entrada está desligada (variável ausente ou não carregada): **pare** e me avise.
+Esperado: `1` ou mais. `0` = a entrada está desligada (variável ausente ou não carregada): **pare** e me avise.
 
 ### 3.8 A prova de que o passe não vai para o log do nginx
 Um `0` sozinho pode ser falso (olhando o arquivo de log errado). Por isso a prova tem **controle positivo**: primeiro um pedido comum com um marcador único, que **tem** de aparecer no log (1 vez); depois o `/entrar` com o mesmo marcador, que **não pode** aparecer (0).
@@ -472,7 +468,7 @@ Feito **pela equipe do Bitbrain**, no `.env` do servidor deles: `DEVOLUCOES_PASS
 3. Esperado: você cai direto em `https://devolucoes.bitbrain.com.br/fluxo` (Gestor) ou `/bancada` (Operador), **sem pedir senha**, e a barra de endereço **não mostra** `passe=`.
 4. Como Gestor, abra **Configurações › Usuários**: o seu cartão mostra "Entra pelo Bitbrain" e a última entrada.
 5. Teste as recusas: (a) a mesma entrada, de novo, pelo **mesmo endereço antigo do navegador** (voltar e recarregar) mostra "Não foi possível entrar", porque o passe vale uma vez; (b) uma conta do Bitbrain cujo e-mail **não existe** nas Devoluções mostra "Sem acesso às Devoluções" (peça para alguém sem cadastro tentar, ou pule este item).
-6. **Sair num aparelho dividido:** toque em **Sair**. Como você entrou pelo Bitbrain e continua logado lá, a tela de login mostra o aviso "Você saiu das Devoluções, mas continua logado no Bitbrain neste aparelho. Se outra pessoa vai usar, saia do Bitbrain também." com o link **Abrir o Bitbrain**. (Quem entrou com senha sai sem esse aviso.) Um toque no emblema do Bitbrain no login reabre a sessão sem senha: por isso, se outra pessoa vai usar o aparelho, saia também do Bitbrain.
+6. **Sair:** toque em **Sair**. Como você entrou pelo Bitbrain, o navegador vai para `https://app.bitbrain.com.br/logout`, que encerra a sessão de lá também e abre o login do Bitbrain (decisão de 10/12/2026: "ele está dentro do bitbrain"). Em seguida, abrir uma página das Devoluções (por exemplo `/fluxo`) manda para o login das Devoluções. Quem entrou com senha sai direto para o `/login` das Devoluções, sem passar pelo Bitbrain. Aparelho dividido: a pessoa não fica mais logada no Bitbrain depois do "Sair".
 7. Se algo falhar, veja só o motivo no log (o log nunca traz o passe, o segredo nem o e-mail):
 
 ```sh
@@ -545,7 +541,7 @@ Se a pessoa for **desligada no Bitbrain**, a sessão dela nas Devoluções que v
 ## Limites conhecidos
 - Quem tem um passe próprio pode fazer **outra pessoa** entrar na conta dele, se ela abrir o link em 60 segundos (o passe é assinado, mas quem o recebe o apresenta). Não há como evitar só do nosso lado; por isso o passe vale 60 segundos e uma vez.
 - Um passe vale uma vez: apertar "voltar" e recarregar a entrada mostra "Não foi possível entrar" (é esperado).
-- **Sair não sai do Bitbrain:** quem entrou pelo Bitbrain e toca em "Sair" continua logado no Bitbrain, e um toque no emblema reabre a sessão sem senha. Por isso o login mostra o aviso do passo 5.6.
+- **Sair vai ao Bitbrain:** quem entrou pelo Bitbrain e toca em "Sair" é levado ao `/logout` do Bitbrain (sai de lá também). Depende de a CSP das Devoluções listar `https://app.bitbrain.com.br` em `form-action` (já está) e de o Bitbrain responder 303 ao login dele. Sem JavaScript, o formulário recebe 303 para o mesmo endereço.
 - **A primeira ligação confia no e-mail que o Bitbrain manda.** Pergunte à equipe do Bitbrain se um usuário de lá consegue trocar o próprio e-mail sem verificação.
 - **As Devoluções não têm edição de e-mail.** Se a pessoa trocar o e-mail no Bitbrain e o Gestor tocar em "Desligar do Bitbrain", ela não religa (fase 2).
 - `/entrar/` com barra no fim recebe um 308 do Next, e essa linha **é registrada pelo nginx** (o `access_log off` vale só para `/entrar` sem a barra); o passe vai na query e é consumido em seguida, e vale 60 segundos.
