@@ -80,7 +80,7 @@ export default async function PaginaAnalise({ searchParams }: { searchParams: Pr
                 key={e.id}
                 href={`/fluxo/analise?empresa=${e.id}`}
                 aria-current={ativa ? 'page' : undefined}
-                className={`inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold ${ativa ? 'bg-destaque text-white' : 'text-texto-2 hover:bg-fundo'}`}
+                className={`inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold ${ativa ? 'bg-acao text-sobre-acao' : 'text-texto-2 hover:bg-fundo'}`}
               >
                 {e.nome} · {n} para decidir
               </Link>

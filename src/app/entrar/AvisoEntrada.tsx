@@ -11,10 +11,10 @@ export function AvisoEntrada({ titulo, texto }: { titulo: string; texto: string 
   const config = configEntradaBitbrain();
   const bitbrain = entradaBitbrainLigada(config) ? urlDeEntradaNoBitbrain(config) : null;
   const botao =
-    'flex h-12 w-full items-center justify-center rounded-full bg-destaque text-[15px] font-semibold text-white hover:bg-destaque-escuro';
+    'flex h-12 w-full items-center justify-center rounded-full bg-acao text-[15px] font-semibold text-sobre-acao hover:bg-acao-forte';
   return (
     <main className="flex min-h-screen flex-col supports-[min-height:100dvh]:min-h-dvh bg-superficie md:grid md:grid-cols-2">
-      <section aria-label="Gestão de Devoluções" className="flex flex-col overflow-hidden bg-destaque pt-[env(safe-area-inset-top)] text-white">
+      <section aria-label="Gestão de Devoluções" className="flex flex-col overflow-hidden bg-acao pt-[env(safe-area-inset-top)] text-sobre-acao">
         <FaixaCodigoBarras legenda="DEV · CONFERÊNCIA · NF" />
         <div className="flex flex-col gap-3 px-6 pt-7 pb-14 md:flex-1 md:justify-center md:gap-4 md:px-10 md:py-12 lg:px-16">
           <div className="flex flex-col gap-3 md:mx-auto md:w-full md:max-w-[380px] md:gap-4">

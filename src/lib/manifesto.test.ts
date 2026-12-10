@@ -9,7 +9,7 @@ describe('manifesto', () => {
       short_name: 'Devoluções',
       display: 'standalone',
       start_url: '/fluxo',
-      theme_color: '#0F766E',
+      theme_color: '#C97A2E',
       background_color: '#F2F4F3',
       lang: 'pt-BR',
     });

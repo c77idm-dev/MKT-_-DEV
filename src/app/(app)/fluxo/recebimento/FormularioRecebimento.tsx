@@ -810,7 +810,7 @@ function Recebimento() {
           <button
             type="button"
             onClick={chegouUmPacote}
-            className="flex min-h-24 w-full items-center justify-center gap-3 rounded-2xl bg-destaque px-5 text-2xl font-bold text-white hover:bg-destaque-escuro"
+            className="flex min-h-24 w-full items-center justify-center gap-3 rounded-2xl bg-acao px-5 text-2xl font-bold text-sobre-acao hover:bg-acao-forte"
           >
             <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 8v8a2 2 0 0 1-1 1.7l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.7l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8z" />

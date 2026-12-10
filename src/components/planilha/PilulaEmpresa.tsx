@@ -22,7 +22,7 @@ export function PilulaEmpresa({
 }) {
   const miolo = (
     <>
-      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-destaque text-xs font-bold text-white">
+      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-acao text-xs font-bold text-sobre-acao">
         {iniciais(ativa.nome)}
       </span>
       <span title={ativa.nome} className="min-w-0 max-w-24 truncate sm:max-w-40">

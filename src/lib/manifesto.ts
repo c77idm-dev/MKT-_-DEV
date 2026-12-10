@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-export const COR_TEMA = '#0F766E';
+export const COR_TEMA = '#C97A2E';
 export const COR_FUNDO = '#F2F4F3';
 
 /** App instalável na tela inicial (PWA). O modo offline básico é o service worker em public/sw.js (Fase 2). */

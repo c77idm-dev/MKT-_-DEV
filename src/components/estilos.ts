@@ -2,7 +2,7 @@
 export const CAMPO = 'h-11 w-full rounded-lg border border-borda-campo bg-superficie px-3 text-[15px]';
 export const ROTULO = 'text-[13px] font-semibold text-texto-2';
 export const BOTAO_PRIMARIO =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-destaque px-5 text-[15px] font-semibold text-white hover:bg-destaque-escuro disabled:opacity-60';
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-acao px-5 text-[15px] font-semibold text-sobre-acao hover:bg-acao-forte disabled:opacity-60';
 export const BOTAO_SECUNDARIO =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-borda-campo bg-superficie px-5 text-[15px] font-semibold text-texto hover:bg-fundo disabled:opacity-60';
 export const LINK_VOLTAR = 'inline-flex min-h-11 items-center text-sm font-semibold text-destaque';

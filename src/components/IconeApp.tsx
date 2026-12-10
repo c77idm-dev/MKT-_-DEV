@@ -9,7 +9,7 @@ export function IconeApp({ tamanho }: { tamanho: number }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: '#0F766E',
+        background: '#C97A2E',
       }}
     >
       <svg

@@ -106,12 +106,12 @@ function Bolha({ m, conversa }: { m: MensagemJson; conversa: ConversaJson }) {
     <li
       data-testid="mensagem"
       className={`flex max-w-[82%] flex-col rounded-2xl px-3.5 py-2.5 text-sm leading-snug md:max-w-[70%] ${
-        meu ? 'self-end rounded-br-sm bg-destaque text-white' : 'self-start rounded-bl-sm border border-borda bg-superficie text-texto'
+        meu ? 'self-end rounded-br-sm bg-acao text-sobre-acao' : 'self-start rounded-bl-sm border border-borda bg-superficie text-texto'
       }`}
     >
       {m.texto && <TextoDaMensagem texto={m.texto} />}
       <FotoDaMensagem m={m} />
-      <span className={`mt-1 text-[11px] ${meu ? 'text-white' : 'text-texto-2'}`}>{rodapeDaMensagem(m, conversa.meuLado, conversa.vistoPeloOutroLadoAte)}</span>
+      <span className={`mt-1 text-[11px] ${meu ? 'text-sobre-acao' : 'text-texto-2'}`}>{rodapeDaMensagem(m, conversa.meuLado, conversa.vistoPeloOutroLadoAte)}</span>
     </li>
   );
 }
@@ -309,7 +309,7 @@ export function ConversaInterna({ dono, codigo, podeResolver, acoes }: PropsConv
   return (
     <section aria-label={`Conversa sobre ${textos.sobre} ${codigo}`} data-testid={textos.testId} className="flex flex-col gap-3">
       <div role="tablist" aria-label="Assunto da conversa" className="grid grid-cols-2 gap-1.5 rounded-xl border border-borda bg-superficie p-1">
-        <button type="button" role="tab" aria-selected="true" className="min-h-11 rounded-lg bg-destaque px-2 text-sm font-semibold text-white">
+        <button type="button" role="tab" aria-selected="true" className="min-h-11 rounded-lg bg-acao px-2 text-sm font-semibold text-sobre-acao">
           {textos.assunto}
         </button>
         {/* (E34) O suporte do sistema fica para o final (decisão do usuário): a aba aparece desabilitada. */}
@@ -421,7 +421,7 @@ export function ConversaInterna({ dono, codigo, podeResolver, acoes }: PropsConv
               type="submit"
               disabled={enviando}
               aria-label="Enviar"
-              className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-destaque text-white hover:bg-destaque-escuro disabled:opacity-60"
+              className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-acao text-sobre-acao hover:bg-acao-forte disabled:opacity-60"
             >
               <IconeEnviar />
             </button>

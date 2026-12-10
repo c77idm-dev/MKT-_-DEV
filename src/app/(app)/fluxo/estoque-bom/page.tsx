@@ -99,7 +99,7 @@ export default async function PaginaEstoqueBom({ searchParams }: { searchParams:
               key={a.rotulo}
               href={`/fluxo/estoque-bom?${new URLSearchParams({ de: a.de, ate: a.ate })}`}
               aria-current={ativo ? 'true' : undefined}
-              className={`${ATALHO} ${ativo ? 'border-destaque bg-destaque text-white' : 'border-borda-campo bg-superficie text-texto'}`}
+              className={`${ATALHO} ${ativo ? 'border-acao bg-acao text-sobre-acao' : 'border-borda-campo bg-superficie text-texto'}`}
             >
               {a.rotulo}
             </Link>

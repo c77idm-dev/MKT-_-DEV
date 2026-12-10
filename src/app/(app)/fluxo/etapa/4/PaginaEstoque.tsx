@@ -56,7 +56,7 @@ export async function PaginaEstoque({ aba, searchParams }: { aba: DestinoEstoque
               key={a.destino}
               href={a.href}
               aria-current={ativa ? 'page' : undefined}
-              className={`${ABA} ${ativa ? 'border-destaque bg-destaque text-white' : 'border-borda-campo bg-superficie text-texto'}`}
+              className={`${ABA} ${ativa ? 'border-acao bg-acao text-sobre-acao' : 'border-borda-campo bg-superficie text-texto'}`}
             >
               {`${a.rotulo} (${totais[a.destino]})`}
             </Link>

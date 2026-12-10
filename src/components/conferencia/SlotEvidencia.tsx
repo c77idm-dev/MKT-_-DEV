@@ -26,7 +26,7 @@ export function BarraProgresso({ valor, rotulo }: { valor: number; rotulo: strin
   const porcento = Math.round(Math.min(1, Math.max(0, valor)) * 100);
   return (
     <div role="progressbar" aria-label={rotulo} aria-valuemin={0} aria-valuemax={100} aria-valuenow={porcento} className="h-2.5 w-full overflow-hidden rounded-full bg-coluna">
-      <div className="h-full rounded-full bg-destaque" style={{ width: `${porcento}%` }} />
+      <div className="h-full rounded-full bg-acao" style={{ width: `${porcento}%` }} />
     </div>
   );
 }

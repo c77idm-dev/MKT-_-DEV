@@ -13,7 +13,7 @@ export function ProgressoSegmentos({ passos, atual, completos }: { passos: { cha
           <li
             key={p.chave}
             aria-current={i === atual ? 'step' : undefined}
-            className={`flex-1 rounded-full ${i === atual ? 'h-3 bg-destaque' : completos[i] ? 'h-2 bg-bom' : 'h-2 bg-borda-campo'}`}
+            className={`flex-1 rounded-full ${i === atual ? 'h-3 bg-acao' : completos[i] ? 'h-2 bg-bom' : 'h-2 bg-borda-campo'}`}
           >
             <span className="sr-only">
               {p.rotulo}: {i === atual ? 'atual' : completos[i] ? 'completo' : 'falta'}

@@ -1,7 +1,7 @@
 /**
  * Faixa decorativa de código de barras (do mockup "C"), só com CSS: barras de larguras irregulares (1, 2 e 3 px)
  * com vãos de 2 e 3 px, num `repeating-linear-gradient` em `currentColor`. Ocupa a largura toda do pai.
- * - `tom="claro"`: barras brancas a 85% sobre fundo verde.
+ * - `tom="claro"`: barras no tom escuro sobre o laranja da marca (bg-acao).
  * - `tom="escuro"`: barras na cor do texto sobre fundo claro.
  * É toda decorativa (`aria-hidden`), inclusive a legenda.
  */
@@ -21,14 +21,14 @@ export function FaixaCodigoBarras({ legenda, tom = 'claro' }: { legenda?: string
     <div aria-hidden="true" data-tom={tom} className="flex w-full flex-col gap-1.5">
       <div
         data-barras
-        className={`h-[30px] w-full ${claro ? 'text-white/85' : 'text-texto'}`}
+        className={`h-[30px] w-full ${claro ? 'text-sobre-acao' : 'text-texto'}`}
         style={{ backgroundImage: BARRAS }}
       />
       {legenda && (
         <p
           data-legenda
           // pl compensa o espaçamento que sobra depois da última letra, para a legenda ficar no centro de verdade.
-          className={`pl-[0.3em] text-center font-mono text-[10px] tracking-[0.3em] uppercase ${claro ? 'text-destaque-suave' : 'text-texto-2'}`}
+          className={`pl-[0.3em] text-center font-mono text-[10px] tracking-[0.3em] uppercase ${claro ? 'text-sobre-acao' : 'text-texto-2'}`}
         >
           {legenda}
         </p>

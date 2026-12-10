@@ -26,7 +26,7 @@ export function EscolhaDestino({ id, legenda, valor, aoMudar }: Props) {
       <legend className="mb-2 text-sm font-bold">{legenda}</legend>
       <div className="grid grid-cols-2 gap-2">
         <label className={`${OPCAO} has-[:checked]:border-bom has-[:checked]:bg-bom-suave has-[:checked]:text-bom`}>
-          <input type="radio" name={`destino-${id}`} checked={valor.destino === 'BOM'} onChange={() => aoMudar({ destino: 'BOM', motivo: null }, true)} className="size-5" />
+          <input type="radio" name={`destino-${id}`} checked={valor.destino === 'BOM'} onChange={() => aoMudar({ destino: 'BOM', motivo: null }, true)} className="size-5 accent-bom" />
           {ROTULO_DESTINO.BOM}
         </label>
         <label className={`${OPCAO} has-[:checked]:border-problema has-[:checked]:bg-problema-suave has-[:checked]:text-problema`}>
@@ -35,7 +35,7 @@ export function EscolhaDestino({ id, legenda, valor, aoMudar }: Props) {
             name={`destino-${id}`}
             checked={valor.destino === 'PROBLEMA'}
             onChange={() => aoMudar({ destino: 'PROBLEMA' }, valor.motivo !== null)}
-            className="size-5"
+            className="size-5 accent-problema"
           />
           {ROTULO_DESTINO.PROBLEMA}
         </label>

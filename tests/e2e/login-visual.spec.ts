@@ -7,7 +7,7 @@ test('login com a faixa da marca, sem rolagem lateral', async ({ page }) => {
   await expect(page.getByText('Devoluções', { exact: true })).toBeVisible();
   await expect(page.getByText('Recebimento, conferência, NF e remessas num só lugar.')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
-  // Faixa de código de barras (mockup "C"): no topo da faixa verde, acima do título.
+  // Faixa de código de barras (mockup "C"): no topo da faixa da marca, acima do título.
   const legenda = page.getByText('DEV · CONFERÊNCIA · NF', { exact: true });
   await expect(legenda).toBeVisible();
   const yLegenda = (await legenda.boundingBox())!.y;
