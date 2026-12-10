@@ -11,6 +11,7 @@ import { configEntradaBitbrain, entradaBitbrainLigada } from '@/modules/auth/con
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { AcoesUsuario } from './AcoesUsuario';
 import { FormularioNovoUsuario } from './FormularioNovoUsuario';
+import { ativoSemEntradaBitbrain, avisoSemEntradaBitbrain } from './sem-entrada-bitbrain';
 
 export const metadata: Metadata = { title: 'Usuários · Gestão de Devoluções' };
 
@@ -22,6 +23,9 @@ export default async function PaginaUsuarios() {
   // (extra, E34) As empresas que um Operador pode receber: ativas e fora do balde "A classificar".
   const [lista, vinculos, todas] = await Promise.all([listarUsuarios(db), empresasDosUsuarios(db), empresasDoUsuario(db, gestor)]);
   const empresas = todas.filter((e) => e.ativa && !e.aClassificar).map((e) => ({ id: e.id, nome: e.nome }));
+  // (extra, fase 2) Quem ainda não entrou pelo Bitbrain não entraria com "só pelo Bitbrain" ligado.
+  const semEntrada = lista.filter((u) => ativoSemEntradaBitbrain(bitbrainLigado, u)).length;
+  const avisoSemEntrada = avisoSemEntradaBitbrain(semEntrada);
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -30,6 +34,11 @@ export default async function PaginaUsuarios() {
         </Link>
         <h1 className="text-xl font-bold">Usuários</h1>
       </div>
+      {avisoSemEntrada && (
+        <p role="note" className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">
+          {avisoSemEntrada}
+        </p>
+      )}
       <section aria-labelledby="titulo-novo" className={`${CARTAO} flex flex-col gap-3`}>
         <h2 id="titulo-novo" className="text-base font-bold">
           Novo usuário
@@ -57,6 +66,9 @@ export default async function PaginaUsuarios() {
                     Entra pelo Bitbrain
                     {u.ultimaEntradaBitbrainEm ? ` · última vez em ${formatarDataHora(u.ultimaEntradaBitbrainEm)}` : ''} (extra)
                   </p>
+                )}
+                {ativoSemEntradaBitbrain(bitbrainLigado, u) && (
+                  <p className="w-fit rounded-full bg-atencao-suave px-2 py-0.5 text-xs font-semibold text-atencao">Ainda não entrou pelo Bitbrain</p>
                 )}
               </div>
               {u.id !== gestor.id && (
