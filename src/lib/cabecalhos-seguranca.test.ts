@@ -28,7 +28,7 @@ describe('cabeçalhos de segurança (spec §10; decisão 15)', () => {
       "manifest-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
-      "form-action 'self' https://auth.mercadolivre.com.br",
+      "form-action 'self' https://auth.mercadolivre.com.br https://app.bitbrain.com.br",
       "frame-ancestors 'none'",
     ]) {
       expect(csp.split('; ')).toContain(diretiva);

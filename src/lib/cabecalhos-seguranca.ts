@@ -1,5 +1,12 @@
 // Cabeçalhos de segurança (spec §10; decisão 15). Sem imports: o next.config.ts importa este arquivo por caminho relativo.
 
+/**
+ * (extra) Origem do Bitbrain em `form-action`: "Sair" é um formulário e, para quem entrou pelo Bitbrain, a ação responde com um
+ * redirecionamento ao /logout de lá; o navegador aplica `form-action` também a esse redirecionamento. Fixa aqui porque os cabeçalhos
+ * são montados no build pelo next.config.ts, que não lê variável de ambiente nesta etapa.
+ */
+const ORIGEM_BITBRAIN = 'https://app.bitbrain.com.br';
+
 export function politicaDeConteudo(p: { desenvolvimento: boolean }): string {
   // O next dev usa eval para o hot reload; em produção não.
   const scripts = ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", ...(p.desenvolvimento ? ["'unsafe-eval'"] : [])];
@@ -16,7 +23,7 @@ export function politicaDeConteudo(p: { desenvolvimento: boolean }): string {
     "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self' https://auth.mercadolivre.com.br",
+    `form-action 'self' https://auth.mercadolivre.com.br ${ORIGEM_BITBRAIN}`,
     "frame-ancestors 'none'",
   ].join('; ');
 }

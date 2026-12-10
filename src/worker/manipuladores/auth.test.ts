@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '@/db/client';
 import { manipuladoresAuth } from './auth';
 
-const { config } = vi.hoisted(() => ({ config: { segredo: '', entradaUrl: '', consultaUrl: '', consultaToken: '' } }));
+const { config } = vi.hoisted(() => ({ config: { segredo: '', entradaUrl: '', consultaUrl: '', consultaToken: '', chaveSoBitbrain: false } }));
 vi.mock('@/modules/auth/config-bitbrain', async (original) => ({
   ...(await original<typeof import('@/modules/auth/config-bitbrain')>()),
   configEntradaBitbrain: () => ({ ...config }),

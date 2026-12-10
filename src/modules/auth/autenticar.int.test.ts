@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { usuarios } from '@/db/schema';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { autenticar, BLOQUEIO_MS, MAX_FALHAS } from './autenticar';
+import { autenticar, autenticarGestor, BLOQUEIO_MS, MAX_FALHAS } from './autenticar';
 import { criarUsuario, type UsuarioSessao } from './usuarios';
 
 const { db, sql } = criarDbTeste();
@@ -64,5 +64,35 @@ describe('autenticar', () => {
     await autenticar(db, EMAIL, 'senha-errada-000');
     await autenticar(db, EMAIL, SENHA);
     expect((await linhaDoUsuario()).falhasLogin).toBe(0);
+  });
+});
+
+describe('autenticarGestor (extra, fase 2: entrada de emergência)', () => {
+  it('Gestor ativo com a senha certa entra; com a errada conta a falha como o login', async () => {
+    const gestor = await criarUsuario(db, { nome: 'Gina', email: 'gina@empresa.com', senha: SENHA, perfil: 'GESTOR' });
+    expect(await autenticarGestor(db, 'gina@empresa.com', SENHA)).toEqual({ ok: true, usuario: gestor });
+    expect(await autenticarGestor(db, 'gina@empresa.com', 'errada-000000')).toEqual({ ok: false, motivo: 'credenciais' });
+    const [linha] = await db.select().from(usuarios).where(eq(usuarios.id, gestor.id));
+    expect(linha.falhasLogin).toBe(1);
+  });
+
+  it('quem não é Gestor: senha certa e senha errada dão a mesma resposta e não tocam nos contadores do usuário', async () => {
+    const antes = await linhaDoUsuario();
+    expect(await autenticarGestor(db, EMAIL, SENHA)).toEqual({ ok: false, motivo: 'credenciais' });
+    expect(await autenticarGestor(db, EMAIL, 'errada-000000')).toEqual({ ok: false, motivo: 'credenciais' });
+    const depois = await linhaDoUsuario();
+    expect(depois.falhasLogin).toBe(antes.falhasLogin);
+    expect(depois.bloqueadoAte).toEqual(antes.bloqueadoAte);
+    // Nem as falhas acumuladas antes são zeradas pela senha certa (o login normal zeraria).
+    await db.update(usuarios).set({ falhasLogin: 3 }).where(eq(usuarios.id, usuario.id));
+    await autenticarGestor(db, EMAIL, SENHA);
+    expect((await linhaDoUsuario()).falhasLogin).toBe(3);
+  });
+
+  it('Gestor desativado e e-mail inexistente: a mesma resposta', async () => {
+    const g = await criarUsuario(db, { nome: 'Gil', email: 'gil@empresa.com', senha: SENHA, perfil: 'GESTOR' });
+    await db.update(usuarios).set({ ativo: false }).where(eq(usuarios.id, g.id));
+    expect(await autenticarGestor(db, 'gil@empresa.com', SENHA)).toEqual({ ok: false, motivo: 'credenciais' });
+    expect(await autenticarGestor(db, 'ninguem@empresa.com', SENHA)).toEqual({ ok: false, motivo: 'credenciais' });
   });
 });

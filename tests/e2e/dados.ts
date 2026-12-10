@@ -32,12 +32,12 @@ export const AMBIENTE_E2E = {
 export const SEGREDO_PASSE_E2E = 'segredo-do-passe-bitbrain-dos-testes-e2e-0123456789';
 export const URL_ENTRADA_BITBRAIN_E2E = 'https://app.bitbrain.com.br/devolucoes/entrar';
 
-export type ModoE2E = 'falso' | 'bitbrain';
+export type ModoE2E = 'falso' | 'bitbrain' | 'so-bitbrain';
 
 /** O ambiente do servidor e do worker do e2e. No modo bitbrain, o ML chega pelo Bitbrain falso (D3, só com PERMITIR_FALSOS=1). */
 export function ambienteE2E(modo: ModoE2E = 'falso'): Record<string, string> {
   if (modo === 'falso') return { ...AMBIENTE_E2E };
-  return {
+  const bitbrain = {
     ...AMBIENTE_E2E,
     ML_CONECTOR: 'bitbrain',
     BITBRAIN_URL: URL_BITBRAIN_FALSO,
@@ -51,4 +51,6 @@ export function ambienteE2E(modo: ModoE2E = 'falso'): Record<string, string> {
     BITBRAIN_PASSE_SEGREDO: SEGREDO_PASSE_E2E,
     BITBRAIN_ENTRADA_URL: URL_ENTRADA_BITBRAIN_E2E,
   };
+  // (extra, fase 2) A chave é do servidor inteiro e os specs do modo bitbrain entram por senha: ela só liga neste terceiro modo.
+  return modo === 'so-bitbrain' ? { ...bitbrain, LOGIN_SO_PELO_BITBRAIN: '1' } : bitbrain;
 }

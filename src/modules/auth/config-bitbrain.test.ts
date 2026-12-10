@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configEntradaBitbrain, entradaBitbrainLigada, origemDoBitbrain, urlDeEntradaNoBitbrain } from './config-bitbrain';
+import { configEntradaBitbrain, entradaBitbrainLigada, origemDoBitbrain, urlDeEntradaNoBitbrain, urlDeSaidaDoBitbrain, soPeloBitbrain, destinoSemSessao } from './config-bitbrain';
 
 const ENTRADA = 'https://app.bitbrain.com.br/devolucoes/entrar';
 
@@ -17,7 +17,7 @@ describe('configEntradaBitbrain (extra)', () => {
       BITBRAIN_TOKEN: 'tok',
     });
     expect(entradaBitbrainLigada(c)).toBe(true);
-    expect(c).toEqual({ segredo: 's'.repeat(32), entradaUrl: ENTRADA, consultaUrl: 'https://app.bitbrain.com.br', consultaToken: 'tok' });
+    expect(c).toEqual({ segredo: 's'.repeat(32), entradaUrl: ENTRADA, consultaUrl: 'https://app.bitbrain.com.br', consultaToken: 'tok', chaveSoBitbrain: false });
   });
 
   it('urlDeEntradaNoBitbrain: sem destino, com destino interno, com destino perigoso e sem entradaUrl', () => {
@@ -45,5 +45,33 @@ describe('configEntradaBitbrain (extra)', () => {
     expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_ENTRADA_URL: ENTRADA }))).toBeNull();
     expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo }))).toBeNull();
     expect(origemDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: 'nao é url' }))).toBeNull();
+  });
+
+  it('urlDeSaidaDoBitbrain: origem do Bitbrain + /logout; null sem segredo, sem URL ou com URL inválida', () => {
+    const segredo = 's'.repeat(32);
+    expect(urlDeSaidaDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: `${ENTRADA}?a=1` }))).toBe('https://app.bitbrain.com.br/logout');
+    expect(urlDeSaidaDoBitbrain(configEntradaBitbrain({ BITBRAIN_ENTRADA_URL: ENTRADA }))).toBeNull();
+    expect(urlDeSaidaDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo }))).toBeNull();
+    expect(urlDeSaidaDoBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: 'nao é url' }))).toBeNull();
+  });
+
+  it('soPeloBitbrain: só com a chave em 1, a entrada ligada e uma entradaUrl válida (configuração pela metade nunca tranca ninguém)', () => {
+    const segredo = 's'.repeat(32);
+    const base = { BITBRAIN_PASSE_SEGREDO: segredo, BITBRAIN_ENTRADA_URL: ENTRADA };
+    expect(soPeloBitbrain(configEntradaBitbrain({ ...base, LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe(true);
+    expect(soPeloBitbrain(configEntradaBitbrain(base))).toBe(false);
+    expect(soPeloBitbrain(configEntradaBitbrain({ ...base, LOGIN_SO_PELO_BITBRAIN: '0' }))).toBe(false);
+    expect(soPeloBitbrain(configEntradaBitbrain({ ...base, LOGIN_SO_PELO_BITBRAIN: '' }))).toBe(false);
+    expect(soPeloBitbrain(configEntradaBitbrain({ ...base, LOGIN_SO_PELO_BITBRAIN: 'true' }))).toBe(false);
+    expect(soPeloBitbrain(configEntradaBitbrain({ BITBRAIN_ENTRADA_URL: ENTRADA, LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe(false);
+    expect(soPeloBitbrain(configEntradaBitbrain({ BITBRAIN_PASSE_SEGREDO: segredo, LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe(false);
+    expect(soPeloBitbrain(configEntradaBitbrain({ ...base, BITBRAIN_ENTRADA_URL: 'nao é url', LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe(false);
+  });
+
+  it('destinoSemSessao: /login com a chave desligada; a entrada no Bitbrain com ela ligada', () => {
+    const base = { BITBRAIN_PASSE_SEGREDO: 's'.repeat(32), BITBRAIN_ENTRADA_URL: ENTRADA };
+    expect(destinoSemSessao(configEntradaBitbrain(base))).toBe('/login');
+    expect(destinoSemSessao(configEntradaBitbrain({ ...base, LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe(ENTRADA);
+    expect(destinoSemSessao(configEntradaBitbrain({ BITBRAIN_ENTRADA_URL: ENTRADA, LOGIN_SO_PELO_BITBRAIN: '1' }))).toBe('/login');
   });
 });

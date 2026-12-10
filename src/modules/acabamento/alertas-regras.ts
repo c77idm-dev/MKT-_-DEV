@@ -19,6 +19,8 @@ export const IDS_ALERTA = [
   // (extra, E34) Empresas: o vínculo largo do deploy (R2, R11-d) e o que o backfill não classificou (§6.4).
   'operadores_todas_empresas',
   'sem_empresa',
+  // (extra, fase 2) Gestor entrou pela entrada de emergência (o Bitbrain estava fora do ar?).
+  'entrada_emergencia',
   'falhas',
   'backup',
   'disco',
@@ -84,6 +86,12 @@ export const DEFINICAO_ALERTA: Record<IdAlerta, Definicao> = {
     perfis: ['FISCAL', 'GESTOR'],
     tom: 'erro',
     href: '/fluxo/alertas#lote_nf_cancelada',
+  },
+  entrada_emergencia: {
+    titulo: 'Entrada de emergência usada nas últimas 24 horas',
+    perfis: ['GESTOR'],
+    tom: 'atencao',
+    href: '/configuracoes/usuarios',
   },
   falhas: { titulo: 'Tarefas em Falhas', perfis: ['GESTOR'], tom: 'erro', href: '/configuracoes/falhas' },
   backup: { titulo: 'Backup diário atrasado', perfis: ['GESTOR'], tom: 'erro', href: '/configuracoes/falhas' },

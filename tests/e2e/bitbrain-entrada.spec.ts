@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { passesBitbrainUsados, usuarios } from '../../src/db/schema';
 import { comBanco, ehCelular, entrarComo, semRolagemLateral } from './apoio';
 import { SEGREDO_PASSE_E2E, URL_E2E, URL_ENTRADA_BITBRAIN_E2E, USUARIOS_E2E } from './dados';
@@ -35,6 +35,9 @@ async function foto(page: Page, nome: string) {
   mkdirSync(CAPTURAS, { recursive: true });
   await page.screenshot({ path: `${CAPTURAS}/${nome}.png`, fullPage: true });
 }
+
+// O service worker do PWA atende as navegações e esconde o redirecionamento do `page.route`: sem ele, a interceptação é de verdade.
+test.use({ serviceWorkers: 'block' });
 
 test.beforeEach(async () => {
   // Estado conhecido: ninguém ligado ao Bitbrain no começo de cada teste.
@@ -178,4 +181,90 @@ test('Usuários: quem entrou pelo passe mostra "Entra pelo Bitbrain"; Desligar d
   await expect(cartao).not.toContainText('Entra pelo Bitbrain');
   await expect(cartao.getByRole('button', { name: /Desligar do Bitbrain/ })).toHaveCount(0);
   await semRolagemLateral(page);
+});
+
+/** Aborta tudo que não seja o servidor de teste nem o Bitbrain (nada sai para a rede) e devolve a lista do que tentou sair. */
+async function fecharARede(alvo: Page | BrowserContext): Promise<string[]> {
+  const foraDeCasa: string[] = [];
+  await alvo.route(
+    (url) => url.hostname !== 'localhost' && url.hostname !== 'app.bitbrain.com.br',
+    (rota) => {
+      foraDeCasa.push(rota.request().url());
+      return rota.abort();
+    },
+  );
+  return foraDeCasa;
+}
+
+test('Sair de uma sessão aberta pelo passe leva ao /logout do Bitbrain, encerra a sessão e não viola a CSP (extra)', async ({ page }) => {
+  const violacoes: string[] = [];
+  page.on('console', (m) => {
+    if (/Content Security Policy|form-action/i.test(m.text())) violacoes.push(m.text());
+  });
+  // O teste não depende da internet: o Bitbrain é interceptado e só se confere o endereço pedido.
+  const pedidos: string[] = [];
+  const foraDeCasa = await fecharARede(page);
+  await page.route('https://app.bitbrain.com.br/**', (rota) => {
+    pedidos.push(rota.request().url());
+    return rota.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Bitbrain falso</title><h1>Login do Bitbrain</h1>' });
+  });
+  // IP próprio: o /entrar limita 30 pedidos por minuto por IP e os outros casos do arquivo já gastam boa parte dessa cota.
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': '198.51.100.7' });
+  await page.goto(caminhoDoPasse(passe({ email: USUARIOS_E2E.gestor.email })));
+  await expect(page).toHaveURL(/\/fluxo$/);
+
+  await page.getByRole('button', { name: 'Sair' }).click();
+  await expect(page).toHaveURL('https://app.bitbrain.com.br/logout');
+  await expect(page.getByRole('heading', { name: 'Login do Bitbrain' })).toBeVisible();
+  expect(pedidos).toEqual(['https://app.bitbrain.com.br/logout']);
+
+  // A sessão das Devoluções foi encerrada: a página protegida manda para o login daqui, sem aviso.
+  await page.goto('/fluxo');
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('note')).toHaveCount(0);
+  expect(violacoes).toEqual([]);
+  // Só as imagens dos falsos (.example) tentam sair; nada de endereço real.
+  expect(foraDeCasa.filter((u) => !new URL(u).hostname.endsWith('.example'))).toEqual([]);
+});
+
+test('Sair de uma sessão de senha leva ao /login das Devoluções, sem aviso e sem ir ao Bitbrain (extra)', async ({ page }) => {
+  const pedidos: string[] = [];
+  await page.route('https://app.bitbrain.com.br/**', (rota) => {
+    pedidos.push(rota.request().url());
+    return rota.abort();
+  });
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  await page.getByRole('button', { name: 'Sair' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('note')).toHaveCount(0);
+  await expect(page.getByText('continua logado no Bitbrain')).toHaveCount(0);
+  expect(pedidos).toEqual([]);
+});
+
+test('Sair sem JavaScript: o envio do formulário segue o 303 ao /logout do Bitbrain e a CSP (form-action) deixa ir (extra)', async ({ browser }) => {
+  // Sem JS o navegador envia o formulário e segue o redirecionamento: é aí que o `form-action` da CSP vale (com a origem tirada
+  // da CSP este teste falha: o envio é bloqueado e a página fica no Fluxo).
+  const contexto = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block', baseURL: URL_E2E, extraHTTPHeaders: { 'x-forwarded-for': '198.51.100.8' } });
+  const page = await contexto.newPage();
+  const violacoes: string[] = [];
+  page.on('console', (m) => {
+    if (/Content Security Policy|form-action/i.test(m.text())) violacoes.push(m.text());
+  });
+  // O redirecionamento nativo do formulário não passa pelo `route`; a prova é o pedido ao /logout sair (evento `request`). O navegador
+  // deste modo não resolve app.bitbrain.com.br (playwright.config.ts), então nada chega ao Bitbrain de produção.
+  const pedidos: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().startsWith('https://app.bitbrain.com.br/')) pedidos.push(r.url());
+  });
+  await page.goto(caminhoDoPasse(passe({ email: USUARIOS_E2E.gestor.email })));
+  await expect(page).toHaveURL(/\/fluxo$/);
+  await page.getByRole('button', { name: 'Sair' }).click();
+  await expect.poll(() => pedidos[0]).toBe('https://app.bitbrain.com.br/logout');
+  expect(violacoes).toEqual([]);
+  await contexto.close();
+});
+
+test('sem a chave "só pelo Bitbrain", a entrada de emergência não existe (404) (extra)', async ({ page }) => {
+  const resposta = await page.goto('/entrada-de-emergencia');
+  expect(resposta?.status()).toBe(404);
 });

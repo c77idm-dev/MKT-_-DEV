@@ -26,7 +26,7 @@ Fora deste trabalho:
 - Refazer as Devoluções dentro do Bitbrain, juntar bancos ou juntar código.
 - Mostrar telas das Devoluções dentro de uma página do Bitbrain (embutido).
 - O Bitbrain definir papéis ou empresas das Devoluções.
-- Sair das Devoluções derrubar a sessão do Bitbrain (e o contrário).
+- A sessão do Bitbrain derrubar a das Devoluções (a conferência de hora em hora já cobre a conta desligada). O contrário, sair das Devoluções derrubar a do Bitbrain, passou a valer para quem entrou pelo Bitbrain (seção 5.7, decisão de 10/12/2026).
 - A leitura do ML: segue o trabalho da conexão direta, que é outro.
 
 Seria fracasso, mesmo funcionando:
@@ -84,7 +84,7 @@ Seria fracasso, mesmo funcionando:
 
 ### 5.3 O passe
 
-- Formato: JWT assinado com HMAC-SHA256 (HS256), com um segredo só para isso, de pelo menos 32 bytes aleatórios, guardado dos dois lados (`BITBRAIN_SSO_SEGREDO` nas Devoluções). Não é o `BITBRAIN_TOKEN` de hoje.
+- Formato: JWT assinado com HMAC-SHA256 (HS256), com um segredo só para isso, de pelo menos 32 bytes aleatórios, guardado dos dois lados (`BITBRAIN_PASSE_SEGREDO` nas Devoluções). Não é o `BITBRAIN_TOKEN` de hoje.
 - Campos:
   - `iss`: `bitbrain`
   - `aud`: `devolucoes`
@@ -119,19 +119,24 @@ Seria fracasso, mesmo funcionando:
 ### 5.6 Duas fases
 
 - **Fase 1: as duas entradas convivem.** A entrada pelo Bitbrain funciona e o login com senha das Devoluções continua. A tela de login das Devoluções ganha o emblema do Bitbrain saindo de trás do emblema das Devoluções (espelho da tela do Bitbrain); tocar nele leva ao login do Bitbrain no modo Devoluções. Nada muda para o Operador.
-- **Fase 2: só pelo Bitbrain.** Com `LOGIN_SO_PELO_BITBRAIN=1` no servidor, a tela de login das Devoluções deixa de existir: quem abre uma página sem sessão é mandado ao login do Bitbrain, já no modo Devoluções (troca do destino em `exigirUsuario`, na página inicial e na página de login). As rotas de API continuam respondendo "não autorizado", como hoje. O usuário liga a chave na VPS, sem publicar nada novo. Antes de ligar: todo usuário ativo das Devoluções precisa ter entrado ao menos uma vez pelo Bitbrain (a tela de Usuários mostra quem ainda não entrou).
-- **Entrada de emergência (fase 2).** Um endereço próprio com usuário e senha, só para Gestor, para o caso de o Bitbrain estar fora do ar. Cada uso gera evento no histórico e um alerta novo no painel do Gestor ("Entrada de emergência usada nas últimas 24 horas"), no mesmo mecanismo dos alertas de hoje (`src/modules/acabamento/alertas-regras.ts`). O limite de tentativas do login de hoje vale aqui.
+- **Fase 2: só pelo Bitbrain (feita, extra; decisão do usuário em 10/12/2026: "a única entrada e saída é pelo bitbrain").** Com `LOGIN_SO_PELO_BITBRAIN=1` no servidor, a tela de login das Devoluções deixa de existir. A chave só vale com a entrada ligada (segredo) e um `BITBRAIN_ENTRADA_URL` válido (`soPeloBitbrain` em `config-bitbrain.ts`); ligada com a configuração pela metade, vale como desligada (ninguém fica trancado). Com ela valendo:
+  - Quem chega sem sessão vai para a entrada no Bitbrain (`urlDeEntradaNoBitbrain`), que leva ao login dele e volta com o passe. Um ponto só decide o destino, `destinoSemSessao`, usado por `exigirUsuario`, pela página inicial e pelo retorno do OAuth do ML (`/api/ml/retorno`). Sem a chave, `destinoSemSessao` é `/login`. As rotas de API continuam respondendo "não autorizado".
+  - `/login` redireciona para o mesmo destino (com sessão, continua indo à página inicial do perfil). A ação `entrar` (senha) recusa com o erro genérico de credenciais, para ninguém entrar por requisição montada à mão.
+  - "Sair", de qualquer sessão (senha ou Bitbrain), leva ao `/logout` do Bitbrain. `/entrar/falhou` e `/entrar/sem-acesso` só oferecem "Voltar ao Bitbrain".
+  - Antes de ligar: cada usuário ativo precisa ter conta no Bitbrain com o mesmo e-mail daqui (a primeira entrada liga pelo e-mail, mesmo com a chave ligada). A tela de Usuários (com a entrada ligada) mostra o selo "Ainda não entrou pelo Bitbrain" em cada um e um aviso no topo com a contagem. A chave aceita `0` e `1` (ausente ou vazio = `0`); outro valor recusa na subida.
+  - Publicado desligado; o usuário liga na VPS, sem imagem nova (roteiro: `docs/operacao/entrada-bitbrain.md`, passo 7).
+- **Entrada de emergência (fase 2, feita).** `/entrada-de-emergencia`, sem link em lugar nenhum e com `robots: noindex`; sem a chave, `notFound()`. E-mail e senha, só para Gestor, para o caso de o Bitbrain estar fora do ar. Ação própria (`src/app/entrada-de-emergencia/acoes.ts`): mesmo limite por IP e mesmo `autenticar` do login; Operador ou Fiscal com a senha certa recebem o mesmo erro genérico (e contam como falha do IP), sem sessão. Sucesso: sessão de origem `senha` (não é conferida no Bitbrain, seção 5.5), evento `usuario_entrou_emergencia` ("Entrou pela entrada de emergência") ligado ao Gestor, e vai à página inicial. O evento vira o alerta "Entrada de emergência usada nas últimas 24 horas" (id `entrada_emergencia`, só Gestor, tom de atenção, link para Usuários, quantidade = eventos das últimas 24 h, detalhe com nome e data/hora de até 5 usos e "e mais N", sem IP nem e-mail), no mecanismo de `alertas-regras.ts`.
 - **Operador na fase 2.** Precisa de conta no Bitbrain. Se ele não deve ver vendas, o Bitbrain precisa de um perfil que só mostra o item Devoluções. Decisão do administrador, na hora da fase 2.
 
 ### 5.7 Dentro das Devoluções
 
 - O menu ganha "Voltar ao Bitbrain" (link para o Bitbrain).
-- "Sair" encerra só a sessão das Devoluções.
+- "Sair" encerra a sessão das Devoluções e, para quem entrou pelo Bitbrain (sessão com origem `bitbrain`, com a entrada ligada), leva ao `/logout` do Bitbrain, que encerra a sessão de lá e volta ao login dele. Decisão do usuário em 10/12/2026 ("ele está dentro do bitbrain"), no lugar do aviso de aparelho dividido da fase 1. O endereço vem só da configuração do servidor (origem de `BITBRAIN_ENTRADA_URL` + `/logout`); a CSP ganha a origem do Bitbrain em `form-action`. Sessão de senha, sem cookie ou entrada desligada: `/login`, como sempre.
 - `/entrar` aceita um destino opcional só se for caminho interno (começa com `/`, sem `//` e sem domínio); fora disso, ignora.
 
 ### 5.8 Configuração
 
-- `BITBRAIN_SSO_SEGREDO`: o segredo do passe. Sem ele, `/entrar` responde "entrada pelo Bitbrain desligada" e o botão não aparece: publicar este trabalho sem a variável não muda nada.
+- `BITBRAIN_PASSE_SEGREDO`: o segredo do passe. Sem ele, `/entrar` responde "entrada pelo Bitbrain desligada" e o botão não aparece: publicar este trabalho sem a variável não muda nada.
 - `BITBRAIN_ENTRADA_URL`: o endereço do Bitbrain que gera o passe (para o botão e para os redirecionamentos).
 - `LOGIN_SO_PELO_BITBRAIN`: a chave da fase 2.
 
@@ -174,7 +179,7 @@ Seria fracasso, mesmo funcionando:
 ## 7. Testes
 
 - Unidade: validação do passe (assinatura, algoritmo, `iss`, `aud`, vencido, `iat` no futuro, validade maior que 60 s, campo faltando, texto que não é JWT); destino interno e externo.
-- Integração: primeira entrada por e-mail grava o `sub`; segunda entrada pelo `sub` com e-mail trocado; e-mail desconhecido; usuário inativo; e-mail duplicado; `jti` repetido (inclusive duas entradas ao mesmo tempo com o mesmo passe: só uma abre sessão); reconferência (ativo, inativo, Bitbrain fora do ar, 24 horas sem confirmação); sem `BITBRAIN_SSO_SEGREDO` nada muda; fase 2 manda ao Bitbrain; entrada de emergência só para Gestor, com evento e alerta.
+- Integração: primeira entrada por e-mail grava o `sub`; segunda entrada pelo `sub` com e-mail trocado; e-mail desconhecido; usuário inativo; e-mail duplicado; `jti` repetido (inclusive duas entradas ao mesmo tempo com o mesmo passe: só uma abre sessão); reconferência (ativo, inativo, Bitbrain fora do ar, 24 horas sem confirmação); sem `BITBRAIN_PASSE_SEGREDO` nada muda; fase 2 manda ao Bitbrain; entrada de emergência só para Gestor, com evento e alerta.
 - e2e (com um Bitbrain falso que gera passe): entrar pelo botão, cair na tela do perfil, "sem acesso", passe repetido, fase 2, celular e computador.
 - A bateria de hoje continua verde com a variável ausente.
 

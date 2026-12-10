@@ -17,6 +17,7 @@
     "usuario:criar": "node --env-file=.env --import tsx scripts/criar-usuario.ts",
     "test:e2e": "playwright test",
     "test:e2e:bitbrain": "playwright test -c playwright.bitbrain.config.ts",
+    "test:e2e:sobitbrain": "playwright test -c playwright.sobitbrain.config.ts",
     "test:e2e:v2": "node scripts/e2e-fluxo-v2.mjs",
     "test:e2e:v2r": "node scripts/e2e-fluxo-v2.mjs --retiradas",
     "ml:autorizar": "node --env-file=.env --import tsx scripts/ml/autorizar.ts",

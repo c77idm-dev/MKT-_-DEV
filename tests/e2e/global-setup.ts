@@ -13,7 +13,8 @@ import { ambienteE2E, USUARIOS_E2E, type ModoE2E } from './dados';
  * a função que o encerra no fim (o Playwright usa o retorno do globalSetup como teardown).
  */
 export default async function globalSetup(config: FullConfig) {
-  const modo: ModoE2E = config.metadata?.modoML === 'bitbrain' ? 'bitbrain' : 'falso';
+  const modoLido = config.metadata?.modoML;
+  const modo: ModoE2E = modoLido === 'bitbrain' || modoLido === 'so-bitbrain' ? modoLido : 'falso';
   const url = urlBancoTeste();
   await migrar(url);
   const { db, sql } = criarDb(url);

@@ -15,7 +15,7 @@ describe('alertas do painel (spec §6.0.1)', () => {
   it('cada perfil vê só os seus (decisão 9)', () => {
     expect(alertasDoPerfil('OPERADOR')).toEqual(['prazo_ml', 'entregue_sem_leitura']);
     expect(alertasDoPerfil('FISCAL')).toEqual(['nf_rejeitada', 'sem_fornecedor', 'lote_nf_cancelada']);
-    expect(alertasDoPerfil('GESTOR')).toHaveLength(17);
+    expect(alertasDoPerfil('GESTOR')).toHaveLength(18);
   });
 });
 
@@ -27,6 +27,22 @@ describe('(E34) alertas novos do Gestor', () => {
     expect(DEFINICAO_ALERTA.sem_empresa).toMatchObject({ titulo: 'Registros sem empresa', href: '/configuracoes/empresas' });
     expect(alertasDoPerfil('GESTOR').slice(0, 4)).toEqual(['prazo_ml', 'respostas_ml', 'guarda_vencida', 'analise_parada']);
     expect(alertasDoPerfil('OPERADOR')).not.toContain('guarda_vencida');
+  });
+});
+
+describe('(extra, fase 2) alerta da entrada de emergência', () => {
+  it('só do Gestor, tom de atenção, leva a Usuários, e fica entre "sem empresa" e "falhas"', () => {
+    expect(DEFINICAO_ALERTA.entrada_emergencia).toMatchObject({
+      titulo: 'Entrada de emergência usada nas últimas 24 horas',
+      perfis: ['GESTOR'],
+      tom: 'atencao',
+      href: '/configuracoes/usuarios',
+    });
+    const gestor = alertasDoPerfil('GESTOR');
+    expect(gestor.indexOf('entrada_emergencia')).toBe(gestor.indexOf('sem_empresa') + 1);
+    expect(gestor.indexOf('falhas')).toBe(gestor.indexOf('entrada_emergencia') + 1);
+    expect(alertasDoPerfil('OPERADOR')).not.toContain('entrada_emergencia');
+    expect(alertasDoPerfil('FISCAL')).not.toContain('entrada_emergencia');
   });
 });
 

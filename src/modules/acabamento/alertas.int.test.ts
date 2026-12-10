@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { contasBitbrain, contasMarketplace, devolucoes } from '@/db/schema';
+import { contasBitbrain, contasMarketplace, devolucoes, eventosHistorico, usuarios } from '@/db/schema';
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
@@ -23,6 +23,40 @@ const ids = async (perfil: 'OPERADOR' | 'FISCAL' | 'GESTOR', fontes: FontesAlert
   (await carregarAlertas(db, await escopoDo(perfil), AGORA, fontes)).map((a) => a.id);
 
 describe('carregarAlertas', () => {
+  it('(extra, fase 2) entrada de emergência: conta os eventos das últimas 24 h, só para o Gestor', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const evento = (em: string) =>
+      db.insert(eventosHistorico).values({ entidade: 'usuario', entidadeId: gestor.id, acao: 'usuario_entrou_emergencia', usuarioId: gestor.id, em: new Date(em) });
+    await evento('2026-11-19T11:00:00Z'); // 25 h antes: fora
+    expect(await ids('GESTOR')).toEqual([]);
+    await evento('2026-11-19T13:00:00Z');
+    await evento('2026-11-20T11:00:00Z');
+    const alertas = await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, semDisco);
+    expect(alertas).toEqual([
+      expect.objectContaining({ id: 'entrada_emergencia', quantidade: 2, titulo: 'Entrada de emergência usada nas últimas 24 horas', href: '/configuracoes/usuarios', tom: 'atencao' }),
+    ]);
+    expect(await ids('OPERADOR')).toEqual([]);
+    expect(await ids('FISCAL')).toEqual([]);
+  });
+
+  it('(extra, fase 2) entrada de emergência: o detalhe traz nome e data dos usos (mais recentes primeiro, no máximo 5, "e mais N"), sem IP nem e-mail', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    await db.update(usuarios).set({ nome: 'Gina Gestora' }).where(eq(usuarios.id, gestor.id));
+    const uso = (em: string) =>
+      db.insert(eventosHistorico).values({ entidade: 'usuario', entidadeId: gestor.id, acao: 'usuario_entrou_emergencia', usuarioId: gestor.id, em: new Date(em), dados: { ip: '1.2.3.4' } });
+    await uso('2026-11-20T11:00:00Z');
+    let [alerta] = await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, semDisco);
+    expect(alerta.detalhe).toBe('Gina Gestora, 20/11/2026 08:00');
+    for (const h of ['10:00', '09:00', '08:00', '07:00', '06:00', '05:00']) await uso(`2026-11-20T${h}:00Z`);
+    [alerta] = await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, semDisco);
+    expect(alerta.quantidade).toBe(7);
+    expect(alerta.detalhe).toBe(
+      ['20/11/2026 08:00', '20/11/2026 07:00', '20/11/2026 06:00', '20/11/2026 05:00', '20/11/2026 04:00'].map((d) => `Gina Gestora, ${d}`).join('; ') + '; e mais 2',
+    );
+    expect(alerta.detalhe).not.toContain('@');
+    expect(alerta.detalhe).not.toContain('1.2.3.4');
+  });
+
   it('sem nada pendente, nenhum alerta', async () => {
     expect(await ids('GESTOR')).toEqual([]);
   });

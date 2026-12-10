@@ -17,7 +17,8 @@ Quem está logado no Bitbrain passa a entrar nas Devoluções sem segunda senha:
 4. O mesmo segredo no `.env` do Bitbrain, como `DEVOLUCOES_PASSE_SEGREDO` (feito pelo lado do Bitbrain, passo 4). Enquanto não estiver lá, o emblema e a rota do lado deles ficam desligados.
 5. Teste: logado no Bitbrain, abrir `https://app.bitbrain.com.br/devolucoes/entrar` (passo 5).
 6. Volta (passo 6).
-7. Depois: `docs/operacao/conexao-direta-ml.md`.
+7. Opcional, depois: ligar o "só pelo Bitbrain" (passo 7, só uma variável).
+8. Depois: `docs/operacao/conexao-direta-ml.md`.
 
 ## 0. Antes de tudo (a armadilha da VPS)
 Em `/opt/devolucoes`, defina a função do compose. Ela tira do caminho a variável `IMAGEM_TAG` que o terminal web exporta (variável do shell vale mais que o `--env-file` e baixaria a imagem antiga):
@@ -415,17 +416,13 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://devolucoes.bitb
 curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://devolucoes.179-199-128-100.sslip.io/entrar
 ```
 
-Esperado nos dois: `303` e o destino terminando em `/entrar/falhou`. E que o login mostra o emblema e, depois de "Sair", o aviso do aparelho dividido (a página só mostra o emblema com as duas variáveis preenchidas):
+Esperado nos dois: `303` e o destino terminando em `/entrar/falhou`. E que o login mostra o emblema (a página só mostra o emblema com as duas variáveis preenchidas):
 
 ```sh
 curl -s https://devolucoes.bitbrain.com.br/login | grep -c 'Entrar pelo Bitbrain'
 ```
 
-```sh
-curl -s 'https://devolucoes.bitbrain.com.br/login?aviso=bitbrain' | grep -c 'continua logado no Bitbrain'
-```
-
-Esperado: `1` ou mais nos dois. `0` = a entrada está desligada (variável ausente ou não carregada): **pare** e me avise.
+Esperado: `1` ou mais. `0` = a entrada está desligada (variável ausente ou não carregada): **pare** e me avise.
 
 ### 3.8 A prova de que o passe não vai para o log do nginx
 Um `0` sozinho pode ser falso (olhando o arquivo de log errado). Por isso a prova tem **controle positivo**: primeiro um pedido comum com um marcador único, que **tem** de aparecer no log (1 vez); depois o `/entrar` com o mesmo marcador, que **não pode** aparecer (0).
@@ -472,7 +469,7 @@ Feito **pela equipe do Bitbrain**, no `.env` do servidor deles: `DEVOLUCOES_PASS
 3. Esperado: você cai direto em `https://devolucoes.bitbrain.com.br/fluxo` (Gestor) ou `/bancada` (Operador), **sem pedir senha**, e a barra de endereço **não mostra** `passe=`.
 4. Como Gestor, abra **Configurações › Usuários**: o seu cartão mostra "Entra pelo Bitbrain" e a última entrada.
 5. Teste as recusas: (a) a mesma entrada, de novo, pelo **mesmo endereço antigo do navegador** (voltar e recarregar) mostra "Não foi possível entrar", porque o passe vale uma vez; (b) uma conta do Bitbrain cujo e-mail **não existe** nas Devoluções mostra "Sem acesso às Devoluções" (peça para alguém sem cadastro tentar, ou pule este item).
-6. **Sair num aparelho dividido:** toque em **Sair**. Como você entrou pelo Bitbrain e continua logado lá, a tela de login mostra o aviso "Você saiu das Devoluções, mas continua logado no Bitbrain neste aparelho. Se outra pessoa vai usar, saia do Bitbrain também." com o link **Abrir o Bitbrain**. (Quem entrou com senha sai sem esse aviso.) Um toque no emblema do Bitbrain no login reabre a sessão sem senha: por isso, se outra pessoa vai usar o aparelho, saia também do Bitbrain.
+6. **Sair:** toque em **Sair**. Como você entrou pelo Bitbrain, o navegador vai para `https://app.bitbrain.com.br/logout`, que encerra a sessão de lá também e abre o login do Bitbrain (decisão de 10/12/2026: "ele está dentro do bitbrain"). Em seguida, abrir uma página das Devoluções (por exemplo `/fluxo`) manda para o login das Devoluções. Quem entrou com senha sai direto para o `/login` das Devoluções, sem passar pelo Bitbrain. Aparelho dividido: a pessoa não fica mais logada no Bitbrain depois do "Sair".
 7. Se algo falhar, veja só o motivo no log (o log nunca traz o passe, o segredo nem o e-mail):
 
 ```sh
@@ -545,13 +542,125 @@ Se a pessoa for **desligada no Bitbrain**, a sessão dela nas Devoluções que v
 ## Limites conhecidos
 - Quem tem um passe próprio pode fazer **outra pessoa** entrar na conta dele, se ela abrir o link em 60 segundos (o passe é assinado, mas quem o recebe o apresenta). Não há como evitar só do nosso lado; por isso o passe vale 60 segundos e uma vez.
 - Um passe vale uma vez: apertar "voltar" e recarregar a entrada mostra "Não foi possível entrar" (é esperado).
-- **Sair não sai do Bitbrain:** quem entrou pelo Bitbrain e toca em "Sair" continua logado no Bitbrain, e um toque no emblema reabre a sessão sem senha. Por isso o login mostra o aviso do passo 5.6.
+- **Sair vai ao Bitbrain:** quem entrou pelo Bitbrain e toca em "Sair" é levado ao `/logout` do Bitbrain (sai de lá também). Depende de a CSP das Devoluções listar `https://app.bitbrain.com.br` em `form-action` (já está) e de o Bitbrain responder 303 ao login dele. Sem JavaScript, o formulário recebe 303 para o mesmo endereço.
 - **A primeira ligação confia no e-mail que o Bitbrain manda.** Pergunte à equipe do Bitbrain se um usuário de lá consegue trocar o próprio e-mail sem verificação.
 - **As Devoluções não têm edição de e-mail.** Se a pessoa trocar o e-mail no Bitbrain e o Gestor tocar em "Desligar do Bitbrain", ela não religa (fase 2).
 - `/entrar/` com barra no fim recebe um 308 do Next, e essa linha **é registrada pelo nginx** (o `access_log off` vale só para `/entrar` sem a barra); o passe vai na query e é consumido em seguida, e vale 60 segundos.
 
-## Depois (fase 2, ainda não feita)
-- Chave "só pelo Bitbrain": poder desligar o login com senha de quem entra pelo Bitbrain (hoje o login com senha segue como está, e o cadastro de usuário continua exigindo senha).
-- Entrada de emergência, para o caso de o Bitbrain estar fora do ar.
-- Redirecionar o endereço antigo (`sslip.io`) para o novo, só depois da fase 2, para não quebrar o atalho do Operador antes da hora.
+## 7. Ligar: só pelo Bitbrain (fase 2, extra)
+Só faça depois de a entrada pelo Bitbrain estar no ar e testada (passos 1 a 5). Comece pela pasta certa e pela função `dc` (se o terminal fechou, cole de novo):
+
+```sh
+cd /opt/devolucoes
+```
+
+```sh
+[ -f docker-compose.prod.yml ] && echo "pasta certa" || echo "PARE: pasta errada"
+```
+
+```sh
+dc() { env -u IMAGEM_TAG docker compose --env-file .env.producao -f docker-compose.prod.yml "$@"; }
+```
+
+Esperado: `pasta certa`. Se vier `PARE`, não continue. Com `LOGIN_SO_PELO_BITBRAIN=1` a tela de login com senha deixa de existir: quem abre uma página sem sessão vai para `https://app.bitbrain.com.br/devolucoes/entrar` (o Bitbrain leva ao login dele e volta com o passe), e o "Sair" de qualquer sessão leva ao `/logout` do Bitbrain. Só vale se `BITBRAIN_PASSE_SEGREDO` e `BITBRAIN_ENTRADA_URL` estiverem preenchidas; sem elas a chave não faz nada (ninguém fica trancado por configuração pela metade). Sem a chave, tudo continua como está. Não há imagem nova: é só variável. Use a função `dc` do passo 0.
+
+**Entrada de emergência.** Com a chave ligada, existe `https://devolucoes.bitbrain.com.br/entrada-de-emergencia` (sem link em lugar nenhum do sistema; sem a chave, dá 404). É e-mail e senha, **só para Gestor** (Operador e Fiscal veem "E-mail ou senha incorretos."), com o mesmo limite de tentativas do login. Use só se o Bitbrain estiver fora do ar. **Cada uso fica no histórico ("Entrou pela entrada de emergência") e vira, por 24 horas, o alerta "Entrada de emergência usada nas últimas 24 horas" no painel do Gestor, com o nome de quem usou e a data e hora (até 5 usos).** Guarde esse endereço (a tela não é linkada).
+
+**7.1** Antes de tudo, com a chave **ainda desligada**, confirme que a entrada de emergência vai servir. (a) Peça a um **Gestor** que abra `https://devolucoes.bitbrain.com.br/login`, entre **com a senha** e depois saia. Isso confirma que ele sabe a senha e não gera alerta (o alerta é só da entrada de emergência). (b) Confira que há Gestor ativo e não bloqueado:
+
+```sh
+dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from usuarios where ativo and perfil = 'GESTOR' and (bloqueado_ate is null or bloqueado_ate < now())" </dev/null
+```
+
+Esperado: `1` ou mais. Se vier `0`, **pare**: ninguém conseguiria usar a emergência.
+
+Agora a conferência, só leitura: quantos usuários ativos ainda **não** entraram pelo Bitbrain. Com a chave ligada a primeira entrada deles liga a conta pelo e-mail, então cada um precisa ter conta no Bitbrain **com o mesmo e-mail daqui**:
+
+```sh
+dc exec -T postgres psql -U devolucoes -d devolucoes -Atc "select count(*) from usuarios where ativo and bitbrain_id is null" </dev/null
+```
+
+Esperado: `0`. Se vier outro número, liste quem são e **pare** (cada um precisa entrar uma vez pelo Bitbrain, ou ser desativado, antes de ligar; a tela de Usuários também mostra o selo "Ainda não entrou pelo Bitbrain" e o aviso no topo):
+
+```sh
+dc exec -T postgres psql -U devolucoes -d devolucoes -c "select email, perfil from usuarios where ativo and bitbrain_id is null order by perfil, email" </dev/null
+```
+
+**7.2** Cópia do `.env.producao` (para a volta):
+
+```sh
+cp -p .env.producao ~/backups-devolucoes/env.producao.antes-so-bitbrain
+```
+
+```sh
+chmod 600 ~/backups-devolucoes/env.producao.antes-so-bitbrain
+```
+
+**7.3** Acrescente a chave (só se a linha não existir; não imprime nada) e confira que apareceu uma vez:
+
+```sh
+[ -z "$(tail -c1 .env.producao)" ] || echo >> .env.producao
+```
+
+```sh
+grep -q '^LOGIN_SO_PELO_BITBRAIN=' .env.producao || printf 'LOGIN_SO_PELO_BITBRAIN=1\n' >> .env.producao
+```
+
+```sh
+grep -c '^LOGIN_SO_PELO_BITBRAIN=1$' .env.producao
+```
+
+Esperado: `1`. Se vier `0` com a linha já existindo (vazia, `0` ou outro valor), edite no `nano` para ficar exatamente `LOGIN_SO_PELO_BITBRAIN=1`.
+
+**7.4** Recrie web e worker, espere cerca de um minuto e veja `dc ps` (os dois `healthy`):
+
+```sh
+dc up -d web worker
+```
+
+```sh
+dc ps
+```
+
+**7.5** Conferências de fora:
+
+```sh
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://devolucoes.bitbrain.com.br/login
+```
+
+```sh
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://devolucoes.bitbrain.com.br/
+```
+
+Esperado nos dois: um redirecionamento (`307`) para `https://app.bitbrain.com.br/devolucoes/entrar`. Depois:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://devolucoes.bitbrain.com.br/entrada-de-emergencia
+```
+
+```sh
+curl -s http://127.0.0.1:3020/api/saude
+```
+
+Esperado: `200` na emergência e `{"status":"ok","banco":"ok","fila":"ok"}`. Se algo fugir disso, faça a volta (7.6) e me avise. Por fim, no navegador: abra `https://devolucoes.bitbrain.com.br` sem sessão (vai ao Bitbrain, entra e volta logado) e toque em **Sair** (vai ao `/logout` do Bitbrain).
+
+**7.6** Volta (instantânea, sem imagem nova): troque a chave para `0` (ou tire a linha) e recrie. A variável aceita só `0` e `1`; qualquer outro valor (`true`, `sim`) derruba o sistema na subida.
+
+```sh
+sed -i 's/^LOGIN_SO_PELO_BITBRAIN=.*/LOGIN_SO_PELO_BITBRAIN=0/' .env.producao
+```
+
+```sh
+grep -c '^LOGIN_SO_PELO_BITBRAIN=0$' .env.producao
+```
+
+```sh
+dc up -d web worker
+```
+
+Esperado no `grep -c`: `1`. (Para tirar a linha em vez de pôr `0`: `sed -i '/^LOGIN_SO_PELO_BITBRAIN=/d' .env.producao`, e o `grep -c '^LOGIN_SO_PELO_BITBRAIN=' .env.producao` deve dar `0`.) Ou, se preferir, restaure a cópia: `cp -p ~/backups-devolucoes/env.producao.antes-so-bitbrain .env.producao` (só se nada mais mudou no arquivo desde 7.2).
+
+## Depois (o que ainda falta)
+- O cadastro de usuário continua exigindo senha (com a chave "só pelo Bitbrain" ligada, a senha só serve na entrada de emergência dos Gestores).
+- Redirecionar o endereço antigo (`sslip.io`) para o novo, só depois de ligar o "só pelo Bitbrain", para não quebrar o atalho do Operador antes da hora.
 - A conexão direta com o ML (conectar as contas) segue em `docs/operacao/conexao-direta-ml.md`, que já usa as URLs novas (`https://devolucoes.bitbrain.com.br/api/ml/retorno` e `.../api/ml/notificacoes`).

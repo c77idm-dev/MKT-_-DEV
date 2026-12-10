@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { obterDb } from '@/db';
+import { configEntradaBitbrain, destinoSemSessao } from '@/modules/auth/config-bitbrain';
 import { pode } from '@/modules/auth/permissoes';
 import { usuarioAtual } from '@/modules/auth/servidor';
 import { obterFila } from '@/modules/fila/fila';
@@ -16,7 +17,7 @@ const PAGINA = '/configuracoes/mercado-livre';
 /** Retorno do OAuth do ML (ML_REDIRECT_URI aponta para cá). Só o Gestor que pediu a conexão conclui (spec §6.9). */
 export async function GET(requisicao: Request) {
   const usuario = await usuarioAtual();
-  if (!usuario) redirect('/login');
+  if (!usuario) redirect(destinoSemSessao(configEntradaBitbrain()));
   if (!pode(usuario.perfil, 'administrar')) return new Response(null, { status: 404 });
   const loja = await cookies();
   const cookie = loja.get(COOKIE_OAUTH_ML)?.value;
