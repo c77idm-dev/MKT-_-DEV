@@ -70,6 +70,10 @@ describe('dossiê de provas: domínio (extra)', () => {
     expect(leituraDoCodigo({ descricao: null, eanEsperado: null, eanLido: '7891000000014', divergente: false })).toBe('sem_referencia');
     expect(leituraDoCodigo({ descricao: null, eanEsperado: null, eanLido: '7891000000021', divergente: true })).toBe('sem_referencia');
     expect(leituraDoCodigo({ descricao: null, eanEsperado: null, eanLido: null, divergente: false })).toBe('nao_lido');
+    // (extra) Lido pelo SKU do produto esperado: confere, mesmo sem EAN no cadastro; SKU de outro produto não confere.
+    expect(leituraDoCodigo({ descricao: 'Fone', eanEsperado: null, eanLido: 'FONE-01', divergente: false, codigoUsado: 'SKU' })).toBe('confere');
+    expect(leituraDoCodigo({ ...produto, eanLido: 'CABO-02', divergente: true, codigoUsado: 'SKU' })).toBe('nao_confere');
+    expect(leituraDoCodigo({ descricao: null, eanEsperado: null, eanLido: 'X-1', divergente: false, codigoUsado: 'SKU' })).toBe('sem_referencia');
     expect(ROTULO_LEITURA).toEqual({
       confere: 'Confere',
       nao_confere: 'Não confere',

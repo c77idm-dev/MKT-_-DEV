@@ -84,6 +84,19 @@ describe('linhaDoTempo', () => {
     await registrarEvento(db, { entidade: 'item', entidadeId: u.id, acao: 'item_conferido', usuarioId: opA.id, em: AGORA });
     expect((await linhaDoTempo(db, opA, d.id, 'OPERADOR')).map((i) => i.acao)).toContain('item_conferido');
   });
+
+  // (extra) Bipar pelo EAN ou pelo SKU: a unidade lida pelo SKU mostra "lido pelo SKU", na visão do Operador e na do Gestor.
+  it('"Unidade conferida" lida pelo SKU diz "lido pelo SKU"; pelo EAN, ou evento antigo sem o campo, não diz', async () => {
+    const d = await decidida();
+    const [u] = await db.select().from(itensDevolucao).where(eq(itensDevolucao.devolucaoId, d.id));
+    await registrarEvento(db, { entidade: 'item', entidadeId: u.id, acao: 'item_conferido', usuarioId: opA.id, em: AGORA, dados: { codigoUsado: 'SKU', codigoLido: 'FONE-01' } });
+    await registrarEvento(db, { entidade: 'item', entidadeId: u.id, acao: 'item_conferido', usuarioId: opA.id, em: AGORA, dados: { codigoUsado: 'EAN', codigoLido: '789' } });
+    await registrarEvento(db, { entidade: 'item', entidadeId: u.id, acao: 'item_conferido', usuarioId: opA.id, em: AGORA });
+    for (const [usuario, visao] of [[opA, 'OPERADOR'], [gestor, 'GESTOR']] as const) {
+      const conferidos = (await linhaDoTempo(db, usuario, d.id, visao)).filter((i) => i.acao === 'item_conferido');
+      expect(conferidos.map((i) => i.detalhe)).toEqual([null, null, '(lido pelo SKU)']);
+    }
+  });
 });
 
 describe('historicoDoGestor', () => {

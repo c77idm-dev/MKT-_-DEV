@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { DICA_EAN_OU_SKU, EscolhaDoProduto } from '@/components/conferencia/EscolhaDoProduto';
 import { LeitorCodigo } from '@/components/conferencia/LeitorCodigo';
 import { SlotEvidencia } from '@/components/conferencia/SlotEvidencia';
 import { estadoDoSlot, type EvidenciaServidor } from '@/components/conferencia/estadoSlot';
@@ -14,6 +15,7 @@ import { novoIdCliente } from '@/components/midia/idCliente';
 import { useFilaEnvios } from '@/components/midia/useFilaEnvios';
 import { rotuloDoItemRetirada } from '@/components/retiradas/rotuloItem';
 import { formatarDataHora, formatarDiaMes } from '@/lib/formatar';
+import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import { DESCRICAO_EVIDENCIA, FOTOS_DO_PACOTE_V2, ROTULO_EVIDENCIA, type FotoDoPacoteV2, type TipoEvidencia } from '@/modules/midia/dominio';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { TAMANHO_DESCRICAO } from '@/modules/retiradas/dominio';
@@ -24,7 +26,7 @@ import { ItemRetiradaV2 } from './ItemRetiradaV2';
 import { PainelFotosItem } from './PainelFotosItem';
 
 export type AcoesRetiradaV2 = {
-  bipar: (retiradaId: string, ean: string, descricao: string | null) => Promise<ResultadoAcaoRetirada>;
+  bipar: (retiradaId: string, ean: string, descricao: string | null, escolhidoId?: string) => Promise<ResultadoAcaoRetirada>;
   quantidade: (retiradaId: string, itemId: string, delta: 1 | -1) => Promise<ResultadoAcaoRetirada>;
   remover: (retiradaId: string, itemId: string) => Promise<ResultadoAcaoRetirada>;
   separar: (retiradaId: string, itemId: string, quantidade: number) => Promise<ResultadoAcaoRetirada>;
@@ -111,6 +113,8 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
   const [ocupado, iniciar] = useTransition();
   const [ean, setEan] = useState('');
   const [pedido, setPedido] = useState<string | null>(null);
+  // (extra) O SKU lido casa com mais de um produto: a lista para escolher (nada foi registrado).
+  const [escolha, setEscolha] = useState<{ codigo: string; candidatos: ProdutoCandidato[] } | null>(null);
   const [descricao, setDescricao] = useState('');
   const campoEanRef = useRef<HTMLInputElement>(null);
   const campoDescricaoRef = useRef<HTMLInputElement>(null);
@@ -230,11 +234,16 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
     });
   }
 
-  function bipar(lido: string, texto: string | null) {
+  function bipar(lido: string, texto: string | null, escolhidoId?: string) {
     if (!lido.trim()) return;
     mudar(
-      () => acoes.bipar(retirada.id, lido, texto),
+      () => (escolhidoId === undefined ? acoes.bipar(retirada.id, lido, texto) : acoes.bipar(retirada.id, lido, texto, escolhidoId)),
       (r) => {
+        if (r.escolher) {
+          setEscolha(r.escolher);
+          return;
+        }
+        setEscolha(null);
         if (r.pedirDescricao) {
           setPedido(r.pedirDescricao);
           setDescricao('');
@@ -242,7 +251,8 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
         }
         setPedido(null);
         setEan('');
-        const somado = r.itens.find((i) => i.eanLido === lido.replace(/\s+/g, '').toUpperCase()) ?? null;
+        const lidoNormalizado = lido.replace(/\s+/g, '').toUpperCase();
+        const somado = r.itens.find((i) => i.id === r.somadoItemId) ?? r.itens.find((i) => i.eanLido === lidoNormalizado) ?? null;
         setAviso(somado ? `Somado: ${somado.descricao} (${somado.quantidade}).` : 'Produto somado.');
         if (window.matchMedia?.('(pointer: fine)').matches) campoEanRef.current?.focus();
       },
@@ -437,7 +447,8 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
                   id="ean-retirada"
                   value={ean}
                   onChange={(e) => setEan(e.target.value)}
-                  inputMode="numeric"
+                  placeholder={DICA_EAN_OU_SKU}
+                  autoCapitalize="characters"
                   autoComplete="off"
                   spellCheck={false}
                   enterKeyHint="go"
@@ -448,6 +459,15 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
                 </button>
               </div>
             </form>
+            {escolha && (
+              <EscolhaDoProduto
+                codigo={escolha.codigo}
+                candidatos={escolha.candidatos}
+                ocupado={ocupado}
+                aoEscolher={(produtoId) => bipar(escolha.codigo, null, produtoId)}
+                aoCancelar={() => setEscolha(null)}
+              />
+            )}
             {pedido && (
               <form
                 onSubmit={(e) => {

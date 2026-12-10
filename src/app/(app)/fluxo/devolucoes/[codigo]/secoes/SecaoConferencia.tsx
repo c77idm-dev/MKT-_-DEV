@@ -73,7 +73,7 @@ function ResultadoUnidades({ d }: { d: DadosConferencia }) {
           {i.observacao && <span>{i.observacao}</span>}
           <span className="font-mono text-xs text-texto-2">
             S/N {i.serial ?? '—'} · Lote {i.loteFabricacao ?? '—'} · Validade {i.validade ?? '—'}
-            {i.eanLido ? ` · EAN lido ${i.eanLido}${i.divergente ? ' (divergente)' : ''}` : ''}
+            {i.eanLido ? ` · ${i.codigoUsado === 'SKU' ? 'SKU lido' : 'EAN lido'} ${i.eanLido}${i.divergente ? ' (divergente)' : ''}` : ''}
           </span>
         </li>
       ))}

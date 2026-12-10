@@ -73,7 +73,8 @@ export async function listarVoltaAoArmazem(db: DbOuTx, escopo: Escopo, p: Period
       sku: sql<string>`case when ${eanForaDoCadastro} then '' else coalesce(${recebido.sku}, ${itensDevolucao.sku}) end`,
       descricao: sql<string>`case when ${eanForaDoCadastro} then 'Sem cadastro (EAN lido: ' || ${itensDevolucao.eanLido} || ')'
         else coalesce(${recebido.descricao}, ${esperado.descricao}, '') end`,
-      ean: sql<string | null>`coalesce(${itensDevolucao.eanLido}, ${recebido.ean}, ${esperado.ean})`,
+      // (extra) O SKU lido (bipar pelo SKU) fica em ean_lido, mas não é um EAN: a coluna EAN mostra o do cadastro.
+      ean: sql<string | null>`coalesce(case when ${itensDevolucao.codigoLidoTipo} = 'SKU' then null else ${itensDevolucao.eanLido} end, ${recebido.ean}, ${esperado.ean})`,
       serial: itensDevolucao.serial,
     })
     .from(itensDevolucao)

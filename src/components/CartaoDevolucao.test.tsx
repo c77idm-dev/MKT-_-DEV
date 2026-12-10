@@ -23,7 +23,8 @@ describe('CartaoDevolucao', () => {
   it('mostra código, canal, produto, rastreio e selos, e o cartão inteiro leva ao detalhe', () => {
     render(<CartaoDevolucao devolucao={BASE} />);
     expect(screen.getByRole('link').getAttribute('href')).toBe('/fluxo/devolucoes/DEV-000001');
-    for (const texto of ['DEV-000001', 'Shopee', 'Fone Bluetooth + 2 unidades', 'BR123', 'Entregue (ML)', 'Pendente de chegada']) {
+    // (extra, 10/12) O nome e o "+ N unidades" ficam em elementos separados: o nome é cortado com "…", a contagem não.
+    for (const texto of ['DEV-000001', 'Shopee', 'Fone Bluetooth', '+ 2 unidades', 'BR123', 'Entregue (ML)', 'Pendente de chegada']) {
       expect(screen.getByText(texto)).toBeTruthy();
     }
   });
@@ -98,11 +99,17 @@ describe('CartaoDevolucao: foto do produto (produtos do ML, extra)', () => {
     expect(foto.getAttribute('src')).toBe(FOTO);
     expect(foto.className).toContain('size-11');
     // Foto e nome na mesma linha, que não alarga o cartão; o nome pode quebrar (min-w-0).
-    const nome = screen.getByText('Fone Bluetooth + 2 unidades');
-    expect(nome.className).toContain('min-w-0');
-    expect(nome.parentElement).toBe(foto.parentElement);
-    expect((nome.parentElement as HTMLElement).className).toContain('w-0');
-    expect((nome.parentElement as HTMLElement).className).toContain('min-w-full');
+    // (extra, 10/12) O nome é cortado com "…" e tem o texto inteiro no title; a contagem fica ao lado, sem cortar.
+    const nome = screen.getByText('Fone Bluetooth');
+    expect(nome.className).toContain('truncate');
+    expect(nome.getAttribute('title')).toBe('Fone Bluetooth');
+    expect(screen.getByText('+ 2 unidades').className).toContain('shrink-0');
+    const texto = nome.parentElement as HTMLElement;
+    expect(texto.className).toContain('min-w-0');
+    const linha = texto.parentElement as HTMLElement;
+    expect(linha).toBe(foto.parentElement);
+    expect(linha.className).toContain('w-0');
+    expect(linha.className).toContain('min-w-full');
   });
 
   it('produto sem foto: o ícone neutro no lugar', () => {

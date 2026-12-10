@@ -52,12 +52,18 @@ export async function salvarItemAcao(devolucaoId: string, itemId: string, entrad
   });
 }
 
-export async function registrarEanAcao(devolucaoId: string, itemId: string, lido: string | null): Promise<RespostaAcao<{ resultado: ResultadoEan }>> {
+/** (extra) Bipar pelo EAN ou pelo SKU. `escolhidoId`: o produto tocado na lista quando o SKU casa com mais de um (o servidor confere de novo). */
+export async function registrarEanAcao(
+  devolucaoId: string,
+  itemId: string,
+  lido: string | null,
+  escolhidoId?: string,
+): Promise<RespostaAcao<{ resultado: ResultadoEan }>> {
   const usuario = await exigirPermissao('operar_devolucoes');
   if (!ehUuid(String(devolucaoId)) || !ehUuid(String(itemId))) return NAO_ENCONTRADA;
   return comTratamento(async () => ({
     ok: true,
-    resultado: await registrarEan(obterDb(), devolucaoId, itemId, typeof lido === 'string' ? lido : null, usuario),
+    resultado: await registrarEan(obterDb(), devolucaoId, itemId, typeof lido === 'string' ? lido : null, usuario, typeof escolhidoId === 'string' ? escolhidoId : undefined),
   }));
 }
 

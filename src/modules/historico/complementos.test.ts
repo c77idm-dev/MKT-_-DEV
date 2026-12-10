@@ -53,3 +53,22 @@ describe('complementoDoEvento: devolução criada pelo pedido do ML na etiqueta 
     expect(complementoDoEvento('criada', { pedidoML: { pedido: '2000018490532372', retiradaFull: 'x' } })).toBeNull();
   });
 });
+
+describe('complementoDoEvento: leitura pelo SKU (extra)', () => {
+  it('"Unidade conferida" lida pelo SKU diz "lido pelo SKU"; pelo EAN, ou evento antigo sem o campo, não diz nada', () => {
+    expect(complementoDoEvento('item_conferido', { unidade: 1, codigoUsado: 'SKU', codigoLido: 'FONE-01' })).toBe('(lido pelo SKU)');
+    expect(complementoDoEvento('item_conferido', { unidade: 1, codigoUsado: 'EAN', codigoLido: '7891000000014' })).toBeNull();
+    expect(complementoDoEvento('item_conferido', { unidade: 1 })).toBeNull();
+    expect(complementoDoEvento('item_conferido', null)).toBeNull();
+  });
+
+  it('produtos informados do pacote desconhecido: conta os lidos pelo SKU', () => {
+    const acao = 'recebimento_sem_cadastro_produtos_informados';
+    expect(complementoDoEvento(acao, { produtos: [{ ean: 'A', quantidade: 1, sku: 'A', codigoUsado: 'SKU' }, { ean: '789', quantidade: 2, sku: 'B', codigoUsado: 'EAN' }] })).toBe(
+      '(1 produto lido pelo SKU)',
+    );
+    expect(complementoDoEvento(acao, { produtos: [{ codigoUsado: 'SKU' }, { codigoUsado: 'SKU' }] })).toBe('(2 produtos lidos pelo SKU)');
+    expect(complementoDoEvento(acao, { produtos: [{ ean: '789', quantidade: 2, sku: 'B' }] })).toBeNull();
+    expect(complementoDoEvento(acao, { unidades: 1 })).toBeNull();
+  });
+});

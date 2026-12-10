@@ -538,6 +538,7 @@ export async function desfazerChegada(db: Db, devolucaoId: string, usuario: Usua
         loteFabricacao: null,
         validade: null,
         eanLido: null,
+        codigoLidoTipo: null,
         produtoRecebidoId: null,
         observacao: null,
         // A chegada desfeita recomeça tudo: o que estava na planilha sai, e a nova conferência entra com a data dela.

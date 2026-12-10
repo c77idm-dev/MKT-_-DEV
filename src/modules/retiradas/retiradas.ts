@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Db, DbOuTx } from '@/db/client';
-import { evidencias, itensRetiradaFull, produtos, retiradasFull, usuarios } from '@/db/schema';
+import { evidencias, itensRetiradaFull, retiradasFull, usuarios } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { pode } from '@/modules/auth/permissoes';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { resolverCodigoLido, type ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
 import { codigoInterno, MENSAGEM_CODIGO_INTERNO } from '@/modules/devolucoes/codigo-interno';
 import { exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
@@ -289,11 +290,19 @@ export async function criarRetirada(
   });
 }
 
-export type ResultadoBipe = { tipo: 'somado'; itemId: string } | { tipo: 'pedir_descricao'; ean: string };
+export type ResultadoBipe =
+  | { tipo: 'somado'; itemId: string }
+  | { tipo: 'pedir_descricao'; ean: string }
+  /** (extra) O SKU lido casa com mais de um produto: a pessoa escolhe; nada foi registrado. */
+  | { tipo: 'escolher'; codigo: string; candidatos: ProdutoCandidato[] };
 
 /**
  * Bipar produto: o EAN do cadastro soma 1 no produto; fora do cadastro, soma no item "sem cadastro" do mesmo EAN ou,
  * na primeira vez, pede uma descrição curta (`descricao` null devolve `pedir_descricao`).
+ *
+ * (extra) O mesmo campo aceita o EAN ou o SKU (ver `resolverCodigoLido`): tenta o EAN e, só se não achar, procura o SKU no
+ * cadastro. O SKU que casa com mais de um produto devolve a lista (`escolher`); a tela repete a leitura com `escolhidoId` e o
+ * servidor confere de novo que ele é candidato daquele código. O evento guarda `codigoUsado` ('EAN' ou 'SKU').
  */
 export async function biparProduto(
   db: Db,
@@ -301,21 +310,21 @@ export async function biparProduto(
   eanBruto: string,
   descricao: string | null,
   usuario: UsuarioSessao,
+  escolhidoId?: string,
 ): Promise<ResultadoBipe> {
   exigirOperador(usuario);
   const ean = normalizarEan(eanBruto);
   if (ean.length === 0 || ean.length > TAMANHO_EAN) throw new ErroRetirada('Leia ou digite o código de barras (até 50 caracteres).');
   return db.transaction(async (tx) => {
     await travarAberta(tx, retiradaId, usuario);
-    // Pelo EAN sem zeros à esquerda (como na conferência); o primeiro achado, em ordem fixa, vence.
-    const [produto] = /^\d+$/.test(ean)
-      ? await tx
-          .select({ id: produtos.id })
-          .from(produtos)
-          .where(sql`ltrim(${produtos.ean}, '0') = ltrim(${ean}, '0')`)
-          .orderBy(produtos.sku)
-          .limit(1)
-      : [];
+    // Pelo EAN sem zeros à esquerda (como na conferência); o primeiro achado, em ordem fixa, vence. Só sem achar por EAN, pelo SKU.
+    const lido = await resolverCodigoLido(tx, eanBruto, { tipo: 'catalogo' }, escolhidoId);
+    if (lido.tipo === 'escolha_invalida') throw new ErroRetirada('Escolha um dos produtos da lista.');
+    if (lido.tipo === 'varios') return { tipo: 'escolher', codigo: eanBruto.trim().toUpperCase(), candidatos: lido.candidatos };
+    const produto = lido.tipo === 'achou' ? lido.produto : null;
+    const codigoUsado = lido.tipo === 'achou' ? lido.codigoUsado : 'EAN';
+    // Com o SKU, o que foi lido é o SKU (não é um EAN): o item do produto não guarda "EAN lido" e o evento guarda o código.
+    const codigoDoEvento = codigoUsado === 'SKU' ? { codigoUsado, codigo: eanBruto.trim().toUpperCase() } : { codigoUsado };
     const itens = await tx
       .select({
         id: itensRetiradaFull.id,
@@ -330,7 +339,7 @@ export async function biparProduto(
     const decisao = decidirLeitura(itens, ean, produto?.id ?? null);
     if (decisao.tipo === 'somar') {
       const atual = itens.find((i) => i.id === decisao.itemId)!;
-      await mudarQuantidade(tx, retiradaId, decisao.itemId, atual.quantidade, novaQuantidade(atual.quantidade, 1), usuario);
+      await mudarQuantidade(tx, retiradaId, decisao.itemId, atual.quantidade, novaQuantidade(atual.quantidade, 1), usuario, codigoDoEvento);
       return { tipo: 'somado', itemId: decisao.itemId };
     }
     let texto: string | null = null;
@@ -341,20 +350,35 @@ export async function biparProduto(
     }
     const [novo] = await tx
       .insert(itensRetiradaFull)
-      .values({ retiradaId, produtoId: decisao.tipo === 'novo_produto' ? decisao.produtoId : null, eanLido: ean, descricao: texto, quantidade: 1 })
+      .values({ retiradaId, produtoId: decisao.tipo === 'novo_produto' ? decisao.produtoId : null, eanLido: codigoUsado === 'SKU' ? null : ean, descricao: texto, quantidade: 1 })
       .returning({ id: itensRetiradaFull.id });
     await registrarEvento(tx, {
       entidade: 'retirada_full',
       entidadeId: retiradaId,
       acao: 'retirada_full_item_incluido',
       usuarioId: usuario.id,
-      dados: { itemId: novo.id, produtoId: decisao.tipo === 'novo_produto' ? decisao.produtoId : null, ean, descricao: texto },
+      dados: {
+        itemId: novo.id,
+        produtoId: decisao.tipo === 'novo_produto' ? decisao.produtoId : null,
+        ean: codigoUsado === 'SKU' ? null : ean,
+        descricao: texto,
+        ...codigoDoEvento,
+      },
     });
     return { tipo: 'somado', itemId: novo.id };
   });
 }
 
-async function mudarQuantidade(tx: DbOuTx, retiradaId: string, itemId: string, de: number, para: number, usuario: UsuarioSessao): Promise<void> {
+async function mudarQuantidade(
+  tx: DbOuTx,
+  retiradaId: string,
+  itemId: string,
+  de: number,
+  para: number,
+  usuario: UsuarioSessao,
+  /** (extra) Só quando a soma vem de uma leitura (bipar): qual código foi usado. */
+  leitura?: { codigoUsado: 'EAN' | 'SKU'; codigo?: string },
+): Promise<void> {
   if (de === para) return;
   await tx.update(itensRetiradaFull).set({ quantidade: para }).where(eq(itensRetiradaFull.id, itemId));
   await registrarEvento(tx, {
@@ -364,7 +388,7 @@ async function mudarQuantidade(tx: DbOuTx, retiradaId: string, itemId: string, d
     de: String(de),
     para: String(para),
     usuarioId: usuario.id,
-    dados: { itemId },
+    dados: { itemId, ...(leitura ?? {}) },
   });
 }
 

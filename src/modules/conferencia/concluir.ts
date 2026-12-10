@@ -72,7 +72,14 @@ export async function finalizarConferencia(
       para,
       usuarioId: usuario.id,
       em: agora,
-      dados: { devolucaoId, unidade: item.unidade, destino: item.destino, motivo: item.motivo },
+      dados: {
+        devolucaoId,
+        unidade: item.unidade,
+        destino: item.destino,
+        motivo: item.motivo,
+        // (extra) Bipar pelo EAN ou pelo SKU: qual código foi usado na leitura (linhas antigas sem o tipo valem EAN).
+        ...(item.eanLido !== null ? { codigoUsado: item.codigoLidoTipo === 'SKU' ? 'SKU' : 'EAN', codigoLido: item.eanLido } : {}),
+      },
     });
   }
 

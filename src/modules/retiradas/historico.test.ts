@@ -96,3 +96,15 @@ describe('detalheDaLinhaDoTempoRetirada (E35)', () => {
     expect(detalheDaLinhaDoTempoRetirada(ev('retirada_full_criada', null), nome)).toBeNull();
   });
 });
+
+// (extra) Bipar pelo EAN ou pelo SKU: os eventos de bipar da retirada mostram "lido pelo SKU".
+describe('detalheDoEventoRetirada: leitura pelo SKU (extra)', () => {
+  const nome = (id: string) => (id === 'i1' ? 'Fone' : null);
+  it('item incluído e quantidade somada pelo SKU dizem "lido pelo SKU"; pelo EAN ou sem o campo, nada', () => {
+    expect(detalheDoEventoRetirada('retirada_full_item_incluido', { itemId: 'i1', codigoUsado: 'SKU', codigo: 'FONE-01' }, nome)).toBe('Fone (lido pelo SKU)');
+    expect(detalheDoEventoRetirada('retirada_full_quantidade_alterada', { itemId: 'i1', codigoUsado: 'SKU' }, nome)).toBe('Fone (lido pelo SKU)');
+    expect(detalheDoEventoRetirada('retirada_full_item_incluido', { itemId: 'zzz', codigoUsado: 'SKU' }, nome)).toBe('(lido pelo SKU)');
+    expect(detalheDoEventoRetirada('retirada_full_item_incluido', { itemId: 'i1', codigoUsado: 'EAN' }, nome)).toBeNull();
+    expect(detalheDoEventoRetirada('retirada_full_quantidade_alterada', { itemId: 'i1' }, nome)).toBeNull();
+  });
+});

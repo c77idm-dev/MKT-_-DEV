@@ -3,19 +3,23 @@
 import { useState } from 'react';
 import { FotoProduto } from '@/components/FotoProduto';
 import { ALERTA_ATENCAO, ALERTA_OK, BOTAO_SECUNDARIO, CAMPO, CARTAO, ROTULO } from '@/components/estilos';
+import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import type { ResultadoEan } from '@/modules/conferencia/itens';
 import type { ItemConferencia } from '@/modules/conferencia/leitura';
 import type { EntradaItem } from '@/modules/conferencia/regras';
 import { DESCRICAO_EVIDENCIA, type TipoEvidencia } from '@/modules/midia/dominio';
 import type { EstadoSlot, FotoExtra } from './estadoSlot';
+import { DICA_EAN_OU_SKU, EscolhaDoProduto } from './EscolhaDoProduto';
 import { FotosAvaria } from './FotosAvaria';
 import { LeitorCodigo } from './LeitorCodigo';
 import { SlotEvidencia } from './SlotEvidencia';
 
 function textoDaLeitura(ean: ResultadoEan): string {
   switch (ean.situacao) {
+    case 'escolher':
+      return '';
     case 'confere':
-      return 'Confere com o esperado.';
+      return ean.codigoUsado === 'SKU' ? 'Confere com o esperado (lido pelo SKU).' : 'Confere com o esperado.';
     case 'confirmado':
       return 'Produto confirmado sem leitura.';
     case 'sem_referencia':
@@ -29,6 +33,8 @@ type Props = {
   item: ItemConferencia;
   valor: EntradaItem;
   ean: ResultadoEan | null;
+  /** (extra) O SKU lido casa com mais de um produto: a lista para escolher (nada foi conferido ainda). */
+  escolha?: { lido: string; candidatos: ProdutoCandidato[]; aoEscolher: (produtoId: string) => void; aoCancelar: () => void; ocupado?: boolean } | null;
   slot: (tipo: TipoEvidencia, itemId: string) => EstadoSlot;
   aoMudar: (parcial: Partial<EntradaItem>, salvarAgora?: boolean) => void;
   aoConferirEan: (lido: string | null) => void;
@@ -41,7 +47,7 @@ type Props = {
 };
 
 /** Spec §6.3, passo 3: Foto 3, leitura do código de barras, Foto 4 com S/N, lote e validade; ou "não veio no pacote". */
-export function PassoItem({ item, valor, ean, slot, aoMudar, aoConferirEan, aoEscolher, aoTentarDeNovo, fotosAvaria, aoAdicionarAvaria, aoRemoverAvaria }: Props) {
+export function PassoItem({ item, valor, ean, escolha = null, slot, aoMudar, aoConferirEan, aoEscolher, aoTentarDeNovo, fotosAvaria, aoAdicionarAvaria, aoRemoverAvaria }: Props) {
   const [digitado, setDigitado] = useState('');
   const base = `unidade-${item.id}`;
   const confere = ean?.situacao === 'confere' || ean?.situacao === 'confirmado';
@@ -99,7 +105,8 @@ export function PassoItem({ item, valor, ean, slot, aoMudar, aoConferirEan, aoEs
                   id={`${base}-ean-lido`}
                   value={digitado}
                   onChange={(e) => setDigitado(e.target.value)}
-                  inputMode="numeric"
+                  placeholder={DICA_EAN_OU_SKU}
+                  autoCapitalize="characters"
                   autoComplete="off"
                   spellCheck={false}
                   enterKeyHint="go"
@@ -113,7 +120,10 @@ export function PassoItem({ item, valor, ean, slot, aoMudar, aoConferirEan, aoEs
             <button type="button" onClick={() => aoConferirEan(null)} className="min-h-11 text-left text-sm font-semibold text-destaque underline">
               Não dá para ler: o produto é o esperado
             </button>
-            {ean && (
+            {escolha && (
+              <EscolhaDoProduto codigo={escolha.lido} candidatos={escolha.candidatos} aoEscolher={escolha.aoEscolher} aoCancelar={escolha.aoCancelar} ocupado={escolha.ocupado} />
+            )}
+            {ean && ean.situacao !== 'escolher' && !escolha && (
               <p role="status" className={confere ? ALERTA_OK : ALERTA_ATENCAO}>
                 {confere && <span aria-hidden="true">✓ </span>}
                 {textoDaLeitura(ean)}

@@ -203,3 +203,56 @@ describe('AssistenteConferencia: foto do produto na unidade (produtos do ML, ext
     expect(screen.getByRole('img', { name: 'Sem foto do produto' }).className).toContain('size-16');
   });
 });
+
+// (extra) Bipar pelo EAN ou pelo SKU: a dica do campo e a lista quando o SKU casa com mais de um produto.
+describe('AssistenteConferencia: EAN ou SKU (extra)', () => {
+  const candidatos = [
+    { id: 'p1', sku: 'dup-1', ean: null, descricao: 'Minúsculo' },
+    { id: 'p2', sku: 'DUP-1', ean: '7891', descricao: 'Maiúsculo' },
+  ];
+
+  it('o campo traz a dica "Bipe o EAN ou digite o SKU"', () => {
+    montar(acoesDe(), 1);
+    expect((screen.getByLabelText('EAN lido') as HTMLInputElement).placeholder).toBe('Bipe o EAN ou digite o SKU');
+  });
+
+  it('lido pelo SKU: mostra que confere e que foi pelo SKU', async () => {
+    const acoes = acoesDe({
+      registrarEan: vi.fn(async () => ({ ok: true, resultado: { situacao: 'confere', produtoRecebido: null, sugerirMotivo: null, codigoUsado: 'SKU' } }) as RespostaAcao<{ resultado: ResultadoEan }>),
+    });
+    montar(acoes, 1);
+    fireEvent.change(screen.getByLabelText('EAN lido'), { target: { value: 'sku1' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Conferir' })));
+    expect(screen.getByRole('status').textContent).toContain('Confere com o esperado (lido pelo SKU).');
+  });
+
+  it('o SKU casa com dois produtos: mostra a lista (nome, SKU, EAN); nada confere antes da escolha; escolher manda o id e o código lido', async () => {
+    const registrarEan = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, resultado: { situacao: 'escolher', produtoRecebido: null, sugerirMotivo: null, codigoUsado: 'SKU', candidatos } })
+      .mockResolvedValueOnce({ ok: true, resultado: { situacao: 'diverge', produtoRecebido: { sku: 'DUP-1', descricao: 'Maiúsculo' }, sugerirMotivo: 'DIVERGENTE', codigoUsado: 'SKU' } });
+    montar(acoesDe({ registrarEan }), 1);
+    fireEvent.change(screen.getByLabelText('EAN lido'), { target: { value: 'dup-1' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Conferir' })));
+    const lista = screen.getByTestId('escolha-do-produto');
+    expect(within(lista).getByText('Minúsculo')).toBeTruthy();
+    expect(within(lista).getByText('SKU DUP-1 · EAN 7891')).toBeTruthy();
+    expect(within(lista).getByText('SKU dup-1 · sem EAN')).toBeTruthy();
+    expect(screen.queryByText(/Confere com o esperado/)).toBeNull();
+    await act(async () => fireEvent.click(within(lista).getByRole('button', { name: /Maiúsculo/ })));
+    expect(registrarEan).toHaveBeenLastCalledWith('d1', 'i1', 'dup-1', 'p2');
+    expect(screen.queryByTestId('escolha-do-produto')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('Diferente do esperado: DUP-1 · Maiúsculo');
+  });
+
+  it('cancelar a lista volta ao campo sem conferir nada', async () => {
+    const registrarEan = vi.fn().mockResolvedValue({ ok: true, resultado: { situacao: 'escolher', produtoRecebido: null, sugerirMotivo: null, codigoUsado: 'SKU', candidatos } });
+    montar(acoesDe({ registrarEan }), 1);
+    fireEvent.change(screen.getByLabelText('EAN lido'), { target: { value: 'dup-1' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Conferir' })));
+    fireEvent.click(within(screen.getByTestId('escolha-do-produto')).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByTestId('escolha-do-produto')).toBeNull();
+    expect(registrarEan).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});

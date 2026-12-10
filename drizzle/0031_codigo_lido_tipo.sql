@@ -1,0 +1,1 @@
+ALTER TABLE "itens_devolucao" ADD COLUMN "codigo_lido_tipo" text;

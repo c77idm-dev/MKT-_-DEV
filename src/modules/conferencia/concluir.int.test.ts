@@ -92,6 +92,24 @@ describe('concluirConferencia', () => {
     expect(concluida).toEqual({ de: 'EM_CONFERENCIA', para: 'AGUARDANDO_NF' });
   });
 
+  // (extra) Bipar pelo EAN ou pelo SKU: o evento da unidade guarda qual código foi usado.
+  it('o evento "Unidade conferida" guarda o código usado (EAN ou SKU); sem leitura, nada', async () => {
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 3 }] });
+    await criarEvidenciasCompletas(db, d.id, d.itens);
+    for (const id of d.itens) await decidir(id, 'BOM', null);
+    await db.update(itensDevolucao).set({ eanLido: 'FONE-01', codigoLidoTipo: 'SKU', produtoRecebidoId: produtoId }).where(eq(itensDevolucao.id, d.itens[0]));
+    await db.update(itensDevolucao).set({ eanLido: '7891000000014', codigoLidoTipo: 'EAN' }).where(eq(itensDevolucao.id, d.itens[1]));
+    await concluirConferencia(db, d.id, operador);
+    const eventos = await db
+      .select({ entidadeId: eventosHistorico.entidadeId, dados: eventosHistorico.dados })
+      .from(eventosHistorico)
+      .where(eq(eventosHistorico.acao, 'item_conferido'));
+    const dadosDe = (id: string) => eventos.find((e) => e.entidadeId === id)?.dados as Record<string, unknown>;
+    expect(dadosDe(d.itens[0])).toMatchObject({ unidade: 1, codigoUsado: 'SKU', codigoLido: 'FONE-01' });
+    expect(dadosDe(d.itens[1])).toMatchObject({ unidade: 2, codigoUsado: 'EAN', codigoLido: '7891000000014' });
+    expect(dadosDe(d.itens[2])).not.toHaveProperty('codigoUsado');
+  });
+
   it('todas ausentes: a devolução já fica Concluída, em dois passos, pelo sistema', async () => {
     const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
     await criarEvidenciasCompletas(db, d.id, []);

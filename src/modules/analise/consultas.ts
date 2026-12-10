@@ -152,6 +152,8 @@ export type UnidadeAnalise = {
   descricao: string | null;
   eanEsperado: string | null;
   eanLido: string | null;
+  /** (extra) 'SKU' quando a leitura foi pelo SKU (então `eanLido` é o SKU lido). */
+  codigoLidoTipo?: string | null;
   serial: string | null;
   loteFabricacao: string | null;
   validade: string | null;
@@ -235,6 +237,7 @@ export async function detalheDaAnalise(db: DbOuTx, usuario: UsuarioSessao, devol
       descricao: produtos.descricao,
       eanEsperado: produtos.ean,
       eanLido: itensDevolucao.eanLido,
+      codigoLidoTipo: itensDevolucao.codigoLidoTipo,
       serial: itensDevolucao.serial,
       loteFabricacao: itensDevolucao.loteFabricacao,
       validade: itensDevolucao.validade,

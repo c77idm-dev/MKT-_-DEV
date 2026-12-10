@@ -1,13 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { notasVenda } from '@/db/schema';
+import { itensDevolucao, notasVenda } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { configurarFiscalTeste, criarDevolucaoNoEstoqueTeste, inserirNotaVendaTeste } from '../../../tests/helpers/fabricas-fiscal';
 import { escolherItemNotaVenda } from './escolha';
-import { montarNotaDevolucao } from './montar-devolucao';
+import { carregarDadosDevolucao, montarNotaDevolucao } from './montar-devolucao';
 
 const { db, sql } = criarDbTeste();
 let gestor: UsuarioSessao;
@@ -79,5 +79,21 @@ describe('montarNotaDevolucao (banco)', () => {
     await expect(escolherItemNotaVenda(db, dev.id, ausente.id, { notaVendaId, numeroItem: 1 }, fiscal)).rejects.toThrow(
       'Unidade não encontrada ou fora de Aguardando NF.',
     );
+  });
+});
+
+// (extra) Bipar pelo EAN ou pelo SKU: o SKU lido guardado em `ean_lido` nunca vai para a NF como se fosse um EAN.
+describe('carregarDadosDevolucao: código lido pelo SKU', () => {
+  it('o EAN lido de produto sem cadastro vai para a NF; o SKU lido não', async () => {
+    const dev = await criarDevolucaoNoEstoqueTeste(db, gestor, {
+      unidades: [
+        { sku: 'SEM-CAD-1', destino: 'BOM', eanLido: '7891234567895' },
+        { sku: 'SEM-CAD-2', destino: 'BOM', eanLido: 'SEM-CAD-2' },
+      ],
+    });
+    await db.update(itensDevolucao).set({ codigoLidoTipo: 'EAN' }).where(eq(itensDevolucao.id, dev.itens[0].id));
+    await db.update(itensDevolucao).set({ codigoLidoTipo: 'SKU' }).where(eq(itensDevolucao.id, dev.itens[1].id));
+    const dados = await carregarDadosDevolucao(db, dev.id);
+    expect(dados?.unidades.map((u) => u.ean)).toEqual(['7891234567895', null]);
   });
 });

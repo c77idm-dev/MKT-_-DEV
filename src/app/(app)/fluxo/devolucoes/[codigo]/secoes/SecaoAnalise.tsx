@@ -35,7 +35,7 @@ function Dados({ d }: { d: DetalheAnalise }) {
           </span>
           <span className="[overflow-wrap:anywhere]">{u.descricao ?? 'SKU fora do cadastro de produtos'}</span>
           <span className="text-xs text-texto-2 [overflow-wrap:anywhere]">
-            EAN lido <span className="font-mono">{u.eanLido ?? '—'}</span>
+            {u.codigoLidoTipo === 'SKU' ? 'SKU lido' : 'EAN lido'} <span className="font-mono">{u.eanLido ?? '—'}</span>
             {u.eanEsperado ? (
               <>
                 {' '}

@@ -10,6 +10,7 @@ import { novoIdCliente } from '@/components/midia/idCliente';
 import { useFilaEnvios } from '@/components/midia/useFilaEnvios';
 import { Selo } from '@/components/Selo';
 import { formatarDataHora } from '@/lib/formatar';
+import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import type { ResultadoEan } from '@/modules/conferencia/itens';
 import type { ItemConferencia } from '@/modules/conferencia/leitura';
 import { videoExigido } from '@/modules/conferencia/regras';
@@ -35,7 +36,7 @@ import { UnidadeV2 } from './UnidadeV2';
 
 export type AcoesOperadorV2 = {
   salvarItem: (devolucaoId: string, itemId: string, entrada: EntradaItemV2) => Promise<RespostaAcao>;
-  registrarEan: (devolucaoId: string, itemId: string, lido: string | null) => Promise<RespostaAcao<{ resultado: ResultadoEan }>>;
+  registrarEan: (devolucaoId: string, itemId: string, lido: string | null, escolhidoId?: string) => Promise<RespostaAcao<{ resultado: ResultadoEan }>>;
   enviar: (devolucaoId: string, codigo: string, opcoes: { semDefeito?: boolean }) => Promise<RespostaAcao<{ destino: string }>>;
   desistir: (devolucaoId: string, codigo: string) => Promise<RespostaAcao<{ destino: string }>>;
   editarUnidade: (devolucaoId: string, itemId: string, dadosVersao: number, entrada: EntradaItemV2) => Promise<RespostaAcao<{ dadosVersao: number; voltouParaAnalise: boolean }>>;
@@ -93,9 +94,10 @@ async function larguraDaFoto(arquivo: Blob): Promise<number | null> {
 
 function leituraInicial(i: ItemConferencia): ResultadoEan | null {
   if (!i.eanLido) return null;
+  const pelaSku = i.codigoUsado === 'SKU' ? ({ codigoUsado: 'SKU' } as const) : {};
   return i.divergente
-    ? { situacao: 'diverge', produtoRecebido: i.produtoRecebido, sugerirMotivo: 'DIVERGENTE' }
-    : { situacao: 'confere', produtoRecebido: i.produtoRecebido, sugerirMotivo: null };
+    ? { situacao: 'diverge', produtoRecebido: i.produtoRecebido, sugerirMotivo: 'DIVERGENTE', ...pelaSku }
+    : { situacao: 'confere', produtoRecebido: i.produtoRecebido, sugerirMotivo: null, ...pelaSku };
 }
 
 const iguais = (a: EntradaItemV2, b: EntradaItemV2) =>
@@ -133,6 +135,8 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
   const [valores, setValores] = useState<Record<string, EntradaItemV2>>(() => ({ ...salvos }));
   const valoresRef = useRef(valores);
   const [leituras, setLeituras] = useState<Record<string, ResultadoEan | null>>(() => Object.fromEntries(itens.map((i) => [i.id, leituraInicial(i)])));
+  // (extra) O SKU lido casa com mais de um produto: a lista para escolher (nada foi conferido ainda).
+  const [escolha, setEscolha] = useState<{ itemId: string; lido: string; candidatos: ProdutoCandidato[] } | null>(null);
 
   // Mídia processando: pede os dados de novo de tempos em tempos (como na conferência da v1).
   const processando = evidencias.some((e) => e.situacao === 'RECEBIDA' || e.situacao === 'PROCESSANDO') || concluidos.some((c) => !evidencias.some((e) => e.id === c.evidenciaId));
@@ -247,14 +251,19 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
     }
   }
 
-  async function conferirEan(itemId: string, lido: string | null) {
+  async function conferirEan(itemId: string, lido: string | null, escolhidoId?: string) {
     setErros([]);
     try {
-      const r = await acoes.registrarEan(devolucao.id, itemId, lido);
+      const r = await (escolhidoId === undefined ? acoes.registrarEan(devolucao.id, itemId, lido) : acoes.registrarEan(devolucao.id, itemId, lido, escolhidoId));
       if (!r.ok) {
         setErros(r.erros);
         return;
       }
+      if (r.resultado.situacao === 'escolher') {
+        setEscolha({ itemId, lido: lido ?? '', candidatos: r.resultado.candidatos ?? [] });
+        return;
+      }
+      setEscolha(null);
       setLeituras((l) => ({ ...l, [itemId]: r.resultado }));
     } catch {
       setErros(['Sem conexão: a leitura do código precisa de internet. Tente de novo quando a conexão voltar.']);
@@ -495,7 +504,23 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
                 item={i}
                 valor={valores[i.id]}
                 modo={modo === 'conferencia' ? 'conferencia' : 'edicao'}
-                ean={modo === 'conferencia' ? { leitura: leituras[i.id], aoConferir: (lido) => void conferirEan(i.id, lido) } : undefined}
+                ean={
+                  modo === 'conferencia'
+                    ? {
+                        leitura: leituras[i.id],
+                        aoConferir: (lido) => void conferirEan(i.id, lido),
+                        escolha:
+                          escolha && escolha.itemId === i.id
+                            ? {
+                                lido: escolha.lido,
+                                candidatos: escolha.candidatos,
+                                aoEscolher: (produtoId) => void conferirEan(i.id, escolha.lido, produtoId),
+                                aoCancelar: () => setEscolha(null),
+                              }
+                            : null,
+                      }
+                    : undefined
+                }
                 aoMudar={(parcial) => mudar(i.id, parcial)}
                 aoSalvar={(valor) => {
                   if (modo === 'conferencia') void salvarNaConferencia(i.id, valor);

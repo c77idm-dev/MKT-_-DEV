@@ -160,6 +160,7 @@ export async function carregarDadosDevolucao(db: DbOuTx, devolucaoId: string): P
       sku: itensDevolucao.sku,
       eanProduto: produtos.ean,
       eanLido: itensDevolucao.eanLido,
+      codigoLidoTipo: itensDevolucao.codigoLidoTipo,
       serial: itensDevolucao.serial,
       destino: itensDevolucao.destino,
       descricao: produtos.descricao,
@@ -189,8 +190,9 @@ export async function carregarDadosDevolucao(db: DbOuTx, devolucaoId: string): P
       itemId: l.itemId,
       unidade: l.unidade,
       sku: l.sku,
-      // O EAN do produto vendido (esperado); sem cadastro, o que o leitor leu na bancada.
-      ean: l.eanProduto ?? l.eanLido ?? null,
+      // O EAN do produto vendido (esperado); sem cadastro, o que o leitor leu na bancada. (extra) O SKU lido (bipar pelo SKU)
+      // fica em ean_lido, mas não é um EAN: nunca vai para a NF.
+      ean: l.eanProduto ?? (l.codigoLidoTipo === 'SKU' ? null : l.eanLido) ?? null,
       serial: l.serial,
       destino: l.destino as 'BOM' | 'PROBLEMA',
       descricao: l.descricao,

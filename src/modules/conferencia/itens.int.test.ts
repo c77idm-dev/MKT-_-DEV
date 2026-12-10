@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { itensDevolucao } from '@/db/schema';
+import { itensDevolucao, produtos } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
@@ -35,6 +35,7 @@ async function item(id: string) {
       motivo: itensDevolucao.motivo,
       observacao: itensDevolucao.observacao,
       eanLido: itensDevolucao.eanLido,
+      codigoLidoTipo: itensDevolucao.codigoLidoTipo,
       produtoRecebidoId: itensDevolucao.produtoRecebidoId,
     })
     .from(itensDevolucao)
@@ -94,5 +95,83 @@ describe('registrarEan', () => {
   it('recusa código vazio', async () => {
     const d = await criarDevolucaoEmConferencia(db, operador);
     await expect(registrarEan(db, d.id, d.itens[0], '   ', operador)).rejects.toThrow('Leia ou digite o código de barras (até 50 caracteres).');
+  });
+});
+
+// (extra) Bipar pelo EAN ou pelo SKU: o mesmo campo aceita os dois; a conferência continua igual.
+describe('registrarEan pelo SKU', () => {
+  it('SKU do item esperado confere (maiúsculas trocadas, espaços nas pontas) e guarda que foi lido pelo SKU', async () => {
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
+    expect(await registrarEan(db, d.id, d.itens[0], '  fone-01 ', operador)).toEqual({
+      situacao: 'confere',
+      produtoRecebido: { sku: 'FONE-01', descricao: 'Fone Bluetooth' },
+      sugerirMotivo: null,
+      codigoUsado: 'SKU',
+    });
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: 'FONE-01', codigoLidoTipo: 'SKU', produtoRecebidoId: esperadoId });
+  });
+
+  it('leitura por EAN guarda o tipo EAN e o resultado continua sem o campo novo; "não dá para ler" zera o tipo', async () => {
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
+    const r = await registrarEan(db, d.id, d.itens[0], '036000291452', operador);
+    expect(r).not.toHaveProperty('codigoUsado');
+    expect(await item(d.itens[0])).toMatchObject({ codigoLidoTipo: 'EAN' });
+    await registrarEan(db, d.id, d.itens[0], null, operador);
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: null, codigoLidoTipo: null });
+  });
+
+  it('SKU de um produto que não é o esperado: mesmo aviso de produto errado', async () => {
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
+    expect(await registrarEan(db, d.id, d.itens[0], 'cabo-02', operador)).toEqual({
+      situacao: 'diverge',
+      produtoRecebido: { sku: 'CABO-02', descricao: 'Cabo USB-C' },
+      sugerirMotivo: 'DIVERGENTE',
+      codigoUsado: 'SKU',
+    });
+    expect(await item(d.itens[0])).toMatchObject({ produtoRecebidoId: outroId, codigoLidoTipo: 'SKU' });
+  });
+
+  it('código que não é EAN nem SKU de ninguém: igual a hoje (diverge, produto fora do cadastro), sem o campo novo', async () => {
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
+    const r = await registrarEan(db, d.id, d.itens[0], 'QUALQUER-COISA', operador);
+    expect(r).toEqual({ situacao: 'diverge', produtoRecebido: null, sugerirMotivo: 'DIVERGENTE' });
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: 'QUALQUER-COISA', codigoLidoTipo: 'EAN', produtoRecebidoId: null });
+  });
+
+  it('o texto que é EAN de um produto e SKU de outro vale como EAN', async () => {
+    await criarProdutoTeste(db, { sku: '7891000000014', ean: null, descricao: 'SKU igual ao EAN do cabo' });
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
+    const r = await registrarEan(db, d.id, d.itens[0], '7891000000014', operador);
+    expect(r.produtoRecebido).toEqual({ sku: 'CABO-02', descricao: 'Cabo USB-C' });
+    expect(r).not.toHaveProperty('codigoUsado');
+    expect((await item(d.itens[0])).codigoLidoTipo).toBe('EAN');
+  });
+
+  it('o SKU casa com dois produtos: devolve a lista e nada é conferido; a escolha é conferida de novo no servidor', async () => {
+    const [a, b] = await db
+      .insert(produtos)
+      .values([
+        { sku: 'dup-1', descricao: 'Minúsculo' },
+        { sku: 'DUP-1', descricao: 'Maiúsculo' },
+      ])
+      .returning({ id: produtos.id });
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: 'FONE-01', quantidade: 1 }] });
+    const lista = await registrarEan(db, d.id, d.itens[0], 'Dup-1', operador);
+    expect(lista.situacao).toBe('escolher');
+    expect(lista.candidatos?.map((c) => c.id).sort()).toEqual([a.id, b.id].sort());
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: null, codigoLidoTipo: null, produtoRecebidoId: null });
+
+    // Id que não é candidato deste código: recusado, nada gravado.
+    await expect(registrarEan(db, d.id, d.itens[0], 'Dup-1', operador, outroId)).rejects.toThrow('Escolha um dos produtos da lista.');
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: null, produtoRecebidoId: null });
+
+    const feita = await registrarEan(db, d.id, d.itens[0], 'Dup-1', operador, b.id);
+    expect(feita).toMatchObject({ situacao: 'diverge', codigoUsado: 'SKU', sugerirMotivo: 'DIVERGENTE', produtoRecebido: { sku: 'DUP-1' } });
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: 'DUP-1', codigoLidoTipo: 'SKU', produtoRecebidoId: b.id });
+  });
+
+  it('texto vazio ou só espaços: recusado como hoje', async () => {
+    const d = await criarDevolucaoEmConferencia(db, operador);
+    await expect(registrarEan(db, d.id, d.itens[0], '  ', operador)).rejects.toThrow('Leia ou digite o código de barras (até 50 caracteres).');
   });
 });

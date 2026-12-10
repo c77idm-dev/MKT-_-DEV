@@ -145,6 +145,11 @@ export const itensDevolucao = pgTable(
     serial: text('serial'),
     produtoRecebidoId: uuid('produto_recebido_id').references(() => produtos.id, { onDelete: 'set null' }),
     eanLido: text('ean_lido'),
+    /**
+     * (extra) Bipar pelo EAN ou pelo SKU: qual código foi usado na última leitura ('EAN' ou 'SKU'). Vazio sem leitura; as
+     * linhas antigas ficam vazias e são tratadas como EAN. Com 'SKU', `ean_lido` guarda o SKU lido (não é um EAN).
+     */
+    codigoLidoTipo: text('codigo_lido_tipo'),
     /** O "Lote" da Foto 4 (não confundir com o lote de remessa da Fase 5). */
     loteFabricacao: text('lote_fabricacao'),
     /** Como está impresso (ex.: 12/2027). */
