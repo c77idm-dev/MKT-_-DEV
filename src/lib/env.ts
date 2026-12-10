@@ -48,6 +48,9 @@ const esquema = z.object({
   // Bitbrain (integração de 18/11): só com ML_CONECTOR=bitbrain. O token é o DEVOLUCOES_TOKEN do Bitbrain.
   BITBRAIN_URL: opcional(),
   BITBRAIN_TOKEN: opcional(),
+  // (extra) Entrada pelo Bitbrain: sem BITBRAIN_PASSE_SEGREDO, nada muda. Valem para qualquer ML_CONECTOR.
+  BITBRAIN_PASSE_SEGREDO: opcional(),
+  BITBRAIN_ENTRADA_URL: opcional(),
   // Focus NFe (Fase 4)
   EMISSOR_NFE: lista(['focus', 'falso'] as const, 'focus'),
   FOCUS_TOKEN_HOMOLOGACAO: opcional(),
@@ -83,6 +86,21 @@ function problemasBitbrain(e: EnvLido): string[] {
   return erros;
 }
 
+/** (extra) Entrada pelo Bitbrain. As mensagens nunca trazem o valor (o segredo assina os passes). */
+function problemasEntradaBitbrain(e: EnvLido): string[] {
+  const erros: string[] = [];
+  if (e.BITBRAIN_PASSE_SEGREDO && e.BITBRAIN_PASSE_SEGREDO.trim().length < 32) {
+    erros.push('BITBRAIN_PASSE_SEGREDO: precisa ter 32 caracteres ou mais (gere com: openssl rand -hex 32)');
+  }
+  const url = e.BITBRAIN_ENTRADA_URL;
+  if (url) {
+    const protocolo = protocoloDe(url);
+    if (protocolo !== 'https:' && protocolo !== 'http:') erros.push('BITBRAIN_ENTRADA_URL: precisa ser um endereço http(s) válido');
+    else if (e.NODE_ENV === 'production' && protocolo !== 'https:') erros.push('BITBRAIN_ENTRADA_URL: em produção precisa começar com https://');
+  }
+  return erros;
+}
+
 function problemas(e: EnvLido): string[] {
   const erros: string[] = [];
   if (e.NODE_ENV === 'production') {
@@ -102,6 +120,7 @@ function problemas(e: EnvLido): string[] {
     erros.push('CHAVE_CRIPTOGRAFIA: precisa ter 32 bytes em base64 (gere com: openssl rand -base64 32)');
   }
   if (e.ML_CONECTOR === 'bitbrain') erros.push(...problemasBitbrain(e));
+  erros.push(...problemasEntradaBitbrain(e));
   return erros;
 }
 

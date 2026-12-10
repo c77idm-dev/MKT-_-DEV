@@ -7,10 +7,12 @@ import { FilaMemoria } from '@/modules/fila/fila';
 import type { ContextoTarefa } from '@/worker/tipos';
 import { manipuladoresMercadoLivre } from '@/worker/manipuladores/mercado-livre';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
+import { contaDiretaTeste } from '../../../tests/helpers/fabricas-bitbrain';
+import { usarMLDireto, usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
 import { ConectorMLMemoria, contaMLTeste, dadosDevolucaoMLTeste, devolucaoExternaTeste } from '../../../tests/helpers/fabricas-ml';
 import { marcarSincronizacao, obterContaML } from './contas';
 import { receberNotificacaoML } from './notificacoes';
-import { JANELA_INICIAL_MS, sincronizarReclamacao, varrerReclamacoes } from './tarefas';
+import { JANELA_INICIAL_MS, renovarTokensML, sincronizarReclamacao, varrerReclamacoes } from './tarefas';
 
 const { db, sql } = criarDbTeste();
 const AGORA = new Date('2026-11-12T15:00:00Z');
@@ -148,5 +150,36 @@ describe('manipuladores do worker (contrato §5.1)', () => {
   it('ml.varredura e ml.renovar-token estão registrados', () => {
     expect(typeof manipuladoresMercadoLivre['ml.varredura']).toBe('function');
     expect(typeof manipuladoresMercadoLivre['ml.renovar-token']).toBe('function');
+  });
+});
+
+describe('renovarTokensML no modo bitbrain (extra: contas diretas)', () => {
+  const venceEmUmaHora = () => new Date(AGORA.getTime() + 60 * 60 * 1000);
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('com as variáveis ML_* e a chave: renova a conta direta que vence em 1 h', async () => {
+    usarModoBitbrain();
+    usarMLDireto();
+    const { contaId } = await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: true, expiraEm: venceEmUmaHora() });
+    expect(await renovarTokensML(db, AGORA)).toEqual({ renovadas: 1, reconectar: 0 });
+    const [c] = await db.select({ expiraEm: contasMarketplace.expiraEm }).from(contasMarketplace).where(eq(contasMarketplace.id, contaId));
+    expect(c.expiraEm.getTime()).toBeGreaterThan(venceEmUmaHora().getTime());
+  });
+
+  it('sem as variáveis: não faz nada, e a conta fica como estava', async () => {
+    usarModoBitbrain();
+    usarMLDireto();
+    const { contaId } = await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: true, expiraEm: venceEmUmaHora() });
+    vi.stubEnv('ML_CLIENT_SECRET', '');
+    expect(await renovarTokensML(db, AGORA)).toEqual({ renovadas: 0, reconectar: 0 });
+    const [c] = await db.select({ expiraEm: contasMarketplace.expiraEm }).from(contasMarketplace).where(eq(contasMarketplace.id, contaId));
+    expect(c.expiraEm).toEqual(venceEmUmaHora());
+  });
+
+  it('conta direta em RECONECTAR não conta como renovada nem derruba', async () => {
+    usarModoBitbrain();
+    usarMLDireto();
+    await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: true, expiraEm: venceEmUmaHora(), situacao: 'RECONECTAR' });
+    expect(await renovarTokensML(db, AGORA)).toEqual({ renovadas: 0, reconectar: 0 });
   });
 });

@@ -1,13 +1,13 @@
 import { garantirEmpresaDaConta } from '@/modules/empresas/contas';
-import { and, asc, count, eq, notInArray } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { ErroBitbrain, listarEmpresasBitbrain, TIMEOUT_EMPRESAS_MS, type EmpresaBitbrain } from '@/conectores/marketplace/bitbrain/cliente';
 import type { DbOuTx } from '@/db/client';
-import { contasBitbrain, usuarios } from '@/db/schema';
+import { contasBitbrain, contasMarketplace, usuarios } from '@/db/schema';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { registrarEvento } from '@/modules/historico/eventos';
 import type { ConfigML } from './config';
-import { sincronizacaoAtrasada } from './dominio';
+import { sincronizacaoAtrasada, type SituacaoConta } from './dominio';
 import { fetchDoBitbrain } from './fabrica-conector';
 
 export class ErroContaBitbrain extends Error {
@@ -26,6 +26,10 @@ export type ContaBitbrain = {
   ultimaSincronizacaoEm: Date | null;
   atualizadaEm: Date;
   atualizadaPorNome: string | null;
+  /** (extra) A conta tem conexão direta com o ML (linha em contas_marketplace). */
+  direta: boolean;
+  /** (extra) Situação da conexão direta; null quando a conta é lida pelo Bitbrain. */
+  situacaoDireta: SituacaoConta | null;
 };
 
 export async function listarContasBitbrain(db: DbOuTx): Promise<ContaBitbrain[]> {
@@ -39,9 +43,12 @@ export async function listarContasBitbrain(db: DbOuTx): Promise<ContaBitbrain[]>
       ultimaSincronizacaoEm: contasBitbrain.ultimaSincronizacaoEm,
       atualizadaEm: contasBitbrain.atualizadaEm,
       atualizadaPorNome: usuarios.nome,
+      direta: sql<boolean>`${contasMarketplace.id} is not null`,
+      situacaoDireta: contasMarketplace.situacao,
     })
     .from(contasBitbrain)
     .leftJoin(usuarios, eq(usuarios.id, contasBitbrain.atualizadaPor))
+    .leftJoin(contasMarketplace, eq(contasMarketplace.conta, contasBitbrain.empresa))
     .orderBy(asc(contasBitbrain.nome), asc(contasBitbrain.empresa));
 }
 
@@ -111,7 +118,9 @@ export async function contasParaVarrer(db: DbOuTx): Promise<{ empresa: string; u
   return db
     .select({ empresa: contasBitbrain.empresa, ultimaSincronizacaoEm: contasBitbrain.ultimaSincronizacaoEm })
     .from(contasBitbrain)
-    .where(and(eq(contasBitbrain.recebeDevolucoes, true), eq(contasBitbrain.disponivel, true)))
+    .leftJoin(contasMarketplace, eq(contasMarketplace.conta, contasBitbrain.empresa))
+    // (extra) A conta direta é lida mesmo que o Bitbrain não a liste mais.
+    .where(and(eq(contasBitbrain.recebeDevolucoes, true), or(eq(contasBitbrain.disponivel, true), isNotNull(contasMarketplace.id))))
     .orderBy(asc(contasBitbrain.empresa));
 }
 
@@ -125,10 +134,11 @@ export async function marcarContaIndisponivel(db: DbOuTx, empresa: string): Prom
 
 /** Alerta de sincronização parada (spec §11) por conta marcada: desde a última varredura, ou desde que foi marcada. */
 export function contaAtrasada(
-  c: Pick<ContaBitbrain, 'recebeDevolucoes' | 'disponivel' | 'ultimaSincronizacaoEm' | 'atualizadaEm'>,
+  c: Pick<ContaBitbrain, 'recebeDevolucoes' | 'disponivel' | 'direta' | 'situacaoDireta' | 'ultimaSincronizacaoEm' | 'atualizadaEm'>,
   agora: Date,
 ): boolean {
-  return c.recebeDevolucoes && c.disponivel && sincronizacaoAtrasada(c.ultimaSincronizacaoEm ?? c.atualizadaEm, agora);
+  // (extra) A direta em RECONECTAR não sincroniza de propósito: quem avisa é o alerta de reconectar, não o de sincronização parada.
+  return c.recebeDevolucoes && (c.disponivel || c.direta) && c.situacaoDireta !== 'RECONECTAR' && sincronizacaoAtrasada(c.ultimaSincronizacaoEm ?? c.atualizadaEm, agora);
 }
 
 /** "Conta indisponível no Bitbrain: a varredura pula essa conta e avisa no Painel" (§5): só as marcadas. */
@@ -136,6 +146,18 @@ export async function contarContasIndisponiveis(db: DbOuTx): Promise<number> {
   const [linha] = await db
     .select({ total: count() })
     .from(contasBitbrain)
-    .where(and(eq(contasBitbrain.recebeDevolucoes, true), eq(contasBitbrain.disponivel, false)));
+    .leftJoin(contasMarketplace, eq(contasMarketplace.conta, contasBitbrain.empresa))
+    // (extra) A conta direta não depende da lista do Bitbrain.
+    .where(and(eq(contasBitbrain.recebeDevolucoes, true), eq(contasBitbrain.disponivel, false), isNull(contasMarketplace.id)));
+  return Number(linha?.total ?? 0);
+}
+
+/** (extra) Contas diretas que recebem devoluções e precisam ser conectadas de novo (RECONECTAR). */
+export async function contarContasDiretasParaReconectar(db: DbOuTx): Promise<number> {
+  const [linha] = await db
+    .select({ total: count() })
+    .from(contasBitbrain)
+    .innerJoin(contasMarketplace, eq(contasMarketplace.conta, contasBitbrain.empresa))
+    .where(and(eq(contasBitbrain.recebeDevolucoes, true), eq(contasMarketplace.situacao, 'RECONECTAR')));
   return Number(linha?.total ?? 0);
 }

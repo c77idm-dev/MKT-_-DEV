@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { obterDb } from '@/db';
-import { alterarPerfil, criarUsuarioPeloGestor, definirAtivo, definirEmpresasDoUsuario, ErroGestaoUsuario } from '@/modules/auth/gestao';
+import { alterarPerfil, criarUsuarioPeloGestor, definirAtivo, definirEmpresasDoUsuario, desligarDoBitbrain, ErroGestaoUsuario } from '@/modules/auth/gestao';
 import { ehPerfil } from '@/modules/auth/perfis';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { ErroDadosUsuario, ErroEmailEmUso } from '@/modules/auth/usuarios';
@@ -10,7 +10,7 @@ import { ErroDadosUsuario, ErroEmailEmUso } from '@/modules/auth/usuarios';
 /** `versao` muda a cada usuário criado: o formulário recomeça vazio. Com erro, os campos ficam como estavam. */
 export type EstadoNovoUsuario = { erros: string[]; criado: string | null; versao: number };
 /** `ok` diz o que deu certo, para a tela avisar ("Perfil de X salvo."). */
-export type EstadoAcaoUsuario = { erro: string | null; ok: 'perfil' | 'desativado' | 'reativado' | null };
+export type EstadoAcaoUsuario = { erro: string | null; ok: 'perfil' | 'desativado' | 'reativado' | 'desligado' | null };
 
 function ehErroConhecido(erro: unknown): erro is Error {
   return erro instanceof ErroDadosUsuario || erro instanceof ErroEmailEmUso || erro instanceof ErroGestaoUsuario;
@@ -73,4 +73,17 @@ export async function definirAtivoAcao(alvoId: string, ativo: boolean): Promise<
   }
   revalidatePath('/configuracoes/usuarios');
   return { erro: null, ok: ativo === true ? 'reativado' : 'desativado' };
+}
+
+/** (extra) Usada com `.bind(null, id)`: o Gestor desliga a conta do Bitbrain (segundo toque na tela). */
+export async function desligarDoBitbrainAcao(alvoId: string): Promise<EstadoAcaoUsuario> {
+  const gestor = await exigirPermissao('administrar');
+  try {
+    await desligarDoBitbrain(obterDb(), alvoId, gestor);
+  } catch (erro) {
+    if (ehErroConhecido(erro)) return { erro: erro.message, ok: null };
+    throw erro;
+  }
+  revalidatePath('/configuracoes/usuarios');
+  return { erro: null, ok: 'desligado' };
 }

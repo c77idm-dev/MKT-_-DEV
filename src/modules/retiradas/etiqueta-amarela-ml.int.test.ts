@@ -12,9 +12,9 @@ import { listarEventos } from '@/modules/historico/eventos';
 import { aplicarReclamacao } from '@/modules/mercado-livre/sincronizar';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarEmpresaTeste, criarUsuarioDaEmpresa, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
-import { contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
+import { contaDiretaTeste, contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
 import { ConectorMLMemoria, dadosDevolucaoMLTeste, devolucaoExternaTeste } from '../../../tests/helpers/fabricas-ml';
-import { usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
+import { usarMLDireto, usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
 import { obterRetirada } from './consultas';
 import { ErroRetirada } from './erros';
 import { criarPeloPedidoMLEDarChegada, criarRetirada, procurarPelaEtiquetaAmarela } from './retiradas';
@@ -226,5 +226,21 @@ describe('"Criar a devolução e dar chegada" (extra, 08/12)', () => {
     expect(d).toMatchObject({ status: 'AGUARDANDO_CONFERENCIA', empresaId });
     const itens = await db.select({ sku: itensDevolucao.sku }).from(itensDevolucao).where(and(eq(itensDevolucao.devolucaoId, d.id)));
     expect(itens).toEqual([{ sku: 'MLF-FONE-01' }]);
+  });
+
+  it('empresa com conta direta: o pedido é lido pelo ML falso, não pelo Bitbrain (extra)', async () => {
+    definirConectorParaTestes('MERCADO_LIVRE', null);
+    usarModoBitbrain();
+    usarMLDireto();
+    // A conta do Bitbrain da empresa passa a ser direta; o Bitbrain falso não a conhece mais (a leitura só funciona pelo ML).
+    await contaDiretaTeste(db, { conta: 'loja-direta', sellerId: '999', recebe: true });
+    const direta = await criarEmpresaTeste(db, { nome: 'Loja Direta', contaBitbrain: 'loja-direta' });
+    const doDireto = await criarUsuarioDaEmpresa(db, 'OPERADOR', direta);
+    const pedido = idsFalsos(1, '00080813').pedidos[0];
+    const r = await criarRetirada(db, 'FULL-DIRETA', doDireto, direta);
+    expect(await procurarPelaEtiquetaAmarela(db, r.id, pedido, doDireto)).toMatchObject({
+      tipo: 'pedido_no_ml',
+      venda: { pedidoId: pedido, situacao: 'paid', itens: [{ sku: 'MLF-FONE-01', quantidade: 1 }] },
+    });
   });
 });

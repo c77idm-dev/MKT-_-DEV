@@ -3,8 +3,8 @@ import { TOKEN_BITBRAIN_FALSO, URL_BITBRAIN_FALSO } from '@/lib/env';
 import { API_ML, ErroML } from '../mercadolivre/cliente';
 import { ConectorML } from '../mercadolivre/conector';
 import { idsFalsos, vendedorFalso } from '../mercadolivre/falso';
-import { criarClienteViaBitbrain, ErroBitbrain, listarEmpresasBitbrain } from './cliente';
-import { caminhoPermitido, EMPRESA_FALSA_FORA_DO_AR, EMPRESAS_FALSAS, fetchBitbrainFalso, RECLAMACOES_FALSAS_POR_EMPRESA } from './falso';
+import { criarClienteViaBitbrain, ErroBitbrain, listarEmpresasBitbrain, usuarioAtivoNoBitbrain } from './cliente';
+import { caminhoPermitido, EMPRESA_FALSA_FORA_DO_AR, EMPRESAS_FALSAS, fetchBitbrainFalso, fetchParaUrlDoBitbrain, RECLAMACOES_FALSAS_POR_EMPRESA, USUARIO_FALSO_DESLIGADO, USUARIO_FALSO_FORA_DO_AR } from './falso';
 
 const [loja1, loja2] = EMPRESAS_FALSAS;
 const cliente = (empresa: string, token = TOKEN_BITBRAIN_FALSO) =>
@@ -93,6 +93,22 @@ describe('Bitbrain falso (D3)', () => {
   });
 });
 
+describe('Bitbrain falso: usuário (extra)', () => {
+  const perguntar = (id: string) => usuarioAtivoNoBitbrain({ url: URL_BITBRAIN_FALSO, token: TOKEN_BITBRAIN_FALSO, id, fetchFn: fetchBitbrainFalso });
+
+  it('ids fixos: 999 desligado, 500 fora do ar (502), qualquer outro ativo', async () => {
+    expect(USUARIO_FALSO_DESLIGADO).toBe('999');
+    expect(USUARIO_FALSO_FORA_DO_AR).toBe('500');
+    expect(await perguntar('6')).toBe(true);
+    expect(await perguntar('999')).toBe(false);
+    await expect(perguntar('500')).rejects.toMatchObject({ motivo: 'fora_do_ar', status: 502 });
+  });
+
+  it('token errado: 401', async () => {
+    await expect(usuarioAtivoNoBitbrain({ url: URL_BITBRAIN_FALSO, token: 'errado', id: '6', fetchFn: fetchBitbrainFalso })).rejects.toMatchObject({ motivo: 'token' });
+  });
+});
+
 describe('caminhoPermitido (os 12 da lista fechada)', () => {
   const ok = (c: string, s = '123') => caminhoPermitido(new URL(c, API_ML), s);
   it('aceita os 12 formatos', () => {
@@ -127,5 +143,14 @@ describe('caminhoPermitido (os 12 da lista fechada)', () => {
     ]) {
       expect(ok(c), c).toBe(false);
     }
+  });
+});
+
+describe('fetchParaUrlDoBitbrain (D3)', () => {
+  it('o falso só com a URL de testes E permitirFalsos; fora disso, o fetch de verdade', () => {
+    expect(fetchParaUrlDoBitbrain(URL_BITBRAIN_FALSO, true)).toBe(fetchBitbrainFalso);
+    expect(fetchParaUrlDoBitbrain(URL_BITBRAIN_FALSO, false)).toBe(fetch);
+    expect(fetchParaUrlDoBitbrain('https://app.bitbrain.com.br', true)).toBe(fetch);
+    expect(fetchParaUrlDoBitbrain('https://app.bitbrain.com.br', false)).toBe(fetch);
   });
 });

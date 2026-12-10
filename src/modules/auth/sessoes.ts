@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import type { Db } from '@/db/client';
+import type { Db, DbOuTx } from '@/db/client';
 import { sessoes, usuarios } from '@/db/schema';
 import type { UsuarioSessao } from './usuarios';
 
@@ -16,13 +16,15 @@ export function idDaSessao(token: string): string {
 }
 
 export async function criarSessao(
-  db: Db,
+  db: DbOuTx,
   usuarioId: string,
   agora: Date = new Date(),
+  /** (extra) Como a pessoa entrou. */
+  origem: 'senha' | 'bitbrain' = 'senha',
 ): Promise<{ token: string; expiraEm: Date }> {
   const token = gerarToken();
   const expiraEm = new Date(agora.getTime() + DURACAO_SESSAO_MS);
-  await db.insert(sessoes).values({ id: idDaSessao(token), usuarioId, expiraEm });
+  await db.insert(sessoes).values({ id: idDaSessao(token), usuarioId, expiraEm, origem });
   return { token, expiraEm };
 }
 
@@ -51,6 +53,13 @@ export async function validarSessao(db: Db, token: string, agora: Date = new Dat
   return { id: linha.id, nome: linha.nome, email: linha.email, perfil: linha.perfil };
 }
 
-export async function encerrarSessao(db: Db, token: string): Promise<void> {
+export async function encerrarSessao(db: DbOuTx, token: string): Promise<void> {
   await db.delete(sessoes).where(eq(sessoes.id, idDaSessao(token)));
+}
+
+/** (extra) Como a pessoa entrou nesta sessão; null para token vazio ou desconhecido. */
+export async function origemDaSessao(db: Db, token: string): Promise<'senha' | 'bitbrain' | null> {
+  if (!token) return null;
+  const [linha] = await db.select({ origem: sessoes.origem }).from(sessoes).where(eq(sessoes.id, idDaSessao(token))).limit(1);
+  return linha ? (linha.origem as 'senha' | 'bitbrain') : null;
 }

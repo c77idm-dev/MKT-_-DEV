@@ -26,6 +26,7 @@ export const ROTULO_TAREFA: Record<NomeTarefa, string> = {
   'lotes.alocar-pendentes': 'Alocar unidades pendentes nos lotes',
   'midia.retencao': 'Prazo de guarda das mídias',
   'apagadas.expurgo': 'Apagar de vez o que está em Apagadas há 90 dias',
+  'auth.conferir-bitbrain': 'Conferir contas no Bitbrain',
 };
 
 export function ehNomeTarefa(texto: string): texto is NomeTarefa {

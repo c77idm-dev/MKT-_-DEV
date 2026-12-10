@@ -34,6 +34,10 @@ const RESERVADAS: Record<string, string[]> = {
     'item_status', 'concluida', 'configuracao_alterada',
     // Cancelamento explícito (emenda E24, extra): a correção feita na VPS em 23/11 gravou este evento.
     'cancelamento_desfeito',
+    // Entrada pelo Bitbrain (extra)
+    'usuario_entrou_bitbrain',
+    'usuario_saiu_bitbrain',
+    'usuario_desligado_bitbrain',
   ],
   conferencia: [
     'conferencia_iniciada', 'conferencia_interrompida', 'conferencia_trava_liberada', 'conferencia_concluida',
@@ -44,6 +48,8 @@ const RESERVADAS: Record<string, string[]> = {
     'ml_resultado_ok_enviado', 'ml_resultado_ok_recusado', 'ml_resultado_sem_vinculo',
     'ml_conta_conectada', 'ml_conta_reconectar', 'ml_conta_desconectada',
     'ml_conta_bitbrain_marcada', 'ml_conta_bitbrain_desmarcada', 'ml_resposta_manual_pendente', 'ml_ok_respondido_a_mao', 'ml_contestacao_respondida_a_mao',
+    // Conexão direta com o ML, conta por conta (extra)
+    'ml_conta_direta_conectada', 'ml_conta_direta_desconectada',
     // Produtos do ML (emenda E22, extra)
     'ml_produto_criado', 'ml_produto_completado',
     'contestacao_criada', 'contestacao_revisada', 'contestacao_enviada', 'contestacao_falhou',

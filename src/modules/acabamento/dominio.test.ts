@@ -8,6 +8,7 @@ describe('vocabulário do acabamento', () => {
     expect(ROTULO_TAREFA['midia.transcodificar']).toBe('Comprimir o Vídeo de Prova');
     expect(ROTULO_TAREFA['nfe.emitir']).toBe('Emitir NF-e');
     expect(ROTULO_TAREFA['midia.retencao']).toBe('Prazo de guarda das mídias');
+    expect(ROTULO_TAREFA['auth.conferir-bitbrain']).toBe('Conferir contas no Bitbrain');
   });
 
   it('situações da falha', () => {

@@ -5,7 +5,7 @@ import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { criarContestacaoTeste, criarExecucaoBackupTeste, criarFalhaTeste } from '../../../tests/helpers/fabricas-acabamento';
-import { configBitbrainTeste, contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
+import { configBitbrainTeste, contaDiretaTeste, contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
 import { contaMLTeste, devolucaoMLConferidaTeste } from '../../../tests/helpers/fabricas-ml';
 import { usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
 import { escopoPadraoTeste } from '../../../tests/apoio-e34e/escopo';
@@ -89,6 +89,14 @@ describe('modo bitbrain (integração de 18/11, D10)', () => {
     const alertas = await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, semDisco);
     expect(alertas.find((a) => a.id === 'sincronizacao_ml')?.quantidade).toBe(1);
     expect(alertas.find((a) => a.id === 'conta_bitbrain_indisponivel')).toMatchObject({ titulo: 'Conta do ML indisponível no Bitbrain', quantidade: 1 });
+  });
+
+  it('(extra) conta direta marcada em RECONECTAR gera "reconectar" com a quantidade; sem nenhuma, nada', async () => {
+    const reconectar = async () => (await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, semDisco)).find((a) => a.id === 'conta_ml_reconectar');
+    await contaDiretaTeste(db, { conta: 'loja-a', sellerId: '111', recebe: true });
+    expect(await reconectar()).toBeUndefined();
+    await contaDiretaTeste(db, { conta: 'loja-c', sellerId: '333', recebe: true, situacao: 'RECONECTAR' });
+    expect(await reconectar()).toMatchObject({ id: 'conta_ml_reconectar', quantidade: 1 });
   });
 
   it('conta em dia: sem alerta de sincronização', async () => {

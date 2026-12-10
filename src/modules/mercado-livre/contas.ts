@@ -203,15 +203,17 @@ export async function renovarContasAVencer(
     .where(and(eq(contasMarketplace.canal, 'MERCADO_LIVRE'), eq(contasMarketplace.situacao, 'ATIVA'), lte(contasMarketplace.expiraEm, limite)));
   let renovadas = 0;
   let reconectar = 0;
+  let falha: unknown = null;
   for (const conta of contas) {
     try {
       await tokenValido(db, conta.id, { config: o.config, fetchFn: o.fetchFn, agora: () => o.agora, margemMs: MARGEM_RENOVACAO_PROGRAMADA_MS });
       renovadas += 1;
     } catch (erro) {
-      if (!(erro instanceof ErroContaReconectar)) throw erro;
-      reconectar += 1;
+      if (erro instanceof ErroContaReconectar) reconectar += 1;
+      else falha ??= erro; // (extra) a conta que falha não impede a renovação das outras; o primeiro erro sobe no fim (nova tentativa da tarefa)
     }
   }
+  if (falha) throw falha;
   return { renovadas, reconectar };
 }
 

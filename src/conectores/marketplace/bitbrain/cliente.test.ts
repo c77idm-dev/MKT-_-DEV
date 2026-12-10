@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ErroML } from '../mercadolivre/cliente';
 import { ehRecusaDefinitiva } from '../mercadolivre/erros';
-import { CAMINHO_EMPRESAS, CAMINHO_ML, criarClienteViaBitbrain, ErroBitbrain, ErroRespostaManual, listarEmpresasBitbrain } from './cliente';
+import { CAMINHO_EMPRESAS, CAMINHO_ML, CAMINHO_USUARIO, criarClienteViaBitbrain, ErroBitbrain, ErroRespostaManual, listarEmpresasBitbrain, usuarioAtivoNoBitbrain } from './cliente';
 
 const URL_BB = 'https://bitbrain.exemplo.com.br/';
 const TOKEN = 'token-secreto-de-teste';
@@ -139,5 +139,33 @@ describe('listarEmpresasBitbrain', () => {
     expect(await ler(resposta({ detail: 'Not Found' }, 404))).toMatchObject({ motivo: 'fora_do_ar' });
     expect(await ler(resposta('erro', 502))).toMatchObject({ motivo: 'fora_do_ar' });
     expect(await ler(resposta({ contas: [] }))).toMatchObject({ motivo: 'formato' });
+  });
+});
+
+describe('usuarioAtivoNoBitbrain (extra)', () => {
+  const perguntar = (r: Response, id = '42') => usuarioAtivoNoBitbrain({ url: URL_BB, token: TOKEN, id, fetchFn: emSequencia(r) as unknown as typeof fetch }).catch((e: unknown) => e);
+
+  it('GET na rota do usuário, com o id na query e o Bearer; {ativo} vira boolean', async () => {
+    const fetchFn = emSequencia(resposta({ ativo: true }));
+    expect(await usuarioAtivoNoBitbrain({ url: URL_BB, token: TOKEN, id: '42', fetchFn: fetchFn as unknown as typeof fetch })).toBe(true);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as Chamada;
+    expect(url).toBe(`https://bitbrain.exemplo.com.br${CAMINHO_USUARIO}?id=42`);
+    expect(init.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(await perguntar(resposta({ ativo: false }))).toBe(false);
+  });
+
+  it('401 → token; outro não-ok → fora_do_ar; corpo fora do formato → formato', async () => {
+    expect(await perguntar(resposta({ erro: 'token inválido' }, 401))).toMatchObject({ motivo: 'token', empresa: null });
+    expect(await perguntar(resposta('erro', 502))).toMatchObject({ motivo: 'fora_do_ar' });
+    expect(await perguntar(resposta({ ativo: 'sim' }))).toMatchObject({ motivo: 'formato' });
+    expect(await perguntar(resposta('não é json'))).toMatchObject({ motivo: 'formato' });
+  });
+
+  it('id com caractere especial é codificado na query', async () => {
+    const fetchFn = emSequencia(resposta({ ativo: true }));
+    await usuarioAtivoNoBitbrain({ url: URL_BB, token: TOKEN, id: 'a&b=c d', fetchFn: fetchFn as unknown as typeof fetch });
+    const [url] = fetchFn.mock.calls[0] as unknown as Chamada;
+    expect(url).toBe(`https://bitbrain.exemplo.com.br${CAMINHO_USUARIO}?id=a%26b%3Dc+d`);
   });
 });

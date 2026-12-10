@@ -4,6 +4,8 @@ import { analisarJson, ErroML, esperaDo429, NOVAS_TENTATIVAS_429, type ClienteML
 /** Rotas do Bitbrain para o sistema de devoluções (contrato: docs/integracao/bitbrain-rota-devolucoes.md). */
 export const CAMINHO_EMPRESAS = '/integracao/devolucoes/empresas';
 export const CAMINHO_ML = '/integracao/devolucoes/ml';
+/** (extra) A conta da pessoa segue ativa no Bitbrain? Conferida de hora em hora para quem entrou pelo passe. */
+export const CAMINHO_USUARIO = '/integracao/devolucoes/usuario';
 /** Ao abrir Configurações › Mercado Livre, a lista de contas não pode segurar a tela por muito tempo (D13). */
 export const TIMEOUT_EMPRESAS_MS = 5_000;
 /** D20: o limite da rota (DEVOLUCOES_RPM) responde 429 com Retry-After: 60; o cliente do ML para em 30 s. */
@@ -165,4 +167,26 @@ export async function listarEmpresasBitbrain(p: OpcoesBitbrain): Promise<Empresa
     if (!unicas.has(e.empresa)) unicas.set(e.empresa, { empresa: e.empresa, nome: e.nome || e.empresa, sellerId: e.seller_id });
   }
   return [...unicas.values()];
+}
+
+const esquemaUsuario = z.object({ ativo: z.boolean() });
+
+/** (extra) GET /integracao/devolucoes/usuario?id=<id>: a conta segue ativa no Bitbrain? 401 → token; outro não-ok → fora_do_ar; corpo fora de { ativo: boolean } → formato. */
+export async function usuarioAtivoNoBitbrain(p: OpcoesBitbrain & { id: string }): Promise<boolean> {
+  const resposta = await (p.fetchFn ?? fetch)(`${semBarraFinal(p.url)}${CAMINHO_USUARIO}?${new URLSearchParams({ id: p.id })}`, {
+    headers: cabecalhos(p.token),
+    signal: AbortSignal.timeout(p.timeoutMs ?? TIMEOUT_EMPRESAS_MS),
+  });
+  const texto = await resposta.text();
+  if (resposta.status === 401) throw new ErroBitbrain(401, 'token', null);
+  if (!resposta.ok) throw new ErroBitbrain(resposta.status, 'fora_do_ar', null);
+  let corpo: unknown;
+  try {
+    corpo = JSON.parse(texto);
+  } catch {
+    throw new ErroBitbrain(resposta.status, 'formato', null);
+  }
+  const lido = esquemaUsuario.safeParse(corpo);
+  if (!lido.success) throw new ErroBitbrain(resposta.status, 'formato', null);
+  return lido.data.ativo;
 }

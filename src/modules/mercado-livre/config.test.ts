@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { chaveCriptografia, configML, ErroConfiguracaoML, faltasConfigML } from './config';
+import { URL_BITBRAIN_FALSO } from '@/lib/env';
+import { chaveCriptografia, configML, ErroConfiguracaoML, faltasConexaoDireta, faltasConfigML, podeConectarDireto, usaMLFalso } from './config';
 
 describe('configML', () => {
   it('lê as variáveis do ML; ML_USAR_PKCE vale como texto ou booleano', () => {
@@ -56,5 +57,27 @@ describe('configML no modo bitbrain', () => {
   it('faltas: no modo bitbrain só a URL e o token (o app do ML não é preciso)', () => {
     expect(faltasConfigML(configML({ ML_CONECTOR: 'bitbrain' }))).toEqual(['BITBRAIN_URL', 'BITBRAIN_TOKEN']);
     expect(faltasConfigML(configML({ ML_CONECTOR: 'bitbrain', BITBRAIN_URL: 'https://x', BITBRAIN_TOKEN: 't' }))).toEqual([]);
+  });
+});
+
+describe('conexão direta com o ML (extra)', () => {
+  const CHAVE_VALIDA = Buffer.alloc(32, 1).toString('base64');
+
+  it('podeConectarDireto: só no modo bitbrain com as quatro variáveis', () => {
+    const base = { ML_CONECTOR: 'bitbrain', BITBRAIN_URL: 'https://b.exemplo', BITBRAIN_TOKEN: 't' };
+    const completo = { ...base, ML_CLIENT_ID: '1', ML_CLIENT_SECRET: 's', ML_REDIRECT_URI: 'https://x/api/ml/retorno', CHAVE_CRIPTOGRAFIA: CHAVE_VALIDA };
+    expect(podeConectarDireto(configML(base))).toBe(false);
+    expect(faltasConexaoDireta(configML(base))).toEqual(['ML_CLIENT_ID', 'ML_CLIENT_SECRET', 'ML_REDIRECT_URI', 'CHAVE_CRIPTOGRAFIA']);
+    expect(podeConectarDireto(configML(completo))).toBe(true);
+    expect(podeConectarDireto(configML({ ...completo, ML_CONECTOR: 'api' }))).toBe(false);
+  });
+
+  it('usaMLFalso: modo falso, ou Bitbrain falso com PERMITIR_FALSOS=1', () => {
+    expect(usaMLFalso(configML({ ML_CONECTOR: 'falso' }))).toBe(true);
+    expect(usaMLFalso(configML({ ML_CONECTOR: 'bitbrain', BITBRAIN_URL: URL_BITBRAIN_FALSO, PERMITIR_FALSOS: '1' }))).toBe(true);
+    expect(usaMLFalso(configML({ ML_CONECTOR: 'bitbrain', BITBRAIN_URL: URL_BITBRAIN_FALSO }))).toBe(false);
+    expect(usaMLFalso(configML({ ML_CONECTOR: 'bitbrain', BITBRAIN_URL: 'https://b.exemplo', PERMITIR_FALSOS: '1' }))).toBe(false);
+    // O modo api não muda: Bitbrain falso e PERMITIR_FALSOS=1 não o tornam falso.
+    expect(usaMLFalso(configML({ ML_CONECTOR: 'api', BITBRAIN_URL: URL_BITBRAIN_FALSO, PERMITIR_FALSOS: '1' }))).toBe(false);
   });
 });

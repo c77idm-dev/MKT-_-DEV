@@ -11,6 +11,12 @@ export const ROTULOS_BASE: Record<string, string> = {
   perfil_alterado: 'Perfil alterado',
   usuario_desativado: 'Usuário desativado',
   usuario_reativado: 'Usuário reativado',
+  /** (extra) Entrada pelo Bitbrain, sem segunda senha. */
+  usuario_entrou_bitbrain: 'Entrou pelo Bitbrain',
+  /** (extra) A conferência de hora em hora achou a conta desligada no Bitbrain. */
+  usuario_saiu_bitbrain: 'Sessão encerrada: conta desligada no Bitbrain',
+  /** (extra) O Gestor desligou a conta do Bitbrain: some o vínculo e caem as sessões abertas pelo Bitbrain. */
+  usuario_desligado_bitbrain: 'Desligado da conta do Bitbrain',
   item_status: 'Status do item alterado',
   concluida: 'Devolução concluída',
   configuracao_alterada: 'Configuração alterada',

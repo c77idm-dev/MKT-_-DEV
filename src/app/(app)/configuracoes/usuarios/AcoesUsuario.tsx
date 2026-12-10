@@ -5,9 +5,10 @@ import { ListaErros } from '@/components/ListaErros';
 import { OpcoesPerfil } from '@/components/OpcoesPerfil';
 import { ALERTA_OK, BOTAO_PERIGO, BOTAO_SECUNDARIO, CAMPO, ROTULO } from '@/components/estilos';
 import type { Perfil } from '@/modules/auth/perfis';
-import { alterarPerfilAcao, definirAtivoAcao, type EstadoAcaoUsuario } from './acoes';
+import { alterarPerfilAcao, definirAtivoAcao, desligarDoBitbrainAcao, type EstadoAcaoUsuario } from './acoes';
 
-type Props = { usuario: { id: string; nome: string; perfil: Perfil; ativo: boolean } };
+/** `entraPeloBitbrain` (extra): só então a tela oferece "Desligar do Bitbrain". */
+type Props = { usuario: { id: string; nome: string; perfil: Perfil; ativo: boolean; entraPeloBitbrain?: boolean } };
 
 const SEM_RESULTADO: EstadoAcaoUsuario = { erro: null, ok: null };
 /** Quanto tempo o segundo toque de "Desativar" continua valendo. */
@@ -16,9 +17,11 @@ const TEMPO_CONFIRMACAO_MS = 5000;
 export function AcoesUsuario({ usuario }: Props) {
   const [estadoPerfil, enviarPerfil, mudandoPerfil] = useActionState(alterarPerfilAcao.bind(null, usuario.id), SEM_RESULTADO);
   const [estadoAtivo, enviarAtivo, mudandoAtivo] = useActionState(definirAtivoAcao.bind(null, usuario.id, !usuario.ativo), SEM_RESULTADO);
+  const [estadoBitbrain, enviarBitbrain, desligando] = useActionState(desligarDoBitbrainAcao.bind(null, usuario.id), SEM_RESULTADO);
   const [confirmando, setConfirmando] = useState(false);
+  const [confirmandoBitbrain, setConfirmandoBitbrain] = useState(false);
   // Só o resultado da última ação aparece (o da anterior ficaria velho na tela).
-  const [ultima, setUltima] = useState<'perfil' | 'ativo' | null>(null);
+  const [ultima, setUltima] = useState<'perfil' | 'ativo' | 'bitbrain' | null>(null);
 
   // O segundo toque só vale por alguns segundos; depois o botão volta ao normal.
   useEffect(() => {
@@ -26,8 +29,13 @@ export function AcoesUsuario({ usuario }: Props) {
     const espera = setTimeout(() => setConfirmando(false), TEMPO_CONFIRMACAO_MS);
     return () => clearTimeout(espera);
   }, [confirmando]);
+  useEffect(() => {
+    if (!confirmandoBitbrain) return;
+    const espera = setTimeout(() => setConfirmandoBitbrain(false), TEMPO_CONFIRMACAO_MS);
+    return () => clearTimeout(espera);
+  }, [confirmandoBitbrain]);
 
-  const estado = ultima === 'perfil' ? estadoPerfil : ultima === 'ativo' ? estadoAtivo : SEM_RESULTADO;
+  const estado = ultima === 'perfil' ? estadoPerfil : ultima === 'ativo' ? estadoAtivo : ultima === 'bitbrain' ? estadoBitbrain : SEM_RESULTADO;
   const erros = estado.erro ? [estado.erro] : [];
   const aviso =
     estado.ok === 'perfil'
@@ -36,7 +44,9 @@ export function AcoesUsuario({ usuario }: Props) {
         ? `${usuario.nome} desativado.`
         : estado.ok === 'reativado'
           ? `${usuario.nome} reativado.`
-          : null;
+          : estado.ok === 'desligado'
+            ? `${usuario.nome} desligado do Bitbrain.`
+            : null;
 
   return (
     <div className="flex flex-col gap-2">
@@ -57,6 +67,30 @@ export function AcoesUsuario({ usuario }: Props) {
         {aviso && <p className={ALERTA_OK}>{aviso}</p>}
       </div>
       <ListaErros erros={erros} id={`erros-usuario-${usuario.id}`} />
+      {/* (extra) Mesmo padrão do "Desativar": segundo toque, sempre type="button" até a confirmação. */}
+      {usuario.entraPeloBitbrain && (
+        <form
+          action={enviarBitbrain}
+          onSubmit={() => {
+            setConfirmandoBitbrain(false);
+            setUltima('bitbrain');
+          }}
+          className="mt-1 border-t border-borda pt-3"
+        >
+          <button
+            type="button"
+            onClick={(evento) => {
+              if (!confirmandoBitbrain) return setConfirmandoBitbrain(true);
+              evento.currentTarget.form?.requestSubmit();
+            }}
+            disabled={desligando}
+            aria-label={confirmandoBitbrain ? `Confirmar: desligar ${usuario.nome} do Bitbrain` : `Desligar do Bitbrain: ${usuario.nome}`}
+            className={BOTAO_PERIGO}
+          >
+            {confirmandoBitbrain ? `Toque de novo para desligar ${usuario.nome} do Bitbrain` : 'Desligar do Bitbrain'}
+          </button>
+        </form>
+      )}
       {/* Linha própria, em vermelho e com segundo toque: no celular ninguém desativa sem querer. */}
       <form action={enviarAtivo} onSubmit={() => {
           setConfirmando(false);

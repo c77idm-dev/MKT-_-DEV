@@ -1,20 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const estado = vi.hoisted(() => ({ ip: '9.9.9.9' }));
+const estado = vi.hoisted(() => ({ ip: '9.9.9.9', token: undefined as string | undefined, origem: 'senha' as 'senha' | 'bitbrain' | null, segredo: '' }));
+const encerrarSessao = vi.hoisted(() => vi.fn());
 const autenticar = vi.hoisted(() => vi.fn());
 vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers({ 'x-forwarded-for': `10.0.0.1, ${estado.ip}` })),
-  cookies: vi.fn(async () => ({ set: vi.fn(), get: vi.fn(), delete: vi.fn() })),
+  cookies: vi.fn(async () => ({ set: vi.fn(), get: vi.fn(() => (estado.token ? { value: estado.token } : undefined)), delete: vi.fn() })),
 }));
 vi.mock('next/navigation', () => ({ redirect: vi.fn(() => { throw new Error('NEXT_REDIRECT'); }) }));
 vi.mock('@/db', () => ({ obterDb: () => ({}) }));
 // O servidor.ts começa com `import 'server-only'`, que quebra fora do Next (o mesmo mock de fluxo/conferencia/acoes.test.ts).
 vi.mock('@/modules/auth/servidor', () => ({ COOKIE_SESSAO: 'sessao' }));
 vi.mock('@/modules/auth/autenticar', () => ({ autenticar }));
-vi.mock('@/modules/auth/sessoes', () => ({ criarSessao: vi.fn(async () => ({ token: 't', expiraEm: new Date() })), encerrarSessao: vi.fn() }));
+vi.mock('@/modules/auth/sessoes', () => ({
+  criarSessao: vi.fn(async () => ({ token: 't', expiraEm: new Date() })),
+  encerrarSessao,
+  origemDaSessao: vi.fn(async () => estado.origem),
+}));
+vi.mock('@/modules/auth/config-bitbrain', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/config-bitbrain')>()),
+  configEntradaBitbrain: () => ({ segredo: estado.segredo, entradaUrl: 'https://app.bitbrain.com.br/devolucoes/entrar', consultaUrl: '', consultaToken: '' }),
+}));
 
 import { limiteLoginPadrao, MENSAGEM_LIMITE_IP } from '@/modules/auth/limite-login';
-import { entrar } from './acoes';
+import { entrar, sair } from './acoes';
 
 const formulario = (email: string, senha: string) => {
   const f = new FormData();
@@ -27,6 +36,10 @@ beforeEach(() => {
   limiteLoginPadrao().limpar();
   autenticar.mockReset();
   estado.ip = '9.9.9.9';
+  estado.token = undefined;
+  estado.origem = 'senha';
+  estado.segredo = '';
+  encerrarSessao.mockReset();
 });
 
 describe('entrar: limite por IP', () => {
@@ -65,5 +78,43 @@ describe('entrar: página inicial por perfil (E29)', () => {
       await expect(entrar({ erro: null }, formulario('u@x', 'certa'))).rejects.toThrow('NEXT_REDIRECT');
       expect(redirect).toHaveBeenCalledWith(destino);
     }
+  });
+});
+
+describe('sair (extra: aparelho dividido com o Bitbrain)', () => {
+  const sairERedirecionar = async () => {
+    const { redirect } = await import('next/navigation');
+    vi.mocked(redirect).mockClear();
+    await expect(sair()).rejects.toThrow('NEXT_REDIRECT');
+    return vi.mocked(redirect).mock.calls[0]![0];
+  };
+
+  it('sessão aberta pelo Bitbrain, entrada ligada: encerra e vai para /login?aviso=bitbrain', async () => {
+    estado.token = 'tok';
+    estado.origem = 'bitbrain';
+    estado.segredo = 's'.repeat(32);
+    expect(await sairERedirecionar()).toBe('/login?aviso=bitbrain');
+    expect(encerrarSessao).toHaveBeenCalledTimes(1);
+  });
+
+  it('sessão aberta pelo Bitbrain, mas a entrada foi desligada: /login, sem aviso', async () => {
+    estado.token = 'tok';
+    estado.origem = 'bitbrain';
+    expect(await sairERedirecionar()).toBe('/login');
+    expect(encerrarSessao).toHaveBeenCalledTimes(1);
+  });
+
+  it('sessão de senha: tudo como sempre, /login', async () => {
+    estado.token = 'tok';
+    estado.origem = 'senha';
+    estado.segredo = 's'.repeat(32);
+    expect(await sairERedirecionar()).toBe('/login');
+    expect(encerrarSessao).toHaveBeenCalledTimes(1);
+  });
+
+  it('sem cookie: /login, sem encerrar nada', async () => {
+    estado.segredo = 's'.repeat(32);
+    expect(await sairERedirecionar()).toBe('/login');
+    expect(encerrarSessao).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG_TAREFAS, FUSO_AGENDAS, NOMES_TAREFAS, TAREFAS_NA_SUBIDA } from './tarefas';
 
 describe('tarefas de fundo (contrato §5.1)', () => {
-  it('as 13 tarefas do contrato (a 13ª é a apagadas.expurgo da E29), todas com 5 tentativas (spec §11)', () => {
+  it('as 14 tarefas do contrato (a 13ª é a apagadas.expurgo da E29; a 14ª, auth.conferir-bitbrain, extra), todas com 5 tentativas (spec §11)', () => {
     expect([...NOMES_TAREFAS].sort()).toEqual(
       [
         'midia.processar-foto',
@@ -18,6 +18,7 @@ describe('tarefas de fundo (contrato §5.1)', () => {
         'lotes.alocar-pendentes',
         'midia.retencao',
         'apagadas.expurgo',
+        'auth.conferir-bitbrain',
       ].sort(),
     );
     for (const nome of NOMES_TAREFAS) expect(CONFIG_TAREFAS[nome].tentativas, nome).toBe(5);
@@ -38,6 +39,7 @@ describe('tarefas de fundo (contrato §5.1)', () => {
       'ml.renovar-token': '0 */5 * * *',
       'midia.retencao': '0 3 * * *',
       'apagadas.expurgo': '15 3 * * *',
+      'auth.conferir-bitbrain': '7 * * * *',
     });
   });
 

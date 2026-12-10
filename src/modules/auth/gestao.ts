@@ -14,7 +14,16 @@ export class ErroGestaoUsuario extends Error {
   }
 }
 
-export type UsuarioLista = { id: string; nome: string; email: string; perfil: Perfil; ativo: boolean };
+export type UsuarioLista = {
+  id: string;
+  nome: string;
+  email: string;
+  perfil: Perfil;
+  ativo: boolean;
+  /** (extra) A conta já foi ligada ao Bitbrain (tem `bitbrain_id`). */
+  entraPeloBitbrain: boolean;
+  ultimaEntradaBitbrainEm: Date | null;
+};
 
 const MSG_ULTIMO_GESTOR = 'O sistema precisa de pelo menos um Gestor ativo.';
 
@@ -53,9 +62,35 @@ async function exigirOutroGestorAtivo(tx: DbOuTx, alvoId: string) {
 
 export async function listarUsuarios(db: DbOuTx): Promise<UsuarioLista[]> {
   return db
-    .select({ id: usuarios.id, nome: usuarios.nome, email: usuarios.email, perfil: usuarios.perfil, ativo: usuarios.ativo })
+    .select({
+      id: usuarios.id,
+      nome: usuarios.nome,
+      email: usuarios.email,
+      perfil: usuarios.perfil,
+      ativo: usuarios.ativo,
+      entraPeloBitbrain: sql<boolean>`${usuarios.bitbrainId} is not null`,
+      ultimaEntradaBitbrainEm: usuarios.ultimaEntradaBitbrainEm,
+    })
     .from(usuarios)
     .orderBy(desc(usuarios.ativo), asc(usuarios.nome));
+}
+
+/**
+ * (extra) O Gestor desliga a conta do Bitbrain: limpa o vínculo (`bitbrain_id`) e apaga só as sessões abertas pelo
+ * Bitbrain; a sessão por senha continua. Quem não está ligado não muda nada nem gera evento. A pessoa pode ser
+ * ligada de novo na próxima entrada pelo Bitbrain.
+ */
+export async function desligarDoBitbrain(db: DbOuTx, alvoId: string, ator: UsuarioSessao): Promise<void> {
+  exigirGestor(ator);
+  if (!ehUuid(alvoId)) throw new ErroGestaoUsuario('Usuário não encontrado.');
+  await db.transaction(async (tx) => {
+    const [alvo] = await tx.select({ bitbrainId: usuarios.bitbrainId }).from(usuarios).where(eq(usuarios.id, alvoId)).for('update');
+    if (!alvo) throw new ErroGestaoUsuario('Usuário não encontrado.');
+    if (alvo.bitbrainId === null) return;
+    await tx.update(usuarios).set({ bitbrainId: null }).where(eq(usuarios.id, alvoId));
+    await tx.delete(sessoes).where(and(eq(sessoes.usuarioId, alvoId), eq(sessoes.origem, 'bitbrain')));
+    await registrarEvento(tx, { entidade: 'usuario', entidadeId: alvoId, acao: 'usuario_desligado_bitbrain', usuarioId: ator.id });
+  });
 }
 
 export async function criarUsuarioPeloGestor(db: DbOuTx, dados: DadosNovoUsuario, ator: UsuarioSessao): Promise<UsuarioSessao> {
