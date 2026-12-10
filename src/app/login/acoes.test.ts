@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const estado = vi.hoisted(() => ({ ip: '9.9.9.9', token: undefined as string | undefined, origem: 'senha' as 'senha' | 'bitbrain' | null, segredo: '', cookieApagado: vi.fn() }));
+const estado = vi.hoisted(() => ({ ip: '9.9.9.9', token: undefined as string | undefined, origem: 'senha' as 'senha' | 'bitbrain' | null, segredo: '', chave: false, cookieApagado: vi.fn() }));
 const encerrarSessao = vi.hoisted(() => vi.fn());
 const autenticar = vi.hoisted(() => vi.fn());
 vi.mock('next/headers', () => ({
@@ -19,7 +19,7 @@ vi.mock('@/modules/auth/sessoes', () => ({
 }));
 vi.mock('@/modules/auth/config-bitbrain', async (original) => ({
   ...(await original<typeof import('@/modules/auth/config-bitbrain')>()),
-  configEntradaBitbrain: () => ({ segredo: estado.segredo, entradaUrl: 'https://app.bitbrain.com.br/devolucoes/entrar', consultaUrl: '', consultaToken: '' }),
+  configEntradaBitbrain: () => ({ segredo: estado.segredo, entradaUrl: 'https://app.bitbrain.com.br/devolucoes/entrar', consultaUrl: '', consultaToken: '', chaveSoBitbrain: estado.chave }),
 }));
 
 import { limiteLoginPadrao, MENSAGEM_LIMITE_IP } from '@/modules/auth/limite-login';
@@ -39,6 +39,7 @@ beforeEach(() => {
   estado.token = undefined;
   estado.origem = 'senha';
   estado.segredo = '';
+  estado.chave = false;
   encerrarSessao.mockReset();
   estado.cookieApagado.mockClear();
 });
@@ -63,6 +64,22 @@ describe('entrar: limite por IP', () => {
   it('login certo não conta', async () => {
     autenticar.mockResolvedValue({ ok: true, usuario: { id: 'u', nome: 'U', email: 'u@x', perfil: 'OPERADOR' } });
     for (let i = 0; i < 30; i++) await expect(entrar({ erro: null }, formulario('u@x', 'certa'))).rejects.toThrow('NEXT_REDIRECT');
+  });
+});
+
+describe('entrar: só pelo Bitbrain (extra, fase 2)', () => {
+  it('com a chave ligada recusa com o erro genérico, sem conferir a senha nem abrir sessão', async () => {
+    estado.segredo = 's'.repeat(32);
+    estado.chave = true;
+    autenticar.mockResolvedValue({ ok: true, usuario: { id: 'u', nome: 'U', email: 'u@x', perfil: 'GESTOR' } });
+    expect(await entrar({ erro: null }, formulario('u@x', 'certa'))).toEqual({ erro: 'E-mail ou senha incorretos.' });
+    expect(autenticar).not.toHaveBeenCalled();
+  });
+
+  it('com a chave ligada mas sem a entrada configurada (segredo vazio), o login com senha segue valendo', async () => {
+    estado.chave = true;
+    autenticar.mockResolvedValue({ ok: true, usuario: { id: 'u', nome: 'U', email: 'u@x', perfil: 'GESTOR' } });
+    await expect(entrar({ erro: null }, formulario('u@x', 'certa'))).rejects.toThrow('NEXT_REDIRECT');
   });
 });
 
@@ -118,6 +135,21 @@ describe('sair (extra: sessão aberta pelo Bitbrain volta ao login do Bitbrain)'
     estado.segredo = 's'.repeat(32);
     expect(await sairERedirecionar()).toBe('/login');
     expect(encerrarSessao).not.toHaveBeenCalled();
+  });
+
+  it('só pelo Bitbrain: sessão de senha também vai ao /logout do Bitbrain', async () => {
+    estado.token = 'tok';
+    estado.origem = 'senha';
+    estado.segredo = 's'.repeat(32);
+    estado.chave = true;
+    expect(await sairERedirecionar()).toBe('https://app.bitbrain.com.br/logout');
+    expect(encerrarSessao).toHaveBeenCalledTimes(1);
+  });
+
+  it('só pelo Bitbrain, mas sem a entrada configurada: /login', async () => {
+    estado.token = 'tok';
+    estado.chave = true;
+    expect(await sairERedirecionar()).toBe('/login');
   });
 
   it('a leitura da origem lança erro: a sessão é encerrada, o cookie apagado e vai para /login', async () => {

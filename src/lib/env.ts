@@ -51,6 +51,8 @@ const esquema = z.object({
   // (extra) Entrada pelo Bitbrain: sem BITBRAIN_PASSE_SEGREDO, nada muda. Valem para qualquer ML_CONECTOR.
   BITBRAIN_PASSE_SEGREDO: opcional(),
   BITBRAIN_ENTRADA_URL: opcional(),
+  // (extra, fase 2) "1" = a única entrada é pelo Bitbrain (só vale com a entrada ligada e o endereço preenchido). Ausente = como antes.
+  LOGIN_SO_PELO_BITBRAIN: z.preprocess(vazioComoAusente, z.literal('1').optional()),
   // Focus NFe (Fase 4)
   EMISSOR_NFE: lista(['focus', 'falso'] as const, 'focus'),
   FOCUS_TOKEN_HOMOLOGACAO: opcional(),

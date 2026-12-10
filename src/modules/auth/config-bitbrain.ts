@@ -1,7 +1,7 @@
 import { lerEnv } from '@/lib/env';
 import { destinoInterno } from './passe-bitbrain';
 
-export type ConfigEntradaBitbrain = { segredo: string; entradaUrl: string; consultaUrl: string; consultaToken: string };
+export type ConfigEntradaBitbrain = { segredo: string; entradaUrl: string; consultaUrl: string; consultaToken: string; chaveSoBitbrain: boolean };
 
 function texto(valor: unknown): string {
   return typeof valor === 'string' ? valor.trim() : '';
@@ -14,6 +14,7 @@ export function configEntradaBitbrain(env: Record<string, unknown> = lerEnv()): 
     entradaUrl: texto(env.BITBRAIN_ENTRADA_URL),
     consultaUrl: texto(env.BITBRAIN_URL).replace(/\/+$/, ''),
     consultaToken: texto(env.BITBRAIN_TOKEN),
+    chaveSoBitbrain: texto(env.LOGIN_SO_PELO_BITBRAIN) === '1',
   };
 }
 
@@ -53,4 +54,17 @@ export function origemDoBitbrain(c: ConfigEntradaBitbrain): string | null {
 export function urlDeSaidaDoBitbrain(c: ConfigEntradaBitbrain): string | null {
   const origem = origemDoBitbrain(c);
   return origem ? `${origem}/logout` : null;
+}
+
+/**
+ * (extra, fase 2) "A única entrada é pelo Bitbrain": só vale com a chave LOGIN_SO_PELO_BITBRAIN=1 E a entrada ligada E um
+ * entradaUrl válido. Chave ligada com a configuração pela metade é falso: ninguém fica trancado do lado de fora.
+ */
+export function soPeloBitbrain(c: ConfigEntradaBitbrain): boolean {
+  return c.chaveSoBitbrain && origemDoBitbrain(c) !== null;
+}
+
+/** (extra, fase 2) Para onde vai quem chega sem sessão: o /login daqui, ou (só pelo Bitbrain) a entrada no Bitbrain. Um ponto só decide. */
+export function destinoSemSessao(c: ConfigEntradaBitbrain): string {
+  return soPeloBitbrain(c) ? (urlDeEntradaNoBitbrain(c) ?? '/login') : '/login';
 }

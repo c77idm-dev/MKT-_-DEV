@@ -2,6 +2,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { obterDb } from '@/db';
+import { configEntradaBitbrain, destinoSemSessao } from './config-bitbrain';
 import { paginaInicial, pode, type Acao } from './permissoes';
 import { validarSessao } from './sessoes';
 import type { UsuarioSessao } from './usuarios';
@@ -16,7 +17,8 @@ export async function usuarioAtual(): Promise<UsuarioSessao | null> {
 
 export async function exigirUsuario(): Promise<UsuarioSessao> {
   const usuario = await usuarioAtual();
-  if (!usuario) redirect('/login');
+  // (extra, fase 2) Sem sessão: o /login daqui ou, com "só pelo Bitbrain", a entrada no Bitbrain.
+  if (!usuario) redirect(destinoSemSessao(configEntradaBitbrain()));
   return usuario;
 }
 

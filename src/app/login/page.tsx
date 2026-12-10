@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { FaixaCodigoBarras } from '@/components/FaixaCodigoBarras';
-import { configEntradaBitbrain, entradaBitbrainLigada, urlDeEntradaNoBitbrain } from '@/modules/auth/config-bitbrain';
+import { configEntradaBitbrain, destinoSemSessao, entradaBitbrainLigada, soPeloBitbrain, urlDeEntradaNoBitbrain } from '@/modules/auth/config-bitbrain';
 import { paginaInicial } from '@/modules/auth/permissoes';
 import { usuarioAtual } from '@/modules/auth/servidor';
 import { FormularioLogin } from './FormularioLogin';
@@ -21,6 +21,8 @@ export default async function PaginaLogin() {
   if (usuario) redirect(paginaInicial(usuario.perfil));
   // (extra) Emblema do Bitbrain na marca: só com a entrada ligada e o endereço preenchido.
   const config = configEntradaBitbrain();
+  // (extra, fase 2) Só pelo Bitbrain: a tela de login com senha não existe; vai ao Bitbrain.
+  if (soPeloBitbrain(config)) redirect(destinoSemSessao(config));
   const urlBitbrain = entradaBitbrainLigada(config) ? urlDeEntradaNoBitbrain(config) : null;
   return (
     <main className="flex min-h-screen flex-col supports-[min-height:100dvh]:min-h-dvh bg-superficie md:grid md:grid-cols-2">

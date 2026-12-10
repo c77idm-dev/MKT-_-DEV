@@ -120,6 +120,14 @@ describe('lerEnv: ML_CONECTOR=bitbrain (integração de 18/11)', () => {
       expect(lerEnv(BASE).BITBRAIN_PASSE_SEGREDO).toBeUndefined();
     });
 
+    it('LOGIN_SO_PELO_BITBRAIN: só aceita 1; vazio e ausente valem como desligado; outro valor recusa', () => {
+      expect(lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: '1' }).LOGIN_SO_PELO_BITBRAIN).toBe('1');
+      expect(lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: '' }).LOGIN_SO_PELO_BITBRAIN).toBeUndefined();
+      expect(lerEnv(BASE).LOGIN_SO_PELO_BITBRAIN).toBeUndefined();
+      expect(() => lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: '0' })).toThrow('LOGIN_SO_PELO_BITBRAIN');
+      expect(() => lerEnv({ ...BASE, LOGIN_SO_PELO_BITBRAIN: 'true' })).toThrow('LOGIN_SO_PELO_BITBRAIN');
+    });
+
     it('BITBRAIN_PASSE_SEGREDO: o mínimo de 32 é medido sem os espaços das pontas', () => {
       expect(() => lerEnv({ ...BASE, BITBRAIN_PASSE_SEGREDO: `${'k'.repeat(32)} ` })).not.toThrow();
       expect(() => lerEnv({ ...BASE, BITBRAIN_PASSE_SEGREDO: `${'k'.repeat(31)} ` })).toThrow(/BITBRAIN_PASSE_SEGREDO/);

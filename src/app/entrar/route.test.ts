@@ -9,7 +9,7 @@ vi.mock('@/modules/auth/servidor', () => ({ COOKIE_SESSAO: 'sessao' }));
 vi.mock('@/modules/auth/entrada-bitbrain', () => ({ entrarPeloBitbrain }));
 vi.mock('@/modules/auth/config-bitbrain', async (original) => ({
   ...(await original<typeof import('@/modules/auth/config-bitbrain')>()),
-  configEntradaBitbrain: () => ({ segredo: estado.segredo, entradaUrl: estado.entradaUrl, consultaUrl: '', consultaToken: '' }),
+  configEntradaBitbrain: () => ({ segredo: estado.segredo, entradaUrl: estado.entradaUrl, consultaUrl: '', consultaToken: '', chaveSoBitbrain: false }),
 }));
 vi.mock('@/lib/env', () => ({ lerEnv: () => ({ NODE_ENV: 'test', PERMITIR_FALSOS: '0' }) }));
 
