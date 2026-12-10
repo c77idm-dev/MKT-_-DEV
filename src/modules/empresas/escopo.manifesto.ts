@@ -89,6 +89,7 @@ export type ExcecaoArquitetura =
   | { tipo: 'A_MIGRAR'; frente: 'A' | 'B' | 'C' | 'D' | 'E'; motivo: string };
 
 export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
+  'src/modules/acabamento/alertas-emergencia.ts': { tipo: 'PERMANENTE', motivo: 'conta eventos de usuário (entrada de emergência): evento de sistema, sem devolução nem empresa' },
   'src/modules/acabamento/falhas.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (falhas de processamento), sem usuário' },
   'src/modules/acabamento/retencao.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (retenção de mídia)' },
   'src/modules/apagadas/expurgo.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (expurgo dos 90 dias)' },

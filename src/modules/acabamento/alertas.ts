@@ -12,6 +12,7 @@ import {
   devolucoesComMLEncerradoAposChegada, devolucoesComPrazoVencendo, devolucoesDecididasNaoGuardadas, devolucoesEntreguesSemLeitura,
   lotesComAlertaNfCancelada, notasRejeitadas, retiradasComAnaliseParada, retiradasDecididasNaoGuardadas,
 } from './alertas-devolucoes';
+import { contarEntradasDeEmergencia } from './alertas-emergencia';
 import { operadoresComTodasAsEmpresas } from './alertas-empresas';
 import { alertasDoPerfil, DEFINICAO_ALERTA, discoQuaseCheio, percentualUso, type IdAlerta, type UsoDisco } from './alertas-regras';
 import { backupEstaAtrasado } from './backup';
@@ -74,6 +75,8 @@ async function calcular(id: IdAlerta, db: DbOuTx, escopo: Escopo, perfil: Perfil
     }
     case 'sem_empresa':
       return contagem(await contarRegistrosSemEmpresa(db));
+    case 'entrada_emergencia':
+      return contagem(await contarEntradasDeEmergencia(db, agora));
     case 'falhas':
       return contagem(await contarFalhasAbertas(db));
     case 'backup':

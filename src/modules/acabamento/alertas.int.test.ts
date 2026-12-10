@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { contasBitbrain, contasMarketplace, devolucoes } from '@/db/schema';
+import { contasBitbrain, contasMarketplace, devolucoes, eventosHistorico } from '@/db/schema';
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
@@ -23,6 +23,22 @@ const ids = async (perfil: 'OPERADOR' | 'FISCAL' | 'GESTOR', fontes: FontesAlert
   (await carregarAlertas(db, await escopoDo(perfil), AGORA, fontes)).map((a) => a.id);
 
 describe('carregarAlertas', () => {
+  it('(extra, fase 2) entrada de emergência: conta os eventos das últimas 24 h, só para o Gestor', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const evento = (em: string) =>
+      db.insert(eventosHistorico).values({ entidade: 'usuario', entidadeId: gestor.id, acao: 'usuario_entrou_emergencia', usuarioId: gestor.id, em: new Date(em) });
+    await evento('2026-11-19T11:00:00Z'); // 25 h antes: fora
+    expect(await ids('GESTOR')).toEqual([]);
+    await evento('2026-11-19T13:00:00Z');
+    await evento('2026-11-20T11:00:00Z');
+    const alertas = await carregarAlertas(db, await escopoDo('GESTOR'), AGORA, semDisco);
+    expect(alertas).toEqual([
+      expect.objectContaining({ id: 'entrada_emergencia', quantidade: 2, titulo: 'Entrada de emergência usada nas últimas 24 horas', href: '/configuracoes/usuarios', tom: 'atencao' }),
+    ]);
+    expect(await ids('OPERADOR')).toEqual([]);
+    expect(await ids('FISCAL')).toEqual([]);
+  });
+
   it('sem nada pendente, nenhum alerta', async () => {
     expect(await ids('GESTOR')).toEqual([]);
   });
