@@ -19,7 +19,7 @@ export function AbasEmpresa({ empresas, ativaId, contagem }: { empresas: Empresa
             href={`/bancada?empresa=${e.id}`}
             aria-current={ativa ? 'page' : undefined}
             className={`flex min-h-12 items-center justify-center gap-1 rounded-lg px-2 text-center text-[15px] font-semibold ${
-              ativa ? 'bg-destaque text-white' : 'text-texto hover:bg-fundo'
+              ativa ? 'bg-acao text-sobre-acao' : 'text-texto hover:bg-fundo'
             }`}
           >
             <span className="min-w-0 break-words">{e.nome}</span>

@@ -37,7 +37,7 @@ function DestinoDaUnidade({ item, valor, divergente, aoMudar }: { item: ItemConf
           <>
             <div className="grid grid-cols-2 gap-2">
               <label className={`${OPCAO} has-[:checked]:border-bom has-[:checked]:bg-bom-suave has-[:checked]:text-bom`}>
-                <input type="radio" name={`destino-${item.id}`} checked={valor.decisao === 'BOM'} onChange={() => mudar({ decisao: 'BOM', motivo: null }, true)} className="size-5" />
+                <input type="radio" name={`destino-${item.id}`} checked={valor.decisao === 'BOM'} onChange={() => mudar({ decisao: 'BOM', motivo: null }, true)} className="size-5 accent-bom" />
                 Estoque Bom
               </label>
               <label className={`${OPCAO} has-[:checked]:border-problema has-[:checked]:bg-problema-suave has-[:checked]:text-problema`}>
@@ -46,7 +46,7 @@ function DestinoDaUnidade({ item, valor, divergente, aoMudar }: { item: ItemConf
                   name={`destino-${item.id}`}
                   checked={valor.decisao === 'PROBLEMA'}
                   onChange={() => mudar({ decisao: 'PROBLEMA', motivo: motivoProblema }, motivoProblema !== null)}
-                  className="size-5"
+                  className="size-5 accent-problema"
                 />
                 Estoque Problema
               </label>

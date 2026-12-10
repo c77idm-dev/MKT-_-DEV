@@ -32,7 +32,7 @@ export function EtapasCelular({
               href={`/fluxo?etapa=${c.numero}`}
               aria-current={ativa ? 'page' : undefined}
               className={`flex min-h-14 min-w-0 flex-col items-center justify-center rounded-xl border ${
-                ativa ? 'border-destaque bg-destaque text-white' : 'border-borda bg-superficie text-texto'
+                ativa ? 'border-acao bg-acao text-sobre-acao' : 'border-borda bg-superficie text-texto'
               }`}
             >
               <span aria-hidden="true" className="text-xs font-semibold">

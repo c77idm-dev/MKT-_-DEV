@@ -30,7 +30,7 @@ export default function ErroGlobal({ error, retry }: { error: unknown; retry: ()
           <title>Algo deu errado · Gestão de Devoluções</title>
           <h1 style={{ fontSize: '22px', margin: 0 }}>Algo deu errado.</h1>
           <p style={{ fontSize: '14px', color: '#3a4a46', margin: 0 }}>Não foi possível abrir o sistema. Tente de novo; se continuar, volte ao Fluxo.</p>
-          <button type="button" onClick={() => retry()} style={{ ...BOTAO, background: '#a35e1c', color: '#ffffff', border: 'none' }}>
+          <button type="button" onClick={() => retry()} style={{ ...BOTAO, background: '#c97a2e', color: '#13201d', border: 'none' }}>
             Tentar de novo
           </button>
           <a href="/fluxo" style={{ ...BOTAO, background: '#ffffff', color: '#13201d', border: '1px solid #808e89' }}>

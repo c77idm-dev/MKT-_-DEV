@@ -32,7 +32,7 @@ export function RodapePlanilha({
               key={n}
               href={urlPlanilha(atual, { porPagina: n })}
               aria-current={n === por ? 'true' : undefined}
-              className={`${BOTAO_PILULA} ${n === por ? 'border-destaque bg-destaque text-white' : 'border-borda-campo bg-superficie hover:bg-fundo'}`}
+              className={`${BOTAO_PILULA} ${n === por ? 'border-acao bg-acao text-sobre-acao' : 'border-borda-campo bg-superficie hover:bg-fundo'}`}
             >
               {n}
             </Link>
@@ -69,7 +69,7 @@ export function RodapePlanilha({
                   href={urlPlanilha(atual, { pagina: p })}
                   aria-label={`Página ${p}`}
                   aria-current={p === pagina ? 'page' : undefined}
-                  className={`${BOTAO} ${p === pagina ? 'border-destaque bg-destaque text-white' : 'border-borda-campo bg-superficie hover:bg-fundo'}`}
+                  className={`${BOTAO} ${p === pagina ? 'border-acao bg-acao text-sobre-acao' : 'border-borda-campo bg-superficie hover:bg-fundo'}`}
                 >
                   {p}
                 </Link>

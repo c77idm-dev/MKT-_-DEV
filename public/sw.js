@@ -5,7 +5,7 @@
 // - /zxing: rede primeiro, cache de reserva (o .wasm não tem hash e precisa combinar com o JS do build);
 // - /api/* e pedidos que não são GET: nunca passam por aqui (upload tus, links das mídias, Server Actions).
 // Suba a VERSAO quando mudar este arquivo ou o HTML offline: o activate apaga os caches antigos.
-const VERSAO = 'devolucoes-v3';
+const VERSAO = 'devolucoes-v4';
 
 const HTML_SEM_CONEXAO = `<!doctype html>
 <html lang="pt-BR">
@@ -19,7 +19,7 @@ main{box-sizing:border-box;max-width:28rem;min-height:100vh;margin:0 auto;paddin
 h1{margin:0;font-size:1.5rem}
 p{margin:0;font-size:15px;line-height:1.5}
 p.sec{color:#3a4a46}
-a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:56px;border-radius:.5rem;background:#a35e1c;color:#fff;font-size:1.125rem;font-weight:600;text-decoration:none}
+a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:56px;border-radius:.5rem;background:#c97a2e;color:#13201d;font-size:1.125rem;font-weight:600;text-decoration:none}
 a:focus-visible{outline:3px solid #874c14;outline-offset:2px}
 </style>
 </head>

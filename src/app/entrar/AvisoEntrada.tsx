@@ -11,7 +11,7 @@ export function AvisoEntrada({ titulo, texto }: { titulo: string; texto: string 
   const config = configEntradaBitbrain();
   const bitbrain = entradaBitbrainLigada(config) ? urlDeEntradaNoBitbrain(config) : null;
   const botao =
-    'flex h-12 w-full items-center justify-center rounded-full bg-destaque text-[15px] font-semibold text-white hover:bg-destaque-escuro';
+    'flex h-12 w-full items-center justify-center rounded-full bg-acao text-[15px] font-semibold text-sobre-acao hover:bg-acao-forte';
   return (
     <main className="flex min-h-screen flex-col supports-[min-height:100dvh]:min-h-dvh bg-superficie md:grid md:grid-cols-2">
       <section aria-label="Gestão de Devoluções" className="flex flex-col overflow-hidden bg-destaque pt-[env(safe-area-inset-top)] text-white">

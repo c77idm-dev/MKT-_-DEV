@@ -122,7 +122,7 @@ export function MenuAcoesFluxo({ acoes, secundario = false }: { acoes: AcaoFluxo
                   <span
                     aria-hidden="true"
                     className={`flex size-11 shrink-0 items-center justify-center rounded-lg ${
-                      a.destaque ? 'bg-destaque text-white' : 'bg-destaque-suave text-destaque'
+                      a.destaque ? 'bg-acao text-sobre-acao' : 'bg-destaque-suave text-destaque'
                     }`}
                   >
                     <Icone tamanho={22}>{ICONES[a.icone]}</Icone>

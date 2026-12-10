@@ -64,7 +64,7 @@ export function FiltrosPlanilha({ atual }: { atual: ParametrosPlanilha }) {
           Filtros{' '}
           <span className="sr-only">({n})</span>
           {n > 0 && (
-            <span aria-hidden="true" className="inline-flex size-5 items-center justify-center rounded-full bg-destaque text-xs font-bold text-white">
+            <span aria-hidden="true" className="inline-flex size-5 items-center justify-center rounded-full bg-acao text-xs font-bold text-sobre-acao">
               {n}
             </span>
           )}

@@ -27,8 +27,8 @@ export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarE
     <div className="min-h-screen bg-fundo">
       <header className="flex items-center gap-x-3 gap-y-3 md:gap-x-6 border-b border-borda bg-superficie px-4 py-2.5 sm:px-8 md:flex-wrap md:py-3">
         <div className="flex shrink-0 items-center gap-2.5">
-          <span aria-hidden="true" className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-destaque">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <span aria-hidden="true" className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-acao">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#13201d" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 12a9 9 0 0115.5-6.2" />
               <path d="M19 3v4h-4" />
               <path d="M21 12a9 9 0 01-15.5 6.2" />

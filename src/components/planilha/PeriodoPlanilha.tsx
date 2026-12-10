@@ -150,7 +150,7 @@ function Calendario({ atual, fechar }: { atual: ParametrosPlanilha; fechar: () =
                       onClick={() => setSelecao((s) => escolherDia(s, dia))}
                       onKeyDown={(e) => moverFoco(e, dia)}
                       className={`size-10 rounded-full text-sm font-medium hover:bg-destaque-suave ${
-                        ponta ? 'bg-destaque text-white hover:bg-destaque-escuro' : dia === hoje ? 'border border-destaque' : ''
+                        ponta ? 'bg-acao text-sobre-acao hover:bg-acao-forte' : dia === hoje ? 'border border-destaque' : ''
                       }`}
                     >
                       {Number(dia.slice(8))}

@@ -103,7 +103,7 @@ export function FormularioLogin() {
       <button
         type="submit"
         disabled={pendente}
-        className="h-12 w-full rounded-full bg-destaque text-[15px] font-semibold text-white hover:bg-destaque-escuro disabled:opacity-60"
+        className="h-12 w-full rounded-full bg-acao text-[15px] font-semibold text-sobre-acao hover:bg-acao-forte disabled:opacity-60"
       >
         {pendente ? 'Entrando…' : 'Entrar'}
       </button>

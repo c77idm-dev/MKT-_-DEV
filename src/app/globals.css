@@ -14,6 +14,10 @@
   --color-destaque: #a35e1c;
   --color-destaque-escuro: #874c14;
   --color-destaque-suave: #fdf3e8;
+  /* Fundo preenchido (botões, aba ativa, selos): laranja da caixa, com texto escuro (5,0:1). Hover mais claro (6,0:1). */
+  --color-acao: #c97a2e;
+  --color-acao-forte: #d68a3c;
+  --color-sobre-acao: #13201d;
   --color-erro: #b42318;
   --color-erro-suave: #fee4e2;
   --color-atencao: #854d0e;
@@ -23,8 +27,8 @@
   --color-info-suave: #dbeafe;
   --color-bom: #166534;
   --color-bom-suave: #dcfce7;
-  --color-problema: #86198f;
-  --color-problema-suave: #fae8ff;
+  --color-problema: #9f1239;
+  --color-problema-suave: #ffe4e6;
 
   --font-sans: var(--font-plex-sans), system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
@@ -75,4 +79,12 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-destaque);
   outline-offset: 2px;
+}
+
+/* Caixas de seleção e botões de opção nativos: o laranja legível (o azul do navegador destoa). Bom e Problema sobrescrevem com accent-bom/accent-problema. */
+@layer base {
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--color-destaque);
+  }
 }

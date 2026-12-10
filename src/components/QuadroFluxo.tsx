@@ -46,7 +46,7 @@ export function QuadroFluxo({ colunas }: { colunas: ColunaFluxo[] }) {
               className="flex flex-[1_0_248px] flex-col gap-2.5 rounded-xl bg-coluna p-3"
             >
               <div className="flex items-start gap-2 px-1 pb-1 pt-0.5">
-                <span aria-hidden="true" className="flex size-6 flex-none items-center justify-center rounded-full bg-destaque text-xs font-bold text-white">
+                <span aria-hidden="true" className="flex size-6 flex-none items-center justify-center rounded-full bg-acao text-xs font-bold text-sobre-acao">
                   {coluna.numero}
                 </span>
                 <h2 id={`coluna-${coluna.numero}`} className="flex-1 text-sm font-bold leading-snug">

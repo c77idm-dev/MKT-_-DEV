@@ -10,14 +10,14 @@ export function AbasVisao({ visao }: { visao: Visao }) {
       <Link
         href="/fluxo?visao=quadro"
         aria-current={visao === 'quadro' ? 'page' : undefined}
-        className={`${ABA} ${visao === 'quadro' ? 'bg-destaque text-white' : 'hover:bg-fundo'}`}
+        className={`${ABA} ${visao === 'quadro' ? 'bg-acao text-sobre-acao' : 'hover:bg-fundo'}`}
       >
         Quadro
       </Link>
       <Link
         href="/fluxo"
         aria-current={visao === 'planilha' ? 'page' : undefined}
-        className={`${ABA} ${visao === 'planilha' ? 'bg-destaque text-white' : 'hover:bg-fundo'}`}
+        className={`${ABA} ${visao === 'planilha' ? 'bg-acao text-sobre-acao' : 'hover:bg-fundo'}`}
       >
         Planilha
       </Link>
