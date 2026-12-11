@@ -117,14 +117,16 @@ export class ConectorML implements ConectorMercadoLivre {
    * Catálogo do ML (extra): os ids dos anúncios `active` ou `paused` do vendedor pela busca `scan`. Esgota o scroll só com
    * buscas, sem outra chamada no meio (o scroll_id vence em 5 min); as páginas seguintes repetem search_type e status, com o
    * scroll_id e SEM limit. Termina em `results` vazio ou `scroll_id` nulo (não pára por ter chegado ao total).
+   * `aoChamar` roda antes de cada página (o ritmo de 60 por minuto é de quem chama).
    */
-  async buscarAnunciosDaConta(status: 'active' | 'paused'): Promise<{ ids: string[]; total: number }> {
+  async buscarAnunciosDaConta(status: 'active' | 'paused', opcoes: { aoChamar?: () => Promise<void> } = {}): Promise<{ ids: string[]; total: number }> {
     return semQueryNoErro(async () => {
       const base = `/users/${encodeURIComponent(this.sellerId)}/items/search?search_type=scan`;
       const ids = new Set<string>();
       let caminho = `${base}&limit=100&status=${status}`;
       let total = 0;
       for (let pagina = 1; ; pagina++) {
+        await opcoes.aoChamar?.();
         const lida = analisar(esquemaBuscaAnuncios, await this.cliente.get(caminho), 'busca de anúncios');
         if (pagina === 1) total = lida.paging.total;
         for (const id of lida.results) ids.add(id);

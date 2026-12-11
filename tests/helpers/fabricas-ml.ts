@@ -1,3 +1,4 @@
+import type { AnuncioJson } from '@/conectores/marketplace/mercadolivre/esquemas';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { asc, eq } from 'drizzle-orm';
@@ -149,13 +150,15 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
   }
 
   /** (extra, catálogo do ML) Não usado pelos testes que usam este conector; os do catálogo usam o falso. */
-  async buscarAnunciosDaConta(): Promise<{ ids: string[]; total: number }> {
+  /* eslint-disable @typescript-eslint/no-unused-vars */
+  async buscarAnunciosDaConta(_status: 'active' | 'paused', _opcoes?: { aoChamar?: () => Promise<void> }): Promise<{ ids: string[]; total: number }> {
     return { ids: [], total: 0 };
   }
 
-  async lerAnunciosEmLote(): Promise<{ anuncios: never[]; falhas: number }> {
+  async lerAnunciosEmLote(_ids: string[]): Promise<{ anuncios: AnuncioJson[]; falhas: number }> {
     return { anuncios: [], falhas: 0 };
   }
+  /* eslint-enable @typescript-eslint/no-unused-vars */
 
   async obter(reclamacaoId: string): Promise<DevolucaoExterna> {
     const dados = await this.obterReclamacao(reclamacaoId);

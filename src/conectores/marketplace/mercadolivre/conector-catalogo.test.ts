@@ -63,6 +63,16 @@ describe('ConectorML.buscarAnunciosDaConta (busca scan)', () => {
     expect((await conectorDe(cliente).buscarAnunciosDaConta('active')).ids).toEqual(['MLB1', 'MLB2', 'MLB3']);
   });
 
+  it('chama aoChamar antes de cada página (o ritmo é de quem chama)', async () => {
+    const ordem: string[] = [];
+    const { cliente } = clienteCom((_c, n) => {
+      ordem.push(`pagina${n}`);
+      return n === 1 ? { results: ids(0, 2), paging: { total: 2 }, scroll_id: 'S' } : { results: [], paging: { total: 2 }, scroll_id: 'S' };
+    });
+    await conectorDe(cliente).buscarAnunciosDaConta('active', { aoChamar: async () => void ordem.push('antes') });
+    expect(ordem).toEqual(['antes', 'pagina1', 'antes', 'pagina2']);
+  });
+
   it('fora do formato lança ErroFormatoML', async () => {
     const { cliente } = clienteCom(() => ({ results: 'x' }));
     await expect(conectorDe(cliente).buscarAnunciosDaConta('active')).rejects.toBeInstanceOf(ErroFormatoML);

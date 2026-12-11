@@ -92,7 +92,7 @@ export interface ConectorMercadoLivre extends MarketplaceConnector {
    */
   obterVenda(pedidoId: string): Promise<VendaML | null>;
   /** (extra, catálogo do ML) Ids dos anúncios `active` ou `paused` do vendedor (busca scan, esgotada até o fim). */
-  buscarAnunciosDaConta(status: 'active' | 'paused'): Promise<{ ids: string[]; total: number }>;
+  buscarAnunciosDaConta(status: 'active' | 'paused', opcoes?: { aoChamar?: () => Promise<void> }): Promise<{ ids: string[]; total: number }>;
   /** (extra, catálogo do ML) Lê até 20 anúncios de uma vez; o que o ML não devolve com 200 conta em `falhas`. */
   lerAnunciosEmLote(ids: string[]): Promise<{ anuncios: AnuncioJson[]; falhas: number }>;
 }

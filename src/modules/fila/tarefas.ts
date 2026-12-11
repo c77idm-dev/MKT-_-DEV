@@ -8,6 +8,7 @@ export type DadosTarefa = {
   'ml.renovar-token': Record<string, never>; // 3
   'ml.enviar-resultado': { devolucaoId: string }; // 3 (enviada pela 2 ao concluir)
   'ml.enviar-contestacao': { contestacaoId: string }; // 3
+  'ml.catalogo': { conta?: string; pedidaEm?: string }; // (extra, catálogo do ML por empresa) uma conta; sem conta = a rodada semanal
   'nfe.emitir': { notaFiscalId: string }; // 4
   'nfe.consultar': { notaFiscalId: string; consulta: number }; // 4 (reagenda a si mesma com espera crescente)
   'lotes.alocar-pendentes': Record<string, never>; // 5 (uma vez, na subida do worker)
@@ -32,6 +33,8 @@ export const CONFIG_TAREFAS: Record<NomeTarefa, ConfigTarefa> = {
   'ml.renovar-token': { ...PADRAO, agenda: '0 */5 * * *' },
   'ml.enviar-resultado': PADRAO,
   'ml.enviar-contestacao': PADRAO,
+  // (extra) Catálogo do ML: ~300 chamadas por conta a 60 por minuto cabem em minutos; 2 h é folga, como a transcodificação tem a dela.
+  'ml.catalogo': { tentativas: 5, expiraEmSegundos: 7200, agenda: '0 4 * * 1' },
   'nfe.emitir': PADRAO,
   'nfe.consultar': PADRAO,
   'lotes.alocar-pendentes': PADRAO,

@@ -1,3 +1,4 @@
+import { importarCatalogoDaConta, reimportarCatalogos } from '@/modules/mercado-livre/catalogo';
 import { enviarContestacao } from '@/modules/mercado-livre/contestacoes';
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { ehUltimaTentativa, renovarTokensML, sincronizarReclamacao, varrerReclamacoes } from '@/modules/mercado-livre/tarefas';
@@ -19,6 +20,11 @@ export const manipuladoresMercadoLivre: Manipuladores = {
   },
   'ml.enviar-resultado': async ({ devolucaoId }, ctx) => {
     await processarResultadoConferencia(ctx.db, devolucaoId, ctx.agora);
+  },
+  // (extra) Catálogo do ML: com conta, importa essa conta; sem conta (a agenda semanal), pede as contas já importadas.
+  'ml.catalogo': async ({ conta, pedidaEm }, ctx) => {
+    if (conta && pedidaEm) await importarCatalogoDaConta(ctx.db, conta, { pedidaEm, agora: ctx.agora, ultimaTentativa: ehUltimaTentativa('ml.catalogo', ctx.tentativa) });
+    else await reimportarCatalogos(ctx.db, ctx.fila, ctx.agora);
   },
   'ml.enviar-contestacao': async ({ contestacaoId }, ctx) => {
     await enviarContestacao(ctx.db, contestacaoId, { agora: ctx.agora, ultimaTentativa: ehUltimaTentativa('ml.enviar-contestacao', ctx.tentativa) });

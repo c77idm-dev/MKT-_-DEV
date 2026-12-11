@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { esquemaAnuncio } from '@/conectores/marketplace/mercadolivre/esquemas';
-import { produtosDoAnuncio } from './catalogo-dominio';
+import { criarRitmo, produtosDoAnuncio } from './catalogo-dominio';
 
 /** Catálogo do ML (extra): do anúncio (e das variações) aos produtos, um por SKU. */
 function anuncio(m: Record<string, unknown> = {}) {
@@ -51,5 +51,23 @@ describe('produtosDoAnuncio', () => {
   it('status fora de active/paused não gera item', () => {
     const r = produtosDoAnuncio(anuncio({ status: 'closed', attributes: [sku('A')] }));
     expect(r).toMatchObject({ itens: [], forasDeStatus: 1, semSku: 0 });
+  });
+});
+
+describe('criarRitmo', () => {
+  it('duas chamadas nunca com menos do intervalo (relógio e espera falsos)', async () => {
+    let agora = 0;
+    const esperas: number[] = [];
+    const ritmo = criarRitmo(1000, async (ms) => {
+      esperas.push(ms);
+      agora += ms;
+    }, () => agora);
+    await ritmo(); // 1ª: sem espera
+    agora += 300;
+    await ritmo(); // faltam 700
+    await ritmo(); // acabou de chamar: espera 1000
+    agora += 5000;
+    await ritmo(); // já passou: sem espera
+    expect(esperas).toEqual([700, 1000]);
   });
 });

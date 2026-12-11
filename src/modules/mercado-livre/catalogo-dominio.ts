@@ -55,3 +55,19 @@ export function produtosDoAnuncio(a: AnuncioJson): { itens: ItemDoAnuncio[]; sem
   }
   return { itens, semSku, invalidos, forasDeStatus: 0 };
 }
+
+/** O ritmo da importação: cada chamada espera o que faltar para completar `intervaloMs` desde a anterior (60 por minuto). */
+export function criarRitmo(
+  intervaloMs: number,
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  agora: () => number = Date.now,
+): () => Promise<void> {
+  let ultima: number | null = null;
+  return async () => {
+    if (ultima !== null) {
+      const falta = ultima + intervaloMs - agora();
+      if (falta > 0) await esperar(falta);
+    }
+    ultima = agora();
+  };
+}
