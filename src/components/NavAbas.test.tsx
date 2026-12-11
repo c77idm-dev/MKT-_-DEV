@@ -61,3 +61,22 @@ describe('NavAbas: a aba Bancada do Operador (E29)', () => {
     expect(link.querySelector('svg[aria-hidden="true"] *')).not.toBeNull();
   });
 });
+
+describe('NavAbas: a aba Operador do Gestor (extra)', () => {
+  it('tem ícone, o rótulo curto "Operador" e fica marcada só no /operador (não no Fluxo)', () => {
+    mocks.caminho = '/operador';
+    render(
+      <NavAbas
+        abas={[
+          { rotulo: 'Fluxo', href: '/fluxo' },
+          { rotulo: 'Operador', href: '/operador' },
+        ]}
+      />,
+    );
+    const link = screen.getByRole('link', { name: 'Operador' });
+    expect(link.getAttribute('aria-current')).toBe('page');
+    expect(link.getAttribute('data-curto')).toBe('Operador');
+    expect(link.querySelector('svg[aria-hidden="true"] *')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Fluxo' }).getAttribute('aria-current')).toBeNull();
+  });
+});

@@ -31,6 +31,7 @@ test('gestor entra, vê as 5 etapas do PDF e todas as abas, e sai', async ({ pag
   const nav = page.getByRole('navigation', { name: 'Seções' });
   await expect(nav.getByRole('link')).toHaveText([
     'Fluxo',
+    'Operador',
     'Contestações ML',
     'Lotes e Remessas',
     'Produtos e Fornecedores',

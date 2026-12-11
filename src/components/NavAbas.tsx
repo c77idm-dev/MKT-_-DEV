@@ -21,6 +21,13 @@ const ICONES: Record<string, ReactNode> = {
       <path d="M9 4v16M15 4v16" />
     </>
   ),
+  // (extra) A aba Operador do Gestor: a pessoa.
+  '/operador': (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+    </>
+  ),
   '/contestacoes': (
     <>
       <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -46,6 +53,7 @@ const ICONES: Record<string, ReactNode> = {
 const ROTULO_CURTO: Record<string, string> = {
   '/bancada': 'Bancada',
   '/fluxo': 'Fluxo',
+  '/operador': 'Operador',
   '/contestacoes': 'Contestações',
   '/lotes': 'Lotes',
   '/cadastros': 'Cadastros',

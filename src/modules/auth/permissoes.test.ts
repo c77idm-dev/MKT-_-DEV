@@ -35,6 +35,7 @@ describe('abasVisiveis', () => {
   it('Gestor vê todas as abas, na ordem do menu, sem a Bancada (ele chega a ela pelo menu do Fluxo)', () => {
     expect(rotulos('GESTOR')).toEqual([
       'Fluxo',
+      'Operador',
       'Contestações ML',
       'Lotes e Remessas',
       'Produtos e Fornecedores',

@@ -45,6 +45,8 @@ export type Aba = { rotulo: string; href: string; acao: Acao; exceto?: Acao };
 export const ABAS: readonly Aba[] = [
   { rotulo: 'Bancada', href: '/bancada', acao: 'operar_devolucoes', exceto: 'acompanhar' },
   { rotulo: 'Fluxo', href: '/fluxo', acao: 'acompanhar' },
+  // (extra) A aba Operador: só o Gestor acompanha o operador e decide.
+  { rotulo: 'Operador', href: '/operador', acao: 'analisar_devolucoes' },
   { rotulo: 'Contestações ML', href: '/contestacoes', acao: 'administrar' },
   { rotulo: 'Lotes e Remessas', href: '/lotes', acao: 'gerir_fiscal' },
   { rotulo: 'Produtos e Fornecedores', href: '/cadastros', acao: 'gerir_catalogo' },
