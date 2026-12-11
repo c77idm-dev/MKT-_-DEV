@@ -178,6 +178,24 @@ export const esquemaBuscaReclamacoes = z.looseObject({
 /** Suposição A15: o texto em português vem em `detail` (ou `description`); `name` costuma ser um código. */
 export const esquemaMotivoReclamacao = z.looseObject({ detail: z.unknown().optional(), description: z.unknown().optional(), name: z.unknown().optional() });
 
+/**
+ * (extra, 11/12) GET /post-purchase/v1/claims/{id}/messages. A doc pública mostra uma lista; aceita também a lista dentro de
+ * `data` ou `messages`. Cada mensagem é lida à parte (esquemaMensagemReclamacao): a que vier estranha é pulada, não derruba a lista.
+ */
+export const esquemaMensagensReclamacao = z.union([
+  z.array(z.unknown()),
+  z.looseObject({ data: z.array(z.unknown()) }).transform((v) => v.data),
+  z.looseObject({ messages: z.array(z.unknown()) }).transform((v) => v.messages),
+]);
+/** Uma mensagem: quem mandou (`sender_role`), o texto (`message`) e a data. Anexos e o resto são ignorados. */
+export const esquemaMensagemReclamacao = z.looseObject({
+  sender_role: z.unknown().optional(),
+  message: z.unknown().optional(),
+  date_created: z.unknown().optional(),
+  message_date: z.unknown().optional(),
+  message_moderation: z.unknown().optional(),
+});
+
 export const esquemaMotivos = z.array(z.looseObject({ id: z.string() }));
 export const esquemaArquivoEnviado = z.looseObject({ file_name: z.string().min(1) });
 export const esquemaNotaVenda = z.looseObject({ id });

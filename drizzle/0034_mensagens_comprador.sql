@@ -1,0 +1,1 @@
+ALTER TABLE "reclamacoes_ml" ADD COLUMN "mensagens_comprador" jsonb;

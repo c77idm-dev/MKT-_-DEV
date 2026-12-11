@@ -17,6 +17,7 @@ export const EMPRESA_FALSA_FORA_DO_AR = 'loja-falsa-fora';
 /**
  * (extra, catálogo) Fica fora do /empresas, como a de cima; lê tudo o que o contrato de antes lia, mas os caminhos 13 e 14
  * dão 403, como a rota do Bitbrain antes do adendo do catálogo. Os testes a inserem em contas_bitbrain.
+ * (extra, 11/12) O caminho 15 (mensagens da reclamação) também dá 403 para ela, como a rota de produção hoje.
  */
 export const EMPRESA_FALSA_SEM_CATALOGO = 'loja-falsa-sem-catalogo';
 export const SELLER_FALSO_SEM_CATALOGO = '423456789';
@@ -33,6 +34,11 @@ function respostaJson(corpo: unknown, status = 200): Response {
   return new Response(JSON.stringify(corpo), { status, headers: { 'content-type': 'application/json' } });
 }
 
+/** (extra, 11/12) Caminho 15, pedido novo ao Bitbrain: as mensagens da reclamação (contrato, seção "Pedido: mensagens da reclamação"). */
+const CAMINHO_MENSAGENS = /^\/post-purchase\/v1\/claims\/\d+\/messages$/;
+/** Os campos de cada mensagem que a rota devolve: sem anexos e sem o resto. */
+const CAMPOS_MENSAGEM = ['sender_role', 'receiver_role', 'message', 'date_created', 'message_date', 'status', 'stage'] as const;
+
 const SIMPLES: RegExp[] = [
   /^\/post-purchase\/v1\/claims\/\d+$/,
   /^\/post-purchase\/v2\/claims\/\d+\/returns$/,
@@ -43,6 +49,7 @@ const SIMPLES: RegExp[] = [
   /^\/items\/MLB\d+$/,
   /^\/shipments\/\d+$/,
   /^\/invoices\/orders\/\d+$/,
+  CAMINHO_MENSAGENS,
 ];
 /** Catálogo (extra): o contrato docs/integracao/bitbrain-rota-catalogo.md, caminhos 13 e 14. */
 const MAX_CAMINHO = 2000;
@@ -84,7 +91,7 @@ function loteDeAnunciosPermitido(q: URLSearchParams): boolean {
 const DO_VENDEDOR: RegExp[] = [/^\/users\/(\d+)\/invoices\/orders\/\d+$/, /^\/users\/(\d+)\/invoices\/documents\/xml\/[A-Za-z0-9_-]+\/authorized$/];
 const PARAMETROS_BUSCA = new Set(['player_user_id', 'player_role', 'range', 'limit', 'offset']);
 
-/** A lista fechada do contrato: 12 formatos, só GET, {seller} igual ao da empresa e só os parâmetros da busca. */
+/** A lista fechada do contrato: os formatos de 1 a 15 (o 15 é o pedido de 11/12), só GET, {seller} igual ao da empresa e só os parâmetros da busca. */
 export function caminhoPermitido(alvo: URL, sellerId: string): boolean {
   const caminho = alvo.pathname;
   if (decodeURIComponent(alvo.pathname + alvo.search).length > MAX_CAMINHO) return false;
@@ -149,6 +156,12 @@ export function semDadosPessoais(caminho: string, corpo: unknown): unknown {
     };
   }
   if (/^\/shipments\/\d+$/.test(caminho)) return apenas(corpo, CAMPOS_ENVIO);
+  if (CAMINHO_MENSAGENS.test(caminho) && Array.isArray(corpo)) {
+    return corpo.map((m) => ({
+      ...apenas(m, CAMPOS_MENSAGEM),
+      ...(ehObjeto(m) && ehObjeto(m.message_moderation) ? { message_moderation: { status: m.message_moderation.status ?? null } } : {}),
+    }));
+  }
   if (/^\/post-purchase\/v2\/claims\/\d+\/returns$/.test(caminho)) return Array.isArray(corpo) ? corpo.map(devolucaoSemEndereco) : devolucaoSemEndereco(corpo);
   return corpo;
 }
@@ -181,7 +194,7 @@ export const fetchBitbrainFalso: typeof fetch = async (entrada, init) => {
   if (!dados || !caminho.startsWith('/')) return respostaJson({ erro: 'empresa sem conta do ML' }, 404);
   const alvo = new URL(caminho, API_ML);
   if (!caminhoPermitido(alvo, dados.seller_id)) return respostaJson({ erro: 'caminho não permitido' }, 403);
-  if (empresa === EMPRESA_FALSA_SEM_CATALOGO && (/^\/users\/\d+\/items\/search$/.test(alvo.pathname) || alvo.pathname === '/items/bulk')) {
+  if (empresa === EMPRESA_FALSA_SEM_CATALOGO && (/^\/users\/\d+\/items\/search$/.test(alvo.pathname) || alvo.pathname === '/items/bulk' || CAMINHO_MENSAGENS.test(alvo.pathname))) {
     return respostaJson({ erro: 'caminho não permitido' }, 403);
   }
   if (alvo.pathname === '/post-purchase/v1/claims/search') return buscaFalsa(empresa, alvo);

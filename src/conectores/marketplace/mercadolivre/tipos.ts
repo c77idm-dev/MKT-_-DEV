@@ -59,6 +59,16 @@ export type VendaML = {
   itens: ItemVendaML[];
 };
 
+/**
+ * (extra, 11/12) Uma mensagem do comprador na reclamação do ML (GET /post-purchase/v1/claims/{id}/messages): só o texto e a
+ * data, sem anexos nem nome. Vai ao jsonb reclamacoes_ml.mensagens_comprador como está (por isso a data em ISO).
+ */
+export type MensagemCompradorML = {
+  texto: string;
+  /** ISO 8601; null quando o ML não mandou uma data válida. */
+  enviadaEm: string | null;
+};
+
 /** O que o sistema sabe de uma reclamação do ML. `devolucao` é null quando a reclamação não tem devolução. */
 export type DadosDevolucaoML = {
   reclamacaoId: string;
@@ -74,6 +84,11 @@ export type DadosDevolucaoML = {
   produtos: ProdutoDoAnuncioML[];
   /** Ficha da venda (extra, E27): um por pedido lido; vazio sem devolução ou quando o ML recusou o pedido. */
   vendas: VendaML[];
+  /**
+   * (extra, 11/12) As mensagens do comprador, lidas à parte (obterMensagensComprador) antes de gravar. Ausente ou null = não
+   * lidas (recusa, rede, rota do Bitbrain sem o caminho): a gravação mantém as que já havia.
+   */
+  mensagensComprador?: MensagemCompradorML[] | null;
 };
 
 export type ReclamacaoAtualizada = { reclamacaoId: string; atualizadaEm: Date | null };
@@ -85,6 +100,12 @@ export interface ConectorMercadoLivre extends MarketplaceConnector {
   reclamacoesAtualizadasDesde(desde: Date): AsyncIterable<ReclamacaoAtualizada>;
   /** Texto do motivo da reclamação. Erro do ML ou da rede lança (quem chama decide); formato desconhecido → null. */
   obterMotivoReclamacao(motivoId: string): Promise<string | null>;
+  /**
+   * (extra, 11/12) O que o comprador escreveu nas mensagens da reclamação: só as dele, só o texto (sem anexos), da mais antiga
+   * para a mais nova, no máximo as 10 mais recentes e 2000 caracteres cada. Erro do ML, da rede ou da rota do Bitbrain lança
+   * (quem chama decide); resposta fora do formato lança ErroFormatoML.
+   */
+  obterMensagensComprador(reclamacaoId: string): Promise<MensagemCompradorML[]>;
   /**
    * (extra, etiqueta amarela pelo pedido do ML) O básico de um pedido da conta (GET /orders/{id}), sem dados do comprador.
    * Pedido que não existe ou não é da conta (403 not_owned_order, 404 e as outras recusas definitivas) → null; 429, 5xx

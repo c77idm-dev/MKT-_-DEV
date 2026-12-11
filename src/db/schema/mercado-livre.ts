@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import type { ItemVendaML } from '../../conectores/marketplace/mercadolivre/tipos';
+import type { ItemVendaML, MensagemCompradorML } from '../../conectores/marketplace/mercadolivre/tipos';
 import { SITUACOES_CATALOGO, SITUACOES_CONTA, STATUS_CONTESTACAO } from '../../modules/mercado-livre/dominio';
 import type { AfetaReputacao, CondicaoTriagem, RespostaPendente, SituacaoDinheiro } from '../../modules/mercado-livre/dominio';
 import { usuarios } from './auth';
@@ -92,6 +92,11 @@ export const reclamacoesMl = pgTable(
     dinheiro: text('dinheiro').$type<SituacaoDinheiro>(),
     /** Modo bitbrain (§4.6): 'OK' = falta responder "OK" no ML, à mão. */
     respostaPendente: text('resposta_pendente').$type<RespostaPendente>(),
+    /**
+     * (extra, 11/12) O que o comprador escreveu nas mensagens da reclamação: só o texto e a data, no máximo 10 de 2000
+     * caracteres. Nulo = nunca lidas (ex.: a rota do Bitbrain ainda sem o caminho); uma leitura que falha não apaga as de antes.
+     */
+    mensagensComprador: jsonb('mensagens_comprador').$type<MensagemCompradorML[]>(),
   },
   (t) => [
     index('reclamacoes_ml_resposta_pendente_idx').on(t.respostaPendente),

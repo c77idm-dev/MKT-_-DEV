@@ -3,9 +3,9 @@ import { ErroML, type ClienteML } from './cliente';
 import { formatarDataML } from './datas';
 import { ehRecusaDefinitiva, ErroMotivoIndisponivel, logErroML } from './erros';
 import { esquemaAnuncio, esquemaArquivoEnviado, esquemaBuscaAnuncios, esquemaBuscaReclamacoes, esquemaLoteAnuncios, esquemaDevolucao, esquemaMotivos, esquemaNotaVenda, esquemaPedido, esquemaReclamacao } from './esquemas';
-import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, temDevolucao, textoMotivoReclamacao, vendasDosPedidos } from './mapeamento';
+import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, mensagensDoComprador, temDevolucao, textoMotivoReclamacao, vendasDosPedidos } from './mapeamento';
 import type { AnuncioJson } from './esquemas';
-import type { ConectorMercadoLivre, DadosDevolucaoML, ReclamacaoAtualizada, VendaML } from './tipos';
+import type { ConectorMercadoLivre, DadosDevolucaoML, MensagemCompradorML, ReclamacaoAtualizada, VendaML } from './tipos';
 
 /** Spec §7.2: `limit` no máximo 100 e `offset + limit` abaixo de 10000. */
 export const ITENS_POR_PAGINA = 100;
@@ -187,6 +187,14 @@ export class ConectorML implements ConectorMercadoLivre {
 
   async obterMotivoReclamacao(motivoId: string): Promise<string | null> {
     return textoMotivoReclamacao(await this.cliente.get(`/post-purchase/v1/claims/reasons/${encodeURIComponent(motivoId)}`));
+  }
+
+  /**
+   * (extra, 11/12) GET /post-purchase/v1/claims/{id}/messages: só as mensagens do comprador, só o texto (mensagensDoComprador).
+   * Nada é tratado aqui: no modo bitbrain, enquanto a rota não liberar o caminho, vem ErroBitbrain 'caminho' (quem chama decide).
+   */
+  async obterMensagensComprador(reclamacaoId: string): Promise<MensagemCompradorML[]> {
+    return mensagensDoComprador(await this.cliente.get(`/post-purchase/v1/claims/${encodeURIComponent(reclamacaoId)}/messages`));
   }
 
   /**
