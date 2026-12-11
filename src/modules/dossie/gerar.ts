@@ -4,7 +4,7 @@ import type { OrigemAvaliada } from '@/lib/origem-publica';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { carregarDossie } from './carregar';
-import { ACAO_DOSSIE_GERADO, nomeArquivoDossie } from './dominio';
+import { ACAO_DOSSIE_GERADO, nomeArquivoDossie, podeGerarDossie } from './dominio';
 import { avisoSemLinks, linksDasProvas } from './links';
 import { midiasDoArmazenamento } from './midias';
 import { gerarPdfDossie, type MidiasDossie, type ResultadoPdf } from './pdf';
@@ -42,7 +42,7 @@ export async function gerarDossie(
   const agora = o.agora ?? new Date();
   const dados = await carregarDossie(db, codigo, usuario, { em: agora });
   if (!dados) return { tipo: 'nao_encontrada' };
-  if (!dados.conferidaEm) return { tipo: 'conferencia_pendente' };
+  if (!podeGerarDossie(dados)) return { tipo: 'conferencia_pendente' };
   const pdf = await juntar(`${dados.codigo}:${usuario.id}`, o.sinal, (sinalDosPedidos) =>
     emSerie(
       async (sinal) => {

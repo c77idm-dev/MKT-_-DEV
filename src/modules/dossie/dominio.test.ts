@@ -12,7 +12,9 @@ import {
   LIMITE_BYTES_DOSSIE,
   leituraDoCodigo,
   MAX_FOTOS_DOSSIE,
+  MENSAGEM_CONFERENCIA_PENDENTE,
   opcoesIniciais,
+  podeGerarDossie,
   nomeArquivoDossie,
   normalizarCodigoDossie,
   ROTULO_LEITURA,
@@ -104,5 +106,27 @@ describe('dossiê da devolução nova (extra, E34: fluxo 2)', () => {
     expect(ehDossieV2({ fluxoVersao: 2 })).toBe(true);
     expect(ehDossieV2({ fluxoVersao: 1 })).toBe(false);
     expect(ehDossieV2({})).toBe(false);
+  });
+});
+
+describe('podeGerarDossie (extra)', () => {
+  const ENVIO = new Date('2026-12-11T12:00:00Z');
+  it('conferidaEm preenchido: libera em qualquer status (fluxo antigo)', () => {
+    expect(podeGerarDossie({ status: 'AGUARDANDO_NF', conferidaEm: ENVIO, enviadaAnaliseEm: null })).toBe(true);
+    expect(podeGerarDossie({ status: 'EM_CONFERENCIA', conferidaEm: ENVIO, enviadaAnaliseEm: null })).toBe(true);
+  });
+  it('enviada para análise ou já decidida: libera', () => {
+    expect(podeGerarDossie({ status: 'AGUARDANDO_ANALISE', conferidaEm: null, enviadaAnaliseEm: ENVIO })).toBe(true);
+    expect(podeGerarDossie({ status: 'AGUARDANDO_GUARDAR', conferidaEm: null, enviadaAnaliseEm: ENVIO })).toBe(true);
+  });
+  it('correção pedida (volta a EM_CONFERENCIA, sem conferidaEm): fecha até o reenvio', () => {
+    expect(podeGerarDossie({ status: 'EM_CONFERENCIA', conferidaEm: null, enviadaAnaliseEm: ENVIO })).toBe(false);
+  });
+  it('sem envio ou antes da conferência: não libera', () => {
+    expect(podeGerarDossie({ status: 'AGUARDANDO_ANALISE', conferidaEm: null, enviadaAnaliseEm: null })).toBe(false);
+    expect(podeGerarDossie({ status: 'AGUARDANDO_CONFERENCIA', conferidaEm: null, enviadaAnaliseEm: null })).toBe(false);
+  });
+  it('a mensagem fala do envio para análise', () => {
+    expect(MENSAGEM_CONFERENCIA_PENDENTE).toContain('enviada para análise');
   });
 });

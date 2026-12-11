@@ -53,6 +53,8 @@ export function dadosDossieTeste(m: Partial<DadosDossie> = {}): DadosDossie {
     recebidaEm: new Date('2026-11-19T13:00:00Z'),
     conferenciaIniciadaEm: new Date('2026-11-19T13:01:00Z'),
     conferidaEm: new Date('2026-11-19T13:20:00Z'),
+    status: 'AGUARDANDO_NF',
+    enviadaAnaliseEm: null,
     unidades: [
       unidade({
         id: 'u1', unidade: 1, eanLido: '7891000000014', serial: 'SN-ABC-1', loteFabricacao: 'L2026', validade: '12/2027',

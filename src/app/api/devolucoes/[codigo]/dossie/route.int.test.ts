@@ -128,7 +128,7 @@ describe('GET /api/devolucoes/[codigo]/dossie (extra)', () => {
     expect(r.headers.get('content-type')).toBe('text/html; charset=utf-8');
     esperarCabecalhosDeSeguranca(r);
     const html = await r.text();
-    expect(html).toContain('A conferência desta devolução ainda não foi concluída. O dossiê de provas fica disponível depois dela.');
+    expect(html).toContain('O dossiê de provas fica disponível depois que a conferência for enviada para análise.');
     expect(html).toContain(`href="/fluxo/devolucoes/${p.codigo}"`);
     expect(await eventosDossie(p.id)).toHaveLength(0);
   });

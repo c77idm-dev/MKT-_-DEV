@@ -1,5 +1,6 @@
 import { FormularioDecisao } from '@/components/analise/FormularioDecisao';
 import { GaleriaAnalise } from '@/components/analise/GaleriaAnalise';
+import { BotaoDossie } from '@/components/dossie/BotaoDossie';
 import { Selo } from '@/components/Selo';
 import { CARTAO } from '@/components/estilos';
 import { obterDb } from '@/db';
@@ -11,6 +12,7 @@ import { pode } from '@/modules/auth/permissoes';
 import { usuarioAtual } from '@/modules/auth/servidor';
 import { ROTULO_CANAL, ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import type { TomSelo } from '@/modules/devolucoes/selos';
+import { podeGerarDossie } from '@/modules/dossie/dominio';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { confirmarDecisaoAcao, decidirAcao, pedirCorrecaoAcao } from '../../../analise/acoes';
 
@@ -54,7 +56,7 @@ function Dados({ d }: { d: DetalheAnalise }) {
   );
 }
 
-export async function SecaoAnalise({ devolucaoId }: PropsSecaoAnalise) {
+export async function SecaoAnalise({ devolucaoId, codigo }: PropsSecaoAnalise) {
   const usuario = await usuarioAtual();
   if (!usuario) return null;
   let d: DetalheAnalise;
@@ -106,6 +108,9 @@ export async function SecaoAnalise({ devolucaoId }: PropsSecaoAnalise) {
       {d.correcaoPedidaMotivo && d.status === 'EM_CONFERENCIA' && (
         <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">Correção pedida ao Operador: {d.correcaoPedidaMotivo}</p>
       )}
+
+      {/* (extra) Dossiê de provas em PDF para o Gestor, a partir do envio (a conferência só fecha no "Guardei"). */}
+      {podeGerarDossie({ status: d.status, conferidaEm: null, enviadaAnaliseEm: d.enviadaAnaliseEm }) && <BotaoDossie codigo={codigo} />}
 
       <GaleriaAnalise fotos={d.fotos} guardado={d.guardado} />
       <div className="flex flex-col gap-2">

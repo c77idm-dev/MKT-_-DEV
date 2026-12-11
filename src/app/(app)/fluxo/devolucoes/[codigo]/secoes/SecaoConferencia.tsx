@@ -8,6 +8,7 @@ import { mostraOperacao, pode } from '@/modules/auth/permissoes';
 import { rotuloDoCodigoLido } from '@/modules/catalogo/leitura-codigo';
 import { obterConferencia, type DadosConferencia, type EvidenciaConferencia } from '@/modules/conferencia/leitura';
 import { ROTULO_DESTINO, ROTULO_MOTIVO, ROTULO_STATUS_ITEM, type StatusDevolucao } from '@/modules/devolucoes/dominio';
+import { podeGerarDossie } from '@/modules/dossie/dominio';
 import { ROTULO_EVIDENCIA, ROTULO_SITUACAO_PROCESSAMENTO } from '@/modules/midia/dominio';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
 import { iniciarConferenciaAcao, liberarTravaAcao } from './conferencia/acoes';
@@ -102,8 +103,8 @@ export async function SecaoConferencia({ devolucaoId, codigo, status, usuario }:
       <p role="status" className="text-[15px]">
         {situacao(d)}
       </p>
-      {/* (extra) Dossiê de provas em PDF: só depois da conferência (antes, a rota responde 409). */}
-      {d.conferidaEm && <BotaoDossie codigo={codigo} />}
+      {/* (extra) Dossiê de provas em PDF: a partir do envio para análise (antes, a rota responde 409). */}
+      {podeGerarDossie(d) && <BotaoDossie codigo={codigo} />}
 
       {status === 'AGUARDANDO_CONFERENCIA' && podeConferir && d.naoIdentificada && d.itens.length === 0 && (
         <p className={ALERTA_ATENCAO}>Pacote não identificado: o Gestor identifica o pedido antes da conferência.</p>
