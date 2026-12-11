@@ -41,7 +41,7 @@ Valem nos modos `api` e `bitbrain`; só o transporte (`ClienteML`) muda.
   - tira os ids repetidos antes de chamar (a rota recusa id repetido com 403); mais de 20 ids distintos lança;
   - `GET /items/bulk?ids=<ids>&include_attributes=all&attributes=body.id,body.title,body.status,body.pictures,body.secure_thumbnail,body.attributes,body.variations,body.seller_custom_field`;
   - a resposta é `[{ id, status_code, body }]`; aceita também `code`, do formato antigo;
-  - um `status_code` diferente de 200 conta em `falhas`;
+  - conta em `falhas` todo id pedido que não voltou com `status_code` 200 e corpo válido, comparando pelo `id` do corpo: também o id que a resposta omitiu (revisão de 11/12);
   - o `body` passa pelo esquema do anúncio de produtos-do-ml.
 - **Leitura do anúncio das devoluções** (`obterReclamacao`, de produtos-do-ml): passa a ser `/items/{id}?include_attributes=all`, para as variações trazerem o `SELLER_SKU` e o GTIN. É o uso da mudança B do contrato, e só vai para a VPS depois que o Bitbrain publicar o adendo.
 - **Erros:** seguem o `ClienteML` de hoje. O 429 espera e tenta de novo; o 401, o 403 e o 404 da rota viram `ErroBitbrain`.
@@ -92,7 +92,7 @@ Valem nos modos `api` e `bitbrain`; só o transporte (`ClienteML`) muda.
   - "Importação pedida para 1 conta." ou "Importação pedida para N contas.";
   - se todas já estavam rodando: "Já tem importação em andamento.";
   - sem conta marcada: "Nenhuma conta marcada. Marque em Configurações › Mercado Livre.", com o link.
-- **Conta parada:** "Importando" sem avançar há mais de 30 min (o worker caiu) aparece como "Erro: A importação parou. Toque em Importar de novo.", e o botão volta a valer para essa conta. Se a tarefa antiga voltar depois, ela termina sem fazer nada (§5, passo 1).
+- **Conta parada:** "Importando" sem avançar há mais de 30 min (o worker caiu) aparece como "Erro: A importação parou. Toque em Importar de novo.", e o botão volta a valer para essa conta. "Na fila" não é parada (a fila roda uma conta por vez): só passa a parada depois de 6 horas esperando (`NA_FILA_PARADA_APOS_MS`; revisão de 11/12). Se a tarefa antiga voltar depois, ela termina sem fazer nada (§5, passo 1).
 - **Histórico:** o evento `ml_catalogo_pedido` (entidade `catalogo_ml`, id = conta) guarda quem pediu.
 
 ## 7. Erros
@@ -227,7 +227,7 @@ Sem `SELLER_SKU` na variação nem no anúncio (e sem `seller_custom_field`), **
 - **Tarefa (§5):** os passos não mudam, só o 5º: antes de `CONCLUIDA`, marca os ausentes se a leitura foi completa, e grava `ausentes` (extra) e `vinculos` na linha da conta. `iniciada_em` é regravada a cada tentativa e é o corte do `lido_em`.
 - **Ritmo e prazo:** o ritmo de 1 chamada por segundo vale por conta (a fila já roda uma de cada vez). Pior caso estimado de uma conta: ~5.000 ids = 50 páginas de busca + 250 lotes = 300 chamadas = ~5 min, muito abaixo dos 7.200 s de `expiraEmSegundos`; o limite real é o scroll de 5 min, e a busca termina antes de qualquer leitura em lote (K7).
 - **EAN repetido (importante para a conferência):**
-  - A importação **não cria** dois produtos com o mesmo EAN: `eanLivre` compara, sem zeros à esquerda, dentro da transação do lote; o segundo SKU com o mesmo GTIN entra com `ean` nulo. Não há índice único no banco (`produtos_ean_idx` é comum), então a planilha e o cadastro à mão podem repetir EAN, e uma corrida com a sincronização das devoluções é possível, mas rara (cada lote é uma transação).
+  - A importação **não cria** dois produtos com o mesmo EAN: `eanLivre` compara, sem zeros à esquerda, dentro da transação do lote; o segundo SKU com o mesmo GTIN entra com `ean` nulo. Não há índice único no banco (`produtos_ean_idx` é comum), então a planilha e o cadastro à mão podem repetir EAN, e uma corrida com a sincronização das devoluções era possível. Desde a revisão de 11/12, `cadastrarProdutosDosAnuncios` pede uma trava por EAN (`pg_advisory_xact_lock`, sem zeros à esquerda, em ordem) antes de procurar o dono, e a procura usa o índice `produtos_ean_sem_zeros_idx` (migração 0033).
   - **Leitura por EAN com repetição, hoje** (`codigo-lido.ts`, `acharPorEan`): traz até 5 produtos com o mesmo EAN ordenados por SKU; se o produto esperado do item está entre eles, ele vence; senão, vale o primeiro por SKU, que não é o esperado, e a conferência marca divergente. A regra da conferência (o código precisa ser do produto esperado) **não muda**.
   - **Risco novo:** variações e kits muitas vezes usam o mesmo GTIN. O primeiro SKU lido leva o EAN e os outros ficam sem; ler o EAN do SKU B, esperado, acharia o A (divergente), até a pessoa bipar pelo SKU. Mitigação possível, para o dono decidir (D4): não gravar o EAN quando o mesmo GTIN aparece em mais de um SKU da mesma conta, o que pede dois passos (ler tudo e só então gravar).
   - **Efeito colateral bom:** a gravação liga `produto_esperado_id` aos itens de devolução abertos que tenham o SKU e ainda não foram lidos; com milhares de produtos, muitos itens antigos passam a ter produto esperado (e a foto e o EAN na conferência).
@@ -244,6 +244,7 @@ Sem `SELLER_SKU` na variação nem no anúncio (e sem `seller_custom_field`), **
 8. Um evento de histórico por produto criado ou completado (como na E22) e um por pedido de importação; sem evento por ligação.
 9. A semanal (segunda, 4h) só reimporta contas já importadas uma vez e ainda marcadas.
 10. Sem endereço do Bitbrain novo: a rota já aceita os caminhos 13 e 14, `include_attributes=all` e 2.000 caracteres (conferido pelo dono em 11/12). O `obterReclamacao` passa a mandar `include_attributes=all` (mudança B do contrato) na Tarefa 3.
+11. **Revisão do ramo (11/12):** id omitido pelo `/items/bulk` conta como falha (leitura incompleta, nada marcado como sumido); "Na fila" só vira parada depois de 6 h, "Importando" depois de 30 min sem avançar; trava por EAN antes da procura do dono; índice de expressão `ltrim(ean, '0')` na migração **0033** (só aditiva); `sem_ean_repetido` conta SKUs por execução, não por lote.
 
 **Dúvidas só do dono:**
 - **D1.** Quer a lista dos anúncios sem SKU (id e título, para corrigir no ML)? Hoje só a contagem.

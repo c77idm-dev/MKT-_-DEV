@@ -1,5 +1,7 @@
 # Catálogo do ML por empresa no cadastro de produtos (extra): plano de implementação
 
+> **Revisão do ramo (11/12):** seis correções, uma por commit (spec §13, item 11): id omitido pelo lote conta como falha; `NA_FILA` só é parada depois de 6 h (`NA_FILA_PARADA_APOS_MS`) e `RODANDO` depois de 30 min; trava por EAN em `cadastrarProdutosDosAnuncios`; migração 0033 (índice `produtos_ean_sem_zeros_idx`); `sem_ean_repetido` por execução; `empresasComAnuncio` uma vez por visita.
+>
 > **Execução (11/12):** as 9 tarefas foram feitas no ramo `catalogo-ml-empresas`, uma por commit, com estes desvios: a migração 0032 também criou `ean_repetido_catalogo` (pedido do controlador, spec §13); o ritmo vai por `aoChamar` em `buscarAnunciosDaConta`; a `loja-falsa-2` ficou como estava e o 403 do adendo é da `EMPRESA_FALSA_SEM_CATALOGO`; a emenda de contrato (Tarefa 9) ficou para o fechamento pelo dono.
 
 > **Para agentes:** SUB-SKILL OBRIGATÓRIA: use superpowers:executing-plans (ou subagent-driven-development, se houver subagentes) para executar este plano tarefa por tarefa. Os passos usam checkbox (`- [ ]`).
@@ -184,7 +186,7 @@
   - `'loja sem catalogo (403 da rota): ERRO com a mensagem da rota, sem lançar'`; `'empresa sem conta (404): ERRO e conta indisponível'`; `'5xx: lança; na última tentativa grava ERRO e lança'`;
   - com o `conector` de mentira: `'busca sem fim: ERRO, sem lançar e nunca CONCLUIDA'`, `'id repetido entre ativos e pausados é lido uma vez'`, `'a busca esgota o scroll antes do 1º /items/bulk'`, `'nenhum scroll_id nem id aparece em log'` (espiar `console.error`);
   - `'conta com conexão direta é lida pela fábrica (transporte do ML)'`, reusando o apoio de `contas-diretas.int.test.ts`;
-  - `'nova tentativa: total, lidos, sem_sku e erros recomeçam; criados e completados continuam'`; `'pedir duas vezes: a segunda não enfileira; parada há 30 min libera'`; `'tarefa antiga (pedidaEm de outro pedido) termina sem mexer na linha'`; `'só o Gestor pede'`; `'semanal: só contas já importadas e ainda marcadas; NA_FILA ou RODANDO não ganha outra tarefa'`; `'modo api: importa pela conta ATIVA e liga ao balde A classificar'`;
+  - `'nova tentativa: total, lidos, sem_sku e erros recomeçam; criados e completados continuam'`; `'pedir duas vezes: a segunda não enfileira; NA_FILA há 40 min ainda espera a vez; além do prazo da fila libera'`; `'RODANDO sem atualização há 30 min libera um novo pedido'`; `'tarefa antiga (pedidaEm de outro pedido) termina sem mexer na linha'`; `'só o Gestor pede'`; `'semanal: só contas já importadas e ainda marcadas; NA_FILA ou RODANDO não ganha outra tarefa'`; `'modo api: importa pela conta ATIVA e liga ao balde A classificar'`;
   - unidade: `'ritmo: duas chamadas nunca com menos de 1 s (esperar falso)'`; `'tarefas: ml.catalogo expira em 7200 s e tem agenda semanal'`.
 - [ ] **Passo 2:** `npm run test:int -- src/modules/mercado-livre/catalogo.int.test.ts` deve falhar.
 - [ ] **Passo 3:** implementar. O manipulador: com `conta`, chama `importarCatalogoDaConta(ctx.db, conta, { pedidaEm, agora: ctx.agora, ultimaTentativa: ehUltimaTentativa('ml.catalogo', ctx.tentativa) })`; sem `conta`, chama `reimportarCatalogos`. `npm run build:scripts` (o worker mudou).
