@@ -38,7 +38,7 @@
 
 ---
 
-### Tarefa 1: dossiê liberado a partir do envio para análise
+### Task 1: dossiê liberado a partir do envio para análise
 
 **Arquivos:**
 - Modificar:
@@ -74,7 +74,7 @@
 - [ ] **Passo 4:** em `carregar.int.test.ts`, um caso com `devolucaoV2Teste` enviada para análise: `carregarDossie` traz `status: 'AGUARDANDO_ANALISE'` e `enviadaAnaliseEm` preenchido. Rodar `npx vitest run src/modules/dossie` e `npm run test:int -- src/modules/dossie`: passam.
 - [ ] **Passo 5:** commit `feat(dossie): libera o dossiê a partir do envio para análise (extra)`.
 
-### Tarefa 2: "quem enviou" nos cartões da análise
+### Task 2: "quem enviou" nos cartões da análise
 
 **Arquivos:**
 - Modificar:
@@ -91,7 +91,7 @@
 - [ ] **Passo 4:** `npm run test:int -- src/modules/analise` e `npx tsc --noEmit` passam.
 - [ ] **Passo 5:** commit `feat(analise): cartão da fila mostra quem enviou para análise (extra)`.
 
-### Tarefa 3: regras puras do Operador
+### Task 3: regras puras do Operador
 
 **Arquivos:**
 - Criar `src/modules/operador/dominio.ts`; teste `src/modules/operador/dominio.test.ts`.
@@ -119,7 +119,7 @@
 - [ ] **Passo 4:** os testes passam.
 - [ ] **Passo 5:** commit `feat(operador): regras de período e números do dia (extra)`.
 
-### Tarefa 4: consultas do Operador
+### Task 4: consultas do Operador
 
 **Arquivos:**
 - Criar `src/modules/operador/consultas.ts`; teste `src/modules/operador/consultas.int.test.ts`.
@@ -171,7 +171,7 @@
 - [ ] **Passo 4:** `npm run test:int -- src/modules/operador src/modules/empresas` e `npx vitest run src/modules/empresas` (arquitetura) passam.
 - [ ] **Passo 5:** commit `feat(operador): consultas da aba Operador pelo escopo da empresa (extra)`.
 
-### Tarefa 5: atualização sozinha
+### Task 5: atualização sozinha
 
 **Arquivos:**
 - Criar `src/components/operador/AtualizarSozinho.tsx` ("use client"); teste `src/components/operador/AtualizarSozinho.test.tsx`.
@@ -192,7 +192,7 @@
 - [ ] **Passo 4:** os testes passam.
 - [ ] **Passo 5:** commit `feat(operador): tela se atualiza sozinha (extra)`.
 
-### Tarefa 6: a tela `/operador`, o menu e o e2e
+### Task 6: a tela `/operador`, o menu e o e2e
 
 **Arquivos:**
 - Criar:
@@ -243,7 +243,7 @@
   - `npm run lint` e `npx tsc --noEmit` limpos.
 - [ ] **Passo 5:** commit `feat(operador): aba Operador do Gestor (extra)`.
 
-### Tarefa 7: bateria e andamento
+### Task 7: bateria e andamento
 
 **Arquivos:**
 - Modificar `docs/superpowers/andamento.md` (seção "Onde paramos": aba Operador e dossiê na análise prontos no ramo `aba-operador`, fora do `main` e da VPS; como testar).
