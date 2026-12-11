@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "produtos_ean_sem_zeros_idx" ON "produtos" USING btree (ltrim("ean", '0'));

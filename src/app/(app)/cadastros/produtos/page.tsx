@@ -7,24 +7,39 @@ import { obterDb } from '@/db';
 import { formatarMoeda } from '@/lib/formatar';
 import { lerPagina, primeiroValor, type ParametrosBusca } from '@/lib/parametros';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { empresaDoFiltro, empresasComAnuncio, empresasDoProduto } from '@/modules/catalogo/anuncios-empresa';
 import { listarProdutos, POR_PAGINA_PRODUTOS } from '@/modules/catalogo/produtos';
 import { CabecalhoCadastro } from '../CabecalhoCadastro';
+import { FiltroEmpresa } from './FiltroEmpresa';
 
 export const metadata: Metadata = { title: 'Produtos · Gestão de Devoluções' };
 
 export default async function PaginaProdutos({ searchParams }: { searchParams: Promise<ParametrosBusca> }) {
-  await exigirPermissao('gerir_catalogo');
+  const usuario = await exigirPermissao('gerir_catalogo');
   const parametros = await searchParams;
   const busca = primeiroValor(parametros.busca);
   const pagina = lerPagina(parametros);
   const salvo = primeiroValor(parametros.salvo);
-  const { linhas, total } = await listarProdutos(obterDb(), { busca, pagina });
+  const db = obterDb();
+  // (extra, catálogo do ML por empresa) O filtro só aceita empresa que o usuário vê; outra volta a "Todas".
+  // Uma busca só por visita: a lista do filtro também valida a empresa pedida.
+  const empresasDoFiltro = await empresasComAnuncio(db, usuario);
+  const empresaId = empresaDoFiltro(empresasDoFiltro, primeiroValor(parametros.empresa));
+  const { linhas, total } = await listarProdutos(db, { busca, pagina, empresaId: empresaId ?? undefined });
+  const empresasPorProduto = await empresasDoProduto(db, usuario, linhas.map((l) => l.id));
   const hrefDaPagina = (p: number) =>
-    `/cadastros/produtos?${new URLSearchParams({ ...(busca ? { busca } : {}), pagina: String(p) })}`;
+    `/cadastros/produtos?${new URLSearchParams({ ...(busca ? { busca } : {}), ...(empresaId ? { empresa: empresaId } : {}), pagina: String(p) })}`;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <CabecalhoCadastro atual="produtos" busca={busca} salvo={salvo} />
+      {usuario.perfil === 'GESTOR' && (
+        <Link href="/cadastros/produtos/catalogo-ml" className={`${ITEM_LISTA} !min-h-14 justify-center`}>
+          <span className="text-[15px] font-semibold text-destaque">Catálogo do Mercado Livre</span>
+          <span className="text-xs text-texto-2">Importar os anúncios das contas e ligar à empresa (extra)</span>
+        </Link>
+      )}
+      <FiltroEmpresa empresas={empresasDoFiltro} atual={empresaId} busca={busca} />
       <p className="text-sm text-texto-2">
         {total} {total === 1 ? 'produto' : 'produtos'}
       </p>
@@ -51,6 +66,16 @@ export default async function PaginaProdutos({ searchParams }: { searchParams: P
                       {p.fornecedor ?? 'Sem fornecedor'}
                       {p.ean ? <span className="font-mono"> · EAN {p.ean}</span> : null}
                     </span>
+                    {(empresasPorProduto.get(p.id) ?? []).length > 0 && (
+                      <span className="flex flex-wrap gap-1 pt-1" aria-label="Anunciado em">
+                        {(empresasPorProduto.get(p.id) ?? []).map((e) => (
+                          <span key={e.empresaId} className="rounded-full bg-coluna px-2 py-0.5 text-xs font-medium text-texto-2">
+                            {e.nome}
+                            {e.pausado ? ' · pausado' : ''}
+                          </span>
+                        ))}
+                      </span>
+                    )}
                   </span>
                 </span>
               </Link>

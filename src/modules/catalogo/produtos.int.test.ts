@@ -1,10 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { produtos } from '@/db/schema';
+import { produtoAnuncio, produtos } from '@/db/schema';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { buscarDevolucoes } from '@/modules/devolucoes/busca';
 import { obterDetalhe } from '@/modules/devolucoes/detalhe';
-import { criarDevolucaoTeste, criarFornecedorTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarEmpresaTeste, criarFornecedorTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
+import { gravarLigacoes } from './anuncios-empresa';
 import { ErroCadastro } from './erros';
 import {
   idsDosProdutos,
@@ -144,5 +145,25 @@ describe('ligação dos itens já criados aos produtos cadastrados depois', () =
     await salvarProduto(db, { ...FONE, sku: 'OUTRO-9', descricao: 'Cabo USB' });
     const detalhe = await obterDetalhe(db, d.codigo);
     expect(detalhe?.itens.map((i) => i.descricao)).toEqual([null, null, 'Cabo USB']);
+  });
+});
+
+describe('listarProdutos por empresa (extra, catálogo do ML)', () => {
+  const T = new Date('2026-12-11T10:00:00Z');
+  it('com empresaId: só os produtos anunciados na empresa; total e página acompanham; anúncio ausente não conta', async () => {
+    const e1 = await criarEmpresaTeste(db, { nome: 'Loja Um' });
+    const e2 = await criarEmpresaTeste(db, { nome: 'Loja Dois' });
+    const a = await criarProdutoTeste(db, { sku: 'A', descricao: 'Produto A' });
+    const b = await criarProdutoTeste(db, { sku: 'B', descricao: 'Produto B' });
+    await criarProdutoTeste(db, { sku: 'C', descricao: 'Produto C (sem anúncio)' });
+    await gravarLigacoes(db, e1, [{ produtoId: a, mlItemId: 'MLB1', variacaoId: null, statusMl: 'active' }, { produtoId: b, mlItemId: 'MLB2', variacaoId: null, statusMl: 'active' }], T);
+    await gravarLigacoes(db, e2, [{ produtoId: a, mlItemId: 'MLB3', variacaoId: null, statusMl: 'paused' }], T);
+    await db.update(produtoAnuncio).set({ ausenteDesde: T }).where(eq(produtoAnuncio.mlItemId, 'MLB2'));
+    expect((await listarProdutos(db)).total).toBe(3);
+    const um = await listarProdutos(db, { empresaId: e1 });
+    expect(um.linhas.map((l) => l.sku)).toEqual(['A']);
+    expect(um.total).toBe(1);
+    expect((await listarProdutos(db, { empresaId: e2, busca: 'produto' })).linhas.map((l) => l.sku)).toEqual(['A']);
+    expect((await listarProdutos(db, { empresaId: e2, busca: 'zzz' })).total).toBe(0);
   });
 });

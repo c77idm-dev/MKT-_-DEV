@@ -123,6 +123,9 @@ const atributos = lista(z.looseObject({ id: z.string(), value_name: textoOuNulo 
 export const esquemaAnuncio = z.looseObject({
   id,
   title: textoTolerante,
+  /** Catálogo do ML (extra): `active` ou `paused` (o anúncio lido pelo lote). */
+  status: textoTolerante,
+  seller_custom_field: textoTolerante,
   secure_thumbnail: textoTolerante,
   thumbnail: textoTolerante,
   pictures: lista(z.looseObject({ id: idOuNulo.catch(null), url: textoTolerante, secure_url: textoTolerante })).catch([]),
@@ -133,12 +136,28 @@ export const esquemaAnuncio = z.looseObject({
     z.looseObject({
       id: idOuNulo,
       attributes: atributos,
+      seller_custom_field: textoTolerante,
       attribute_combinations: lista(z.looseObject({ value_name: textoTolerante })).catch([]),
       picture_ids: lista(idOuNulo).catch([]),
     }),
   ),
 });
 export type AnuncioJson = z.output<typeof esquemaAnuncio>;
+
+/** Catálogo do ML (extra): a busca `scan` dos anúncios do vendedor. O `scroll_id` vem nulo no fim. */
+export const esquemaBuscaAnuncios = z.looseObject({
+  results: z.array(z.string()),
+  paging: z.looseObject({ total: z.number().int().nonnegative() }),
+  scroll_id: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? null),
+});
+
+/** Catálogo do ML (extra): `/items/bulk` responde uma lista de { id, status_code (ou `code`, formato antigo), body }. */
+export const esquemaLoteAnuncios = z.array(
+  z.looseObject({ id: z.string().optional(), status_code: z.number().optional(), code: z.number().optional(), body: z.unknown() }),
+);
 
 export const esquemaEnvio = z.looseObject({
   id,

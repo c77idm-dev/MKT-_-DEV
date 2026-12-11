@@ -1,7 +1,7 @@
-import { and, asc, count, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, count, eq, exists, ilike, inArray, isNull, or } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { ehViolacaoDeUnicidade } from '@/db/erros';
-import { fornecedores, itensDevolucao, produtos } from '@/db/schema';
+import { fornecedores, itensDevolucao, produtoAnuncio, produtos } from '@/db/schema';
 import { FOI_INSERIDO, manterSeVazio } from '@/db/sql';
 import { escaparLike } from '@/lib/texto';
 import { ehUuid } from '@/lib/uuid';
@@ -169,11 +169,21 @@ export async function upsertProdutos(db: DbOuTx, lista: DadosProduto[]): Promise
 
 export async function listarProdutos(
   db: DbOuTx,
-  opcoes: { busca?: string; pagina?: number } = {},
+  opcoes: { busca?: string; pagina?: number; empresaId?: string } = {},
 ): Promise<{ linhas: ProdutoLista[]; total: number }> {
   const busca = (opcoes.busca ?? '').trim();
   const termo = `%${escaparLike(busca)}%`;
-  const onde = busca ? or(ilike(produtos.sku, termo), ilike(produtos.descricao, termo), ilike(produtos.ean, termo)) : undefined;
+  const daBusca = busca ? or(ilike(produtos.sku, termo), ilike(produtos.descricao, termo), ilike(produtos.ean, termo)) : undefined;
+  // (extra, catálogo do ML por empresa) Só os anunciados na empresa (anúncio ausente não conta). Quem chama confere o acesso à empresa.
+  const daEmpresa = opcoes.empresaId
+    ? exists(
+        db
+          .select({ um: produtoAnuncio.id })
+          .from(produtoAnuncio)
+          .where(and(eq(produtoAnuncio.produtoId, produtos.id), eq(produtoAnuncio.empresaId, opcoes.empresaId), isNull(produtoAnuncio.ausenteDesde))),
+      )
+    : undefined;
+  const onde = and(daBusca, daEmpresa);
   const pagina = Math.max(1, opcoes.pagina ?? 1);
   const [{ total }] = await db.select({ total: count() }).from(produtos).where(onde);
   const linhas = await db

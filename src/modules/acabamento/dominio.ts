@@ -21,6 +21,7 @@ export const ROTULO_TAREFA: Record<NomeTarefa, string> = {
   'ml.renovar-token': 'Renovar o acesso ao Mercado Livre',
   'ml.enviar-resultado': 'Enviar o resultado da conferência ao ML',
   'ml.enviar-contestacao': 'Enviar contestação ao ML',
+  'ml.catalogo': 'Importar o catálogo do Mercado Livre',
   'nfe.emitir': 'Emitir NF-e',
   'nfe.consultar': 'Consultar NF-e',
   'lotes.alocar-pendentes': 'Alocar unidades pendentes nos lotes',

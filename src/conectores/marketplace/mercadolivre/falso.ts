@@ -305,9 +305,59 @@ function token(corpo: URLSearchParams): Response {
   });
 }
 
+/** Catálogo do ML falso (extra): anúncios por vendedor (tests/fixtures/ml-falso/catalogo.json). O scan anda de 2 em 2. */
+type AnuncioCatalogoFalso = { id: string; status: string; bulk404?: boolean } & Record<string, unknown>;
+type ArquivoCatalogo = { porPagina: number; vendedores: Record<string, AnuncioCatalogoFalso[]> };
+const catalogo = () => lerJson('tests', 'fixtures', 'ml-falso', 'catalogo.json') as ArquivoCatalogo;
+
+/** O scroll_id falso carrega o status e a próxima página, com `=` e `:` como o do ML (o cliente tem de codificar). */
+function scrollIdFalso(status: string, proxima: number): string {
+  return `${Buffer.from(`${status}|${proxima}`).toString('base64')}:ZmFsc28=`;
+}
+function lerScrollIdFalso(scroll: string): { status: string; pagina: number } | null {
+  const [base] = scroll.split(':');
+  const [status, pagina] = Buffer.from(base ?? '', 'base64').toString('utf8').split('|');
+  return status && /^\d+$/.test(pagina ?? '') ? { status, pagina: Number(pagina) } : null;
+}
+
+function buscaAnunciosFalsa(vendedor: string, url: URL): Response {
+  const scroll = url.searchParams.get('scroll_id');
+  const lido = scroll ? lerScrollIdFalso(scroll) : null;
+  if (scroll && !lido) return respostaJson({ message: 'scroll_id inválido', error: 'bad_request', status: 400 }, 400);
+  const status = lido?.status ?? url.searchParams.get('status') ?? 'active';
+  const todos = (catalogo().vendedores[vendedor] ?? []).filter((a) => a.status === status);
+  const por = catalogo().porPagina;
+  const pagina = lido?.pagina ?? 0;
+  return respostaJson({
+    seller_id: vendedor,
+    query: null,
+    paging: { limit: por, offset: 0, total: todos.length },
+    results: todos.slice(pagina * por, pagina * por + por).map((a) => a.id),
+    scroll_id: scrollIdFalso(status, pagina + 1),
+    orders: [],
+    available_orders: [],
+  });
+}
+
+function loteAnunciosFalso(url: URL): Response {
+  const todos = Object.values(catalogo().vendedores).flat();
+  const ids = (url.searchParams.get('ids') ?? '').split(',').filter(Boolean);
+  return respostaJson(
+    ids.map((id) => {
+      const a = todos.find((x) => x.id === id);
+      if (!a || a.bulk404) return { id, status_code: 404, body: { message: 'Item not found', error: 'not_found', status: 404 } };
+      const { bulk404: _omitido, ...corpo } = a;
+      void _omitido;
+      return { id, status_code: 200, body: corpo };
+    }),
+  );
+}
+
 type Rota = { metodo: 'GET' | 'POST'; padrao: RegExp; responder: (m: RegExpExecArray, url: URL, agora: Date, init?: RequestInit) => Response };
 
 const ROTAS: Rota[] = [
+  { metodo: 'GET', padrao: /^\/users\/(\d+)\/items\/search$/, responder: (m, url) => buscaAnunciosFalsa(m[1], url) },
+  { metodo: 'GET', padrao: /^\/items\/bulk$/, responder: (_m, url) => loteAnunciosFalso(url) },
   {
     metodo: 'GET',
     padrao: /^\/post-purchase\/v1\/claims\/search$/,

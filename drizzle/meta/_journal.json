@@ -225,6 +225,20 @@
       "when": 1796928558847,
       "tag": "0031_codigo_lido_tipo",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796995599828,
+      "tag": "0032_catalogo_ml_empresas",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797000690286,
+      "tag": "0033_produtos_ean_sem_zeros",
+      "breakpoints": true
     }
   ]
 }
