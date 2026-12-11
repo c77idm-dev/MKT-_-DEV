@@ -22,6 +22,8 @@ import { obterDetalheDoUsuario } from '@/modules/devolucoes/detalhe';
 import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
 import { AvisoOutraEmpresa } from '@/components/empresas/AvisoOutraEmpresa';
 import { ConversaDevolucao } from '@/components/chat/ConversaDevolucao';
+import { MensagensDoCliente } from '@/components/conferencia/QuadroMotivoCliente';
+import { motivoDoCliente } from '@/modules/mercado-livre/motivo-cliente';
 import {
   ETAPA_DO_STATUS,
   ROTULO_CANAL,
@@ -104,6 +106,8 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
   const outraEmpresa = achada.empresa && ativa && achada.empresa.id !== ativa.id ? achada.empresa : null;
   const apagada = d.apagadaEm !== null;
   const etapa = apagada ? undefined : ETAPAS.find((e) => e.numero === ETAPA_DO_STATUS[d.status]);
+  // (extra, 11/12) "O que o cliente disse" (mensagens do comprador na reclamação do ML), perto do "Motivo do cliente".
+  const { mensagens } = await motivoDoCliente(obterDb(), d.id);
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
@@ -170,6 +174,14 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
           <Dado rotulo="Tipo">{ROTULO_TIPO[d.tipo]}</Dado>
           <Dado rotulo="Origem">{ROTULO_ORIGEM[d.origem]}</Dado>
           <Dado rotulo="Motivo do cliente">{d.motivoCliente ?? '—'}</Dado>
+          {mensagens.length > 0 && (
+            <div className="flex flex-col gap-0.5 sm:col-span-2">
+              <dt className={ROTULO}>O que o cliente disse (extra)</dt>
+              <dd className="text-[15px]">
+                <MensagensDoCliente mensagens={mensagens} abrir={false} resumo={`Ver ${mensagens.length === 1 ? 'a mensagem' : `as ${mensagens.length} mensagens`} do cliente na reclamação`} />
+              </dd>
+            </div>
+          )}
           <Dado rotulo="Data de postagem">{d.postadaEm ? formatarDataIso(d.postadaEm) : '—'}</Dado>
           <Dado rotulo="Cadastrada em">
             {formatarDataHora(d.criadaEm)}

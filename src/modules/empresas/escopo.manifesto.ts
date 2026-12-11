@@ -114,6 +114,7 @@ export const EXCECOES_ARQUITETURA: Record<string, ExcecaoArquitetura> = {
   'src/modules/lotes/montar-remessa.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Lotes)' },
   'src/modules/lotes/pendentes.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Lotes)' },
   'src/modules/lotes/repositorio.ts': { tipo: 'PERMANENTE', motivo: 'fora da E34 (Lotes)' },
+  'src/modules/mercado-livre/motivo-cliente.ts': { tipo: 'PERMANENTE', motivo: '(extra, 11/12) leitura por devolução, sempre depois do acesso (obterConferenciaComAcesso e obterDetalheDoUsuario)' },
   'src/modules/mercado-livre/resultado.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do sistema (resultado ao ML)' },
   'src/modules/mercado-livre/sincronizar.ts': { tipo: 'PERMANENTE', motivo: 'sincronização do ML (sistema, contrato §3.3 item 5)' },
   'src/modules/mercado-livre/vendas-pendentes.ts': { tipo: 'PERMANENTE', motivo: 'tarefa do worker (pede as vendas que faltam ao ML, sem usuário); a Frente E só acrescentou os status novos (R9-3)' },

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ListaErros } from '@/components/ListaErros';
 import { ALERTA_ATENCAO, BOTAO_PERIGO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, LINK_VOLTAR } from '@/components/estilos';
 import { comprimirFoto } from '@/components/midia/comprimirFoto';
@@ -36,6 +36,8 @@ type Props = {
   itens: ItemConferencia[];
   evidencias: EvidenciaServidor[];
   videoObrigatorio: VideoObrigatorio;
+  /** (extra, 11/12) O quadro "Motivo do cliente" (montado no servidor), logo abaixo do título. */
+  quadroMotivo?: ReactNode;
   passoInicial: number;
   acoes: AcoesConferencia;
 };
@@ -56,7 +58,7 @@ function leituraInicial(i: ItemConferencia): ResultadoEan | null {
  * Conferência no celular (spec §6.3 e §6.0). O estado da tela é a fonte da verdade enquanto ela está aberta: funciona
  * sem internet (fotos e vídeo na fila do aparelho; dados das unidades salvos quando der). Concluir exige internet.
  */
-export function AssistenteConferencia({ devolucao, itens, evidencias, videoObrigatorio, passoInicial, acoes }: Props) {
+export function AssistenteConferencia({ devolucao, itens, evidencias, videoObrigatorio, quadroMotivo, passoInicial, acoes }: Props) {
   const router = useRouter();
   const passos = useMemo(() => montarPassos(itens), [itens]);
   const [indice, setIndice] = useState(() => Math.min(Math.max(0, passoInicial), passos.length - 1));
@@ -307,6 +309,7 @@ export function AssistenteConferencia({ devolucao, itens, evidencias, videoObrig
           )}
         </p>
       </div>
+      {quadroMotivo}
 
       <ProgressoSegmentos passos={passos} atual={indice} completos={completos} />
       {aviso && (
