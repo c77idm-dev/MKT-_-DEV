@@ -43,6 +43,12 @@ afterAll(async () => {
 });
 
 describe('filaDeAnaliseRetiradas (E35)', () => {
+  it('(extra) o cartão traz quem enviou para análise (id e nome)', async () => {
+    await v2('AGUARDANDO_ANALISE');
+    const fila = await filaDeAnaliseRetiradas(db, await escopo(A));
+    expect(fila.paraDecidir[0]).toMatchObject({ enviadaPorId: opA.id, enviadaPorNome: opA.nome });
+  });
+
   it('Para decidir: só a empresa do escopo, a enviada há mais tempo primeiro; Aberta, Conferida, v1 e apagada fora', async () => {
     const velha = await v2('AGUARDANDO_ANALISE', { enviadaAnaliseEm: new Date('2026-12-01T10:00:00Z') });
     const nova = await v2('AGUARDANDO_ANALISE', { enviadaAnaliseEm: new Date('2026-12-02T10:00:00Z') });

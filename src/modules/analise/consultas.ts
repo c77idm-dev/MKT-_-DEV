@@ -22,6 +22,9 @@ export type CartaoAnalise = {
   status: StatusDevolucao;
   recebidaEm: Date | null;
   enviadaAnaliseEm: Date | null;
+  /** (extra) Quem enviou para análise (o Operador), para o filtro e o selo do cartão. */
+  enviadaPorId: string | null;
+  enviadaPorNome: string | null;
   analisadaEm: Date | null;
   /** Descrição do produto da 1.ª unidade (ou o SKU, fora do cadastro). */
   produto: string | null;
@@ -54,6 +57,7 @@ const TIPOS_V2_SQL = sql.join(
 );
 
 async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoAnalise[]> {
+  const enviou = alias(usuarios, 'enviou');
   const linhas = await db
     .select({
       id: devolucoes.id,
@@ -62,6 +66,8 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
       status: devolucoes.status,
       recebidaEm: devolucoes.recebidaEm,
       enviadaAnaliseEm: devolucoes.enviadaAnaliseEm,
+      enviadaPorId: devolucoes.enviadaAnalisePor,
+      enviadaPorNome: enviou.nome,
       analisadaEm: devolucoes.analisadaEm,
       analiseObservacao: devolucoes.analiseObservacao,
       editadaAposDecisaoEm: devolucoes.editadaAposDecisaoEm,
@@ -80,6 +86,7 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
       editadaAposEnvio: sql<boolean>`exists (select 1 from "eventos_historico" h where h."entidade" = 'devolucao' and h."entidade_id" = "devolucoes"."id"::text and h."acao" = 'pacote_editado_pelo_operador' and h."em" > "devolucoes"."enviada_analise_em")`,
     })
     .from(devolucoes)
+    .leftJoin(enviou, eq(enviou.id, devolucoes.enviadaAnalisePor))
     .where(and(devolucaoNoEscopo(escopo), inArray(devolucoes.status, STATUS_DA_FILA)));
   return linhas.map((l) => {
     const decidida = l.status === 'AGUARDANDO_GUARDAR';
@@ -91,6 +98,8 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
       status: l.status,
       recebidaEm: l.recebidaEm,
       enviadaAnaliseEm: l.enviadaAnaliseEm,
+      enviadaPorId: l.enviadaPorId,
+      enviadaPorNome: l.enviadaPorNome,
       analisadaEm: l.analisadaEm,
       produto: l.produto,
       unidades: l.unidades,

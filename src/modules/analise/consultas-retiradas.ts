@@ -28,6 +28,9 @@ export type CartaoAnaliseRetirada = {
   situacao: SituacaoRetirada;
   recebidaEm: Date;
   enviadaAnaliseEm: Date | null;
+  /** (extra) Quem enviou para análise (o Operador), para o filtro e o selo do cartão. */
+  enviadaPorId: string | null;
+  enviadaPorNome: string | null;
   analisadaEm: Date | null;
   /** "N itens" do cartão. */
   itens: number;
@@ -64,6 +67,7 @@ const COM_DEFEITO = FOTOS_DO_PACOTE_V2.length;
 const SEM_DEFEITO = FOTOS_DO_PACOTE_V2.length - 1;
 
 async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoAnaliseRetirada[]> {
+  const enviou = alias(usuarios, 'enviou');
   const linhas = await db
     .select({
       id: retiradasFull.id,
@@ -71,6 +75,8 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
       situacao: retiradasFull.situacao,
       recebidaEm: retiradasFull.recebidaEm,
       enviadaAnaliseEm: retiradasFull.enviadaAnaliseEm,
+      enviadaPorId: retiradasFull.enviadaAnalisePor,
+      enviadaPorNome: enviou.nome,
       analisadaEm: retiradasFull.analisadaEm,
       analiseObservacao: retiradasFull.analiseObservacao,
       editadaAposDecisaoEm: retiradasFull.editadaAposDecisaoEm,
@@ -85,6 +91,7 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
       editadaAposEnvio: sql<boolean>`exists (select 1 from "eventos_historico" h where h."entidade" = 'retirada_full' and h."entidade_id" = "retiradas_full"."id"::text and h."acao" = 'retirada_full_editada_pelo_operador' and h."em" > "retiradas_full"."enviada_analise_em")`,
     })
     .from(retiradasFull)
+    .leftJoin(enviou, eq(enviou.id, retiradasFull.enviadaAnalisePor))
     .where(and(retiradaNoEscopo(escopo), eq(retiradasFull.fluxoVersao, 2), inArray(retiradasFull.situacao, SITUACOES_DA_FILA)));
   return linhas.map((l) => {
     const decidida = l.situacao === 'AGUARDANDO_GUARDAR';
@@ -95,6 +102,8 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
       situacao: l.situacao,
       recebidaEm: l.recebidaEm,
       enviadaAnaliseEm: l.enviadaAnaliseEm,
+      enviadaPorId: l.enviadaPorId,
+      enviadaPorNome: l.enviadaPorNome,
       analisadaEm: l.analisadaEm,
       itens: l.itens,
       unidades: l.unidades,
