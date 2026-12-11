@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { ItemVendaML } from '../../conectores/marketplace/mercadolivre/tipos';
-import { SITUACOES_CONTA, STATUS_CONTESTACAO } from '../../modules/mercado-livre/dominio';
+import { SITUACOES_CATALOGO, SITUACOES_CONTA, STATUS_CONTESTACAO } from '../../modules/mercado-livre/dominio';
 import type { AfetaReputacao, CondicaoTriagem, RespostaPendente, SituacaoDinheiro } from '../../modules/mercado-livre/dominio';
 import { usuarios } from './auth';
 import { contasBitbrain } from './contas-bitbrain';
@@ -10,6 +10,7 @@ import { canalEnum, devolucoes } from './devolucoes';
 export { contasBitbrain };
 
 export const situacaoContaEnum = pgEnum('situacao_conta', SITUACOES_CONTA);
+export const situacaoCatalogoEnum = pgEnum('situacao_catalogo_ml', SITUACOES_CATALOGO);
 export const statusContestacaoEnum = pgEnum('status_contestacao', STATUS_CONTESTACAO);
 
 /** Spec §5.1 (ContaMarketplace). Os tokens ficam cifrados com AES-256-GCM (CHAVE_CRIPTOGRAFIA, spec §10). */
@@ -128,4 +129,26 @@ export const vendasMl = pgTable('vendas_ml', {
   situacaoEnvio: text('situacao_envio'),
   itens: jsonb('itens').$type<ItemVendaML[]>().notNull().default(sql`'[]'::jsonb`),
   atualizadaEm: timestamp('atualizada_em', { withTimezone: true }).notNull(),
+});
+
+/** (extra, catálogo do ML) A situação da importação de cada conta: só a última execução, sem histórico. */
+export const importacoesCatalogoMl = pgTable('importacoes_catalogo_ml', {
+  /** A empresa do Bitbrain (contas_bitbrain.empresa) ou 'api' no modo api. */
+  conta: text('conta').primaryKey(),
+  situacao: situacaoCatalogoEnum('situacao').notNull(),
+  total: integer('total'),
+  lidos: integer('lidos').notNull().default(0),
+  criados: integer('criados').notNull().default(0),
+  completados: integer('completados').notNull().default(0),
+  semSku: integer('sem_sku').notNull().default(0),
+  erros: integer('erros').notNull().default(0),
+  vinculos: integer('vinculos').notNull().default(0),
+  ausentes: integer('ausentes').notNull().default(0),
+  semEanRepetido: integer('sem_ean_repetido').notNull().default(0),
+  mensagem: text('mensagem'),
+  pedidaEm: timestamp('pedida_em', { withTimezone: true }).notNull(),
+  pedidaPor: uuid('pedida_por').references(() => usuarios.id, { onDelete: 'set null' }),
+  iniciadaEm: timestamp('iniciada_em', { withTimezone: true }),
+  terminadaEm: timestamp('terminada_em', { withTimezone: true }),
+  atualizadaEm: timestamp('atualizada_em', { withTimezone: true }).notNull().defaultNow(),
 });

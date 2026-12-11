@@ -7,6 +7,9 @@ import type { MotivoItem } from '../devolucoes/dominio';
 
 /** Conta do marketplace (spec §7.1): ATIVA ⇄ RECONECTAR. */
 export const SITUACOES_CONTA = ['ATIVA', 'RECONECTAR'] as const;
+/** (extra, catálogo do ML) A situação da importação do catálogo de cada conta. */
+export const SITUACOES_CATALOGO = ['NA_FILA', 'RODANDO', 'CONCLUIDA', 'ERRO'] as const;
+export type SituacaoCatalogo = (typeof SITUACOES_CATALOGO)[number];
 export type SituacaoConta = (typeof SITUACOES_CONTA)[number];
 export const ROTULO_SITUACAO_CONTA: Record<SituacaoConta, string> = { ATIVA: 'Ativa', RECONECTAR: 'Reconectar' };
 

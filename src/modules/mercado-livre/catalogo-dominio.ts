@@ -13,8 +13,7 @@ export const PARADA_APOS_MS = 30 * 60 * 1000;
 export const CONTA_MODO_API = 'api';
 export const STATUS_CATALOGO = ['active', 'paused'] as const;
 export type StatusCatalogo = (typeof STATUS_CATALOGO)[number];
-export const SITUACOES_CATALOGO = ['NA_FILA', 'RODANDO', 'CONCLUIDA', 'ERRO'] as const;
-export type SituacaoCatalogo = (typeof SITUACOES_CATALOGO)[number];
+export { SITUACOES_CATALOGO, type SituacaoCatalogo } from './dominio';
 /** O limite do SKU no cadastro (interpretarLinhaProduto). */
 const MAX_SKU = 60;
 
