@@ -17,7 +17,12 @@ import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { confirmarDecisaoAcao, decidirAcao, pedirCorrecaoAcao } from '../../../analise/acoes';
 
 /** (extra, E34) A análise do Gestor no detalhe e na fila `/fluxo/analise`: as 12 fotos, o que o Operador informou e a decisão. */
-export type PropsSecaoAnalise = { devolucaoId: string; codigo: string };
+export type PropsSecaoAnalise = {
+  devolucaoId: string;
+  codigo: string;
+  /** (extra) Botão do dossiê: só no painel de `/fluxo/analise`. No detalhe da devolução quem mostra é a SecaoConferencia (um só). */
+  comDossie?: boolean;
+};
 
 const TOM_DA_DECISAO: Record<ResumoDecisao, TomSelo> = { BOM: 'bom', PROBLEMA: 'erro', MISTA: 'atencao' };
 
@@ -56,7 +61,7 @@ function Dados({ d }: { d: DetalheAnalise }) {
   );
 }
 
-export async function SecaoAnalise({ devolucaoId, codigo }: PropsSecaoAnalise) {
+export async function SecaoAnalise({ devolucaoId, codigo, comDossie = false }: PropsSecaoAnalise) {
   const usuario = await usuarioAtual();
   if (!usuario) return null;
   let d: DetalheAnalise;
@@ -110,7 +115,8 @@ export async function SecaoAnalise({ devolucaoId, codigo }: PropsSecaoAnalise) {
       )}
 
       {/* (extra) Dossiê de provas em PDF para o Gestor, a partir do envio (a conferência só fecha no "Guardei"). */}
-      {podeGerarDossie({ status: d.status, conferidaEm: null, enviadaAnaliseEm: d.enviadaAnaliseEm }) && <BotaoDossie codigo={codigo} />}
+      {/* conferidaEm: null porque DetalheAnalise não traz o campo; aqui vale só a regra do envio (fluxo v2). */}
+      {comDossie && podeGerarDossie({ status: d.status, conferidaEm: null, enviadaAnaliseEm: d.enviadaAnaliseEm }) && <BotaoDossie codigo={codigo} />}
 
       <GaleriaAnalise fotos={d.fotos} guardado={d.guardado} />
       <div className="flex flex-col gap-2">

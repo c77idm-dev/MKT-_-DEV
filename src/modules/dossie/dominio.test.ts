@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STATUS_DEVOLUCAO } from '@/modules/devolucoes/dominio';
 import { FOTOS_DO_PACOTE_V2 } from '@/modules/midia/dominio';
 import {
   caminhoDossie,
@@ -128,5 +129,12 @@ describe('podeGerarDossie (extra)', () => {
   });
   it('a mensagem fala do envio para análise', () => {
     expect(MENSAGEM_CONFERENCIA_PENDENTE).toContain('enviada para análise');
+  });
+});
+
+describe('podeGerarDossie por status, com envio e sem conferidaEm (extra)', () => {
+  const LIBERA = ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'AGUARDANDO_NF', 'CONCLUIDA'];
+  it.each(STATUS_DEVOLUCAO)('%s', (status) => {
+    expect(podeGerarDossie({ status, conferidaEm: null, enviadaAnaliseEm: new Date('2026-12-11T12:00:00Z') })).toBe(LIBERA.includes(status));
   });
 });
