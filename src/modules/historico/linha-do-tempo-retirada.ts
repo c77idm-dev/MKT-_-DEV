@@ -3,13 +3,14 @@ import type { DbOuTx } from '@/db/client';
 import { eventosHistorico, itensRetiradaFull, produtos, retiradasFull, usuarios } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
-import { detalheDaLinhaDoTempoRetirada } from '@/modules/retiradas/historico';
+import { detalheDaLinhaDoTempoRetirada, ROTULOS_SO_DA_RETIRADA } from '@/modules/retiradas/historico';
 import { rotuloDaAcao } from './eventos';
 import type { ItemLinhaDoTempo } from './linha-do-tempo';
 import { visivelNaVisaoRetirada, type VisaoLinhaDoTempo } from './visoes';
 
-/** O rótulo das fotos nesta linha do tempo: o mesmo da devolução, mas a "evidência" é a foto. */
+/** O rótulo das fotos nesta linha do tempo: o mesmo da devolução, mas a "evidência" é a foto. (extra, 11/12) E o da empresa. */
 const ROTULO_FOTO: Record<string, string> = {
+  ...ROTULOS_SO_DA_RETIRADA,
   evidencia_enviada: 'Foto enviada',
   evidencia_refeita: 'Foto refeita',
   evidencia_removida: 'Foto removida',

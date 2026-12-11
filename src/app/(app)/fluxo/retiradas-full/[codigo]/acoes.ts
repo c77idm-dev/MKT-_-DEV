@@ -16,6 +16,7 @@ import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/fi
 import { listarItensRetirada, type ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from '@/modules/retiradas/correcoes';
 import { ehCodigoRetirada } from '@/modules/retiradas/dominio';
+import { mudarEmpresaDaRetirada } from '@/modules/retiradas/mudar-empresa';
 import { enviarRetiradaParaAnalise, ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
 import { ErroRetirada } from '@/modules/retiradas/erros';
 import { guardarRetirada } from '@/modules/retiradas/guardar';
@@ -398,6 +399,24 @@ export async function trocarDestinoRetiradaAcao(retiradaId: string, codigo: stri
   // A planilha Volta ao armazém e a lista de Estoque Problema das retiradas mudam.
   revalidatePath('/fluxo', 'layout');
   redirect(`/fluxo/retiradas-full/${codigo}?ok=destino_trocado`);
+}
+
+/**
+ * (extra, 11/12) "Mudar de empresa" (Gestor): a empresa destino (`empresaId`) e o motivo. A lista das retiradas, a planilha
+ * Volta ao armazém e as contagens mudam de empresa: revalida o Fluxo inteiro e volta à retirada com a confirmação.
+ */
+export async function mudarEmpresaRetiradaAcao(retiradaId: string, codigo: string, _anterior: EstadoCorrigirRetirada, dados: FormData): Promise<EstadoCorrigirRetirada> {
+  const usuario = await exigirPermissao('administrar');
+  if (!ehCodigoRetirada(codigo)) return RETIRADA_NAO_ENCONTRADA;
+  const empresaId = textoDoForm(dados, 'empresaId');
+  if (!empresaId) return { erros: ['Escolha a empresa.'] };
+  const recusa = await corrigirRetirada(async () => {
+    await mudarEmpresaDaRetirada(obterDb(), { retiradaId: String(retiradaId), empresaId, motivo: textoDoForm(dados, 'motivo') }, usuario);
+  });
+  if (recusa) return recusa;
+  revalidatePath('/fluxo', 'layout');
+  revalidatePath('/bancada');
+  redirect(`/fluxo/retiradas-full/${codigo}?ok=empresa_alterada`);
 }
 
 /** Item 8: apagar esconde (90 dias em Apagadas). A retirada some: a tela vai para a lista, com o aviso. */

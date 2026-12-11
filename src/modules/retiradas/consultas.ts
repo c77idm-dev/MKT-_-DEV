@@ -97,6 +97,8 @@ export type RetiradaDetalhe = RetiradaLista & {
   /** (extra, E29) A marca de apagada (só vem preenchida quando o Gestor pede a apagada com `incluirApagada`). */
   apagadaEm: Date | null;
   apagadaPorNome: string | null;
+  /** (extra, 11/12) A empresa dona (null = o balde "A classificar"), para o aviso de outra empresa e o "Mudar de empresa". */
+  empresaId: string | null;
 };
 
 /**
@@ -160,7 +162,7 @@ export async function obterRetirada(
 ): Promise<RetiradaDetalhe | null> {
   const apagador = alias(usuarios, 'apagador');
   const [r] = await db
-    .select({ ...COLUNAS_LISTA, apagadaEm: retiradasFull.apagadaEm, apagadaPorNome: apagador.nome })
+    .select({ ...COLUNAS_LISTA, apagadaEm: retiradasFull.apagadaEm, apagadaPorNome: apagador.nome, empresaId: retiradasFull.empresaId })
     .from(retiradasFull)
     .leftJoin(usuarios, eq(usuarios.id, retiradasFull.recebidaPor))
     .leftJoin(apagador, eq(apagador.id, retiradasFull.apagadaPor))

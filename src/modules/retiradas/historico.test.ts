@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detalheDaLinhaDoTempoRetirada, detalheDoEventoRetirada } from './historico';
+import { detalheDaLinhaDoTempoRetirada, detalheDoEventoRetirada, ROTULOS_SO_DA_RETIRADA } from './historico';
 
 const nome = (id: string) => (id === 'i1' ? 'Fone' : null);
 
@@ -106,5 +106,23 @@ describe('detalheDoEventoRetirada: leitura pelo SKU (extra)', () => {
     expect(detalheDoEventoRetirada('retirada_full_item_incluido', { itemId: 'zzz', codigoUsado: 'SKU' }, nome)).toBe('(lido pelo SKU)');
     expect(detalheDoEventoRetirada('retirada_full_item_incluido', { itemId: 'i1', codigoUsado: 'EAN' }, nome)).toBeNull();
     expect(detalheDoEventoRetirada('retirada_full_quantidade_alterada', { itemId: 'i1' }, nome)).toBeNull();
+  });
+});
+
+describe('(extra, 11/12) "Mudar de empresa" no histórico da retirada', () => {
+  const dados = { antes: { empresaId: 'a', nome: 'IDMSHOP' }, depois: { empresaId: 'b', nome: 'GENERAL' }, motivo: 'Códigos da sacola trocados', situacao: 'AGUARDANDO_GUARDAR' };
+  it('diz de qual empresa para qual, com o motivo depois do travessão (sem repetir "Motivo:")', () => {
+    expect(detalheDoEventoRetirada('empresa_alterada', dados, nome)).toBe('Empresa mudada de IDMSHOP para GENERAL — Códigos da sacola trocados');
+    expect(detalheDaLinhaDoTempoRetirada({ acao: 'empresa_alterada', de: null, para: null, dados }, nome)).toBe(
+      'Empresa mudada de IDMSHOP para GENERAL — Códigos da sacola trocados',
+    );
+  });
+  it('sem empresa antes, "A classificar"; sem motivo, só a mudança', () => {
+    expect(detalheDoEventoRetirada('empresa_alterada', { antes: { empresaId: null, nome: null }, depois: { nome: 'GENERAL' } }, nome)).toBe(
+      'Empresa mudada de A classificar para GENERAL',
+    );
+  });
+  it('o rótulo próprio da retirada (o geral fala de devolução)', () => {
+    expect(ROTULOS_SO_DA_RETIRADA.empresa_alterada).toBe('Empresa da retirada alterada (Gestor)');
   });
 });

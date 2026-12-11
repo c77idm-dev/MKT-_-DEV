@@ -6,7 +6,7 @@ import { MENSAGEM_PRAZO_VENCIDO, prazoVencido } from '@/modules/apagadas/dominio
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
-import { empresasPorId, exigirAcessoEmpresa, exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { ROTULO_DESTINO } from '@/modules/devolucoes/dominio';
@@ -19,18 +19,22 @@ import { exigirTransicaoRetirada } from './transicoes';
  * (`administrar`), numa transação com a retirada travada (FOR UPDATE), com evento `{ antes, depois }` e recusa com a
  * mensagem do motivo.
  */
-function exigirGestor(usuario: UsuarioSessao, mensagem: string): void {
+export function exigirGestor(usuario: UsuarioSessao, mensagem: string): void {
   if (!pode(usuario.perfil, 'administrar')) throw new ErroRetirada(mensagem);
 }
 
-/** (extra, E34) Fora do acesso à empresa da retirada: "não encontrada", como a que não existe. */
-async function travar(tx: DbOuTx, retiradaId: string, usuario: UsuarioSessao, opcoes: { incluirApagada?: boolean } = {}) {
+/**
+ * (extra, E34) Fora do acesso à empresa da retirada: "não encontrada", como a que não existe. (extra, 11/12) Exportada para o
+ * "Mudar de empresa" (`mudar-empresa.ts`), que trava a retirada do mesmo jeito.
+ */
+export async function travar(tx: DbOuTx, retiradaId: string, usuario: UsuarioSessao, opcoes: { incluirApagada?: boolean } = {}) {
   if (!ehUuid(retiradaId)) throw new ErroRetirada('Retirada não encontrada.');
   const [r] = await tx
     .select({
       id: retiradasFull.id,
       empresaId: retiradasFull.empresaId,
       situacao: retiradasFull.situacao,
+      codigoEtiqueta: retiradasFull.codigoEtiqueta,
       concluidaEm: retiradasFull.concluidaEm,
       apagadaEm: retiradasFull.apagadaEm,
       apagadaPor: retiradasFull.apagadaPor,
@@ -220,41 +224,6 @@ export async function restaurarRetirada(db: Db, retiradaId: string, usuario: Usu
         depois: { apagadaEm: null, apagadaPor: null },
         situacao: r.situacao,
       },
-    });
-  });
-}
-
-/**
- * (extra, E34; contrato §8.5, "empresaDaRetirada idem") O Gestor corrige a empresa da retirada do Full, com motivo. Recusa
- * a apagada, a mesma empresa e a empresa destino inativa ou o balde "A classificar". Evento `empresa_alterada` na retirada.
- */
-export async function mudarEmpresaDaRetirada(
-  db: Db,
-  p: { retiradaId: string; empresaId: string; motivo: string },
-  usuario: UsuarioSessao,
-  agora: Date = new Date(),
-): Promise<void> {
-  exigirGestor(usuario, 'Só o Gestor muda a empresa de uma retirada.');
-  const motivo = p.motivo.trim();
-  if (motivo.length < 3) throw new ErroRetirada('Explique o motivo (pelo menos 3 letras).');
-  if (motivo.length > 500) throw new ErroRetirada('Motivo: no máximo 500 caracteres.');
-  await db.transaction(async (tx) => {
-    const r = await travar(tx, p.retiradaId, usuario, { incluirApagada: true });
-    if (r.apagadaEm) throw new ErroRetirada('Esta retirada está apagada: restaure-a antes de mudar a empresa.');
-    const destino = await exigirAcessoEmpresa(tx, usuario, p.empresaId, { escrita: true }).catch((erro: unknown) => {
-      if (erro instanceof ErroEmpresa) throw new ErroRetirada(erro.message);
-      throw erro;
-    });
-    if (r.empresaId === destino.id) throw new ErroRetirada(`A retirada já é da empresa ${destino.nome}.`);
-    const [antes] = r.empresaId ? await empresasPorId(tx, [r.empresaId]) : [];
-    await tx.update(retiradasFull).set({ empresaId: destino.id }).where(eq(retiradasFull.id, r.id));
-    await registrarEvento(tx, {
-      entidade: 'retirada_full',
-      entidadeId: r.id,
-      acao: 'empresa_alterada',
-      usuarioId: usuario.id,
-      em: agora,
-      dados: { antes: { empresaId: r.empresaId, nome: antes?.nome ?? null }, depois: { empresaId: destino.id, nome: destino.nome }, motivo },
     });
   });
 }
