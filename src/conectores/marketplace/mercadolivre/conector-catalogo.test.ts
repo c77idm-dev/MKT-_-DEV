@@ -122,6 +122,29 @@ describe('ConectorML.lerAnunciosEmLote (/items/bulk)', () => {
     expect(r.falhas).toBe(2);
   });
 
+  it('resposta com menos elementos que o pedido: o id que não voltou conta em falhas', async () => {
+    const { cliente } = clienteCom(() => [
+      { id: 'MLB1', status_code: 200, body: corpo('MLB1') },
+      { id: 'MLB3', status_code: 404, body: { message: 'x' } },
+    ]);
+    const r = await conectorDe(cliente).lerAnunciosEmLote(['MLB1', 'MLB2', 'MLB3', 'MLB4']);
+    expect(r.anuncios.map((a) => a.id)).toEqual(['MLB1']);
+    expect(r.falhas).toBe(3);
+    const vazio = clienteCom(() => []);
+    expect(await conectorDe(vazio.cliente).lerAnunciosEmLote(['MLB1', 'MLB2'])).toEqual({ anuncios: [], falhas: 2 });
+  });
+
+  it('compara pelo id do corpo: anúncio repetido ou que não foi pedido não tira a falha do que faltou', async () => {
+    const { cliente } = clienteCom(() => [
+      { id: 'MLB1', status_code: 200, body: corpo('MLB1') },
+      { id: 'MLB2', status_code: 200, body: corpo('MLB1') },
+      { id: 'MLB9', status_code: 200, body: corpo('MLB9') },
+    ]);
+    const r = await conectorDe(cliente).lerAnunciosEmLote(['MLB1', 'MLB2', 'MLB3']);
+    expect(r.anuncios.map((a) => a.id)).toEqual(['MLB1']);
+    expect(r.falhas).toBe(2);
+  });
+
   it('erro do cliente direto (caminho com ids): sem a query', async () => {
     const { cliente } = clienteCom(() => new ErroML(500, '{}', '/items/bulk?ids=MLB1,MLB2&include_attributes=all'));
     const e = (await conectorDe(cliente).lerAnunciosEmLote(['MLB1', 'MLB2']).catch((x: unknown) => x)) as ErroML;

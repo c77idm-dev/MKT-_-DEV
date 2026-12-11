@@ -1,8 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPRESA_FALSA_SEM_CATALOGO, SELLER_FALSO_SEM_CATALOGO } from '@/conectores/marketplace/bitbrain/falso';
-import { ErroML } from '@/conectores/marketplace/mercadolivre/cliente';
+import { ErroML, type ClienteML } from '@/conectores/marketplace/mercadolivre/cliente';
+import { ConectorML } from '@/conectores/marketplace/mercadolivre/conector';
 import { contasBitbrain, eanRepetidoCatalogo, empresas, importacoesCatalogoMl, produtoAnuncio, produtos } from '@/db/schema';
+import { empresaDaConta } from '@/modules/empresas/contas';
 import { FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
@@ -116,6 +118,24 @@ describe('importarCatalogoDaConta', () => {
     expect((await linha('loja-falsa-1')).ausentes).toBe(0);
     expect((await db.select().from(produtoAnuncio).where(eq(produtoAnuncio.mlItemId, 'MLB8999999999')))[0].ausenteDesde).toBeNull();
     expect((await linha('loja-falsa-1')).mensagem).toMatch(/incompleta/i);
+  });
+
+  it('lote que responde menos anúncios que o pedido: leitura incompleta, o anúncio omitido não é marcado como sumido', async () => {
+    await contasFalsasTeste(db, { recebe: ['loja-falsa-1'] });
+    const empresaId = await empresaDaConta(db, 'loja-falsa-1');
+    const p = await criarProdutoTeste(db, { sku: 'OMITIDO-1' });
+    await db.insert(produtoAnuncio).values({ produtoId: p, empresaId, mlItemId: 'MLB7000000002', statusMl: 'active', lidoEm: new Date('2026-12-01T00:00:00Z') });
+    // O conector de verdade sobre um cliente de mentira: a busca traz 2 ids e o /items/bulk só devolve o primeiro.
+    const cliente = {
+      get: async (caminho: string) => {
+        if (caminho.includes('/items/search')) return caminho.includes('status=active') ? { results: ['MLB7000000001', 'MLB7000000002'], paging: { total: 2 }, scroll_id: null } : { results: [], paging: { total: 0 }, scroll_id: null };
+        return [{ id: 'MLB7000000001', status_code: 200, body: { id: 'MLB7000000001', title: 'Veio', status: 'active', attributes: [{ id: 'SELLER_SKU', value_name: 'VEIO-1' }], variations: [] } }];
+      },
+    } as unknown as ClienteML;
+    await importar('loja-falsa-1', T1, { conector: new ConectorML({ sellerId: '123456789', cliente }) });
+    expect(await linha('loja-falsa-1')).toMatchObject({ situacao: 'CONCLUIDA', total: 2, lidos: 2, erros: 1, ausentes: 0, mensagem: expect.stringMatching(/incompleta/i) });
+    expect((await db.select().from(produtoAnuncio).where(eq(produtoAnuncio.mlItemId, 'MLB7000000002')))[0].ausenteDesde).toBeNull();
+    expect(await produto('VEIO-1')).toBeDefined();
   });
 
   it('leitura completa (loja 2, sem falhas): o anúncio que não veio mais ganha ausente_desde, e volta a nulo se reaparecer', async () => {

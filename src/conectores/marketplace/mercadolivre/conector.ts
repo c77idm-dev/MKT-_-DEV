@@ -137,7 +137,11 @@ export class ConectorML implements ConectorMercadoLivre {
     });
   }
 
-  /** Catálogo do ML (extra): até 20 anúncios de uma vez (`/items/bulk`). `status_code` (ou `code`) diferente de 200 conta em falhas. */
+  /**
+   * Catálogo do ML (extra): até 20 anúncios de uma vez (`/items/bulk`). Falha é todo id pedido que não voltou com
+   * `status_code` (ou `code`) 200 e corpo válido, comparando pelo `id` do corpo: o id que o ML omitiu da resposta também
+   * conta (senão a leitura passaria por completa e o anúncio seria marcado como sumido). Vale nos dois transportes.
+   */
   async lerAnunciosEmLote(pedidos: string[]): Promise<{ anuncios: AnuncioJson[]; falhas: number }> {
     const ids = [...new Set(pedidos)];
     if (ids.length > MAXIMO_POR_LOTE) throw new Error(`Lote de anúncios com mais de ${MAXIMO_POR_LOTE} ids.`);
@@ -145,14 +149,14 @@ export class ConectorML implements ConectorMercadoLivre {
     return semQueryNoErro(async () => {
       const resposta = await this.cliente.get(`/items/bulk?ids=${ids.join(',')}&include_attributes=all&attributes=${CAMPOS_LOTE.join(',')}`);
       const lote = analisar(esquemaLoteAnuncios, resposta, 'lote de anúncios');
+      const faltam = new Set(ids);
       const anuncios: AnuncioJson[] = [];
-      let falhas = 0;
       for (const l of lote) {
         const corpo = l.status_code === 200 || (l.status_code === undefined && l.code === 200) ? esquemaAnuncio.safeParse(l.body) : null;
-        if (corpo?.success) anuncios.push(corpo.data);
-        else falhas++;
+        // Só vale o anúncio pedido, uma vez: repetido ou fora do pedido não cobre o que faltou.
+        if (corpo?.success && faltam.delete(corpo.data.id)) anuncios.push(corpo.data);
       }
-      return { anuncios, falhas };
+      return { anuncios, falhas: faltam.size };
     });
   }
 
