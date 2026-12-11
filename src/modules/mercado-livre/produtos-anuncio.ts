@@ -61,6 +61,17 @@ async function donoDoEan(tx: DbOuTx, ean: string, exceto?: string) {
   return outro ?? null;
 }
 
+/**
+ * A trava do EAN (extra, catálogo): duas transações com SKUs diferentes e o mesmo GTIN procuravam o dono ao mesmo tempo, não
+ * viam a outra (ainda sem commit) e as duas gravavam o código. `pg_advisory_xact_lock` por EAN sem zeros à esquerda (a mesma
+ * normalização da comparação), pedida ANTES da procura e solta no fim da transação. Num lote, todas de uma vez e em ordem
+ * estável (ordenadas): duas transações com EANs em comum pedem na mesma ordem e não se travam uma à outra.
+ */
+async function travarEans(tx: DbOuTx, eans: readonly string[]): Promise<void> {
+  const chaves = [...new Set(eans.map((e) => e.replace(/^0+/, '')))].sort();
+  for (const chave of chaves) await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`produtos.ean:${chave}`}, 0))`);
+}
+
 /** Grava o valor só se a coluna ainda estiver vazia na hora do UPDATE (alguém pode ter salvo o cadastro depois da leitura). */
 function seVazio(coluna: AnyPgColumn, valor: string): SQL {
   return sql`case when nullif(btrim(${coluna}), '') is null then ${valor} else ${coluna} end`;
@@ -76,6 +87,7 @@ export async function cadastrarProdutosDosAnuncios(
   const resultado: ResultadoProdutosML = { criados: [], completados: [], semTitulo: [], produtoPorSku: new Map(), eanRepetido: [] };
   const dadosOrigem = 'catalogo' in origem ? { catalogo: origem.catalogo } : { reclamacaoId: origem.reclamacaoId };
   const anuncios = porSku(lista);
+  await travarEans(tx, anuncios.flatMap(([, anuncio]) => (anuncio.ean ? [anuncio.ean] : [])));
   for (const [sku, anuncio] of anuncios) {
     const [atual] = await tx
       .select({ id: produtos.id, ean: produtos.ean, descricao: produtos.descricao, fotoUrl: produtos.fotoUrl, mlItemId: produtos.mlItemId })

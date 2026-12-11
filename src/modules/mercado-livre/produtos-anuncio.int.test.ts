@@ -248,4 +248,51 @@ describe('produtos do ML pelo catálogo (extra)', () => {
     });
     expect(plano.map((l) => l['QUERY PLAN']).join('\n')).toContain('produtos_ean_sem_zeros_idx');
   });
+
+  it('dois SKUs com o mesmo GTIN em transações ao mesmo tempo: a segunda espera a trava do EAN e só a primeira fica com o código', async () => {
+    let soltar = () => {};
+    const segurar = new Promise<void>((ok) => (soltar = ok));
+    let avisar = () => {};
+    const primeiraGravou = new Promise<void>((ok) => (avisar = ok));
+    const primeira = db.transaction(async (tx) => {
+      const r = await cadastrarProdutosDosAnuncios(tx, [anuncio({ sku: 'kit-a' })], AGORA, { catalogo: 'conta-a' });
+      avisar();
+      await segurar; // a transação fica aberta, com o KIT-A gravado e ainda sem commit
+      return r;
+    });
+    await primeiraGravou;
+    let segundaTerminou = false;
+    // O mesmo GTIN com um zero à esquerda: a trava é pelo EAN sem zeros, como a comparação.
+    const segunda = db
+      .transaction((tx) => cadastrarProdutosDosAnuncios(tx, [anuncio({ sku: 'kit-b', ean: `0${EAN}` })], AGORA, { catalogo: 'conta-b' }))
+      .finally(() => (segundaTerminou = true));
+    await new Promise((ok) => setTimeout(ok, 400));
+    const esperou = !segundaTerminou;
+    soltar();
+    const [a, b] = await Promise.all([primeira, segunda]);
+    expect(esperou).toBe(true);
+    expect(a.eanRepetido).toEqual([]);
+    expect(b.eanRepetido).toMatchObject([{ sku: 'KIT-B', skuDono: 'KIT-A', ean: `0${EAN}` }]);
+    expect((await produtoDoSku('KIT-A')).ean).toBe(EAN);
+    expect((await produtoDoSku('KIT-B')).ean).toBeNull();
+  });
+
+  it('lote com vários EANs: pede as travas em ordem estável (ordenadas, sem repetir), antes de procurar o dono', async () => {
+    const pedidos: string[] = [];
+    await db.transaction(async (tx) => {
+      const executar = tx.execute.bind(tx);
+      tx.execute = ((consulta: Parameters<typeof executar>[0]) => {
+        const lida = db.select({ x: consulta as never }).from(produtos).toSQL();
+        if (lida.sql.includes('pg_advisory_xact_lock')) pedidos.push(String(lida.params[0]));
+        return executar(consulta);
+      }) as typeof tx.execute;
+      await cadastrarProdutosDosAnuncios(
+        tx,
+        [anuncio({ sku: 'z-1', ean: '7891234567895' }), anuncio({ sku: 'a-1', ean: '0007891000100103' }), anuncio({ sku: 'm-1', ean: '07891234567895' }), anuncio({ sku: 's-1', ean: null })],
+        AGORA,
+        { catalogo: 'x' },
+      );
+    });
+    expect(pedidos).toEqual(['produtos.ean:7891000100103', 'produtos.ean:7891234567895']);
+  });
 });
