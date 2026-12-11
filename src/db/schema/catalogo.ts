@@ -39,7 +39,13 @@ export const produtos = pgTable(
     criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
     atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('produtos_ean_idx').on(t.ean), index('produtos_fornecedor_idx').on(t.fornecedorId)],
+  (t) => [
+    index('produtos_ean_idx').on(t.ean),
+    index('produtos_fornecedor_idx').on(t.fornecedorId),
+    // (extra, catálogo do ML) A procura do dono do EAN compara sem zeros à esquerda (`ltrim(ean, '0') = ltrim($1, '0')`) e roda
+    // milhares de vezes por importação: a expressão do índice tem de ser igual à da consulta.
+    index('produtos_ean_sem_zeros_idx').on(sql`ltrim(${t.ean}, '0')`),
+  ],
 );
 
 /**

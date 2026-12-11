@@ -7,7 +7,7 @@ import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarFornecedorTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { dadosDevolucaoMLTeste, devolucaoExternaTeste } from '../../../tests/helpers/fabricas-ml';
-import { cadastrarProdutosDosAnuncios } from './produtos-anuncio';
+import { cadastrarProdutosDosAnuncios, eanSemZerosIgual } from './produtos-anuncio';
 import { aplicarReclamacao, type ResultadoAplicacao } from './sincronizar';
 
 /** Produtos do ML (extra, emenda E22): a sincronização cadastra o SKU que falta e completa só os campos vazios. */
@@ -237,5 +237,15 @@ describe('produtos do ML pelo catálogo (extra)', () => {
     expect(r.criados).toEqual(['SEGUNDO']);
     expect(r.eanRepetido).toEqual([{ sku: 'SEGUNDO', skuDono: 'DONO', ean: EAN, titulo: 'Fone de Ouvido Bluetooth', tituloDono: 'Dono do EAN' }]);
     expect((await produtoDoSku('SEGUNDO')).ean).toBeNull();
+  });
+
+  it('a procura do dono do EAN usa o índice de expressão produtos_ean_sem_zeros_idx (a expressão da consulta é a do índice)', async () => {
+    const consulta = db.select({ id: produtos.id }).from(produtos).where(eanSemZerosIgual(`0${EAN}`)).toSQL();
+    const plano = await sql.begin(async (t) => {
+      // Tabela de teste vazia: sem isto o planejador prefere ler a tabela inteira mesmo com o índice certo.
+      await t.unsafe('set local enable_seqscan = off');
+      return t.unsafe(`explain ${consulta.sql}`, consulta.params as string[]);
+    });
+    expect(plano.map((l) => l['QUERY PLAN']).join('\n')).toContain('produtos_ean_sem_zeros_idx');
   });
 });

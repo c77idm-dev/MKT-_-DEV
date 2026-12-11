@@ -42,12 +42,20 @@ function porSku(lista: readonly ProdutoDoAnuncioML[]): [string, ProdutoDoAnuncio
 
 const vazio = (valor: string | null) => (valor ?? '').trim() === '';
 
+/**
+ * O mesmo EAN, sem contar os zeros à esquerda. A expressão do lado da coluna é a do índice `produtos_ean_sem_zeros_idx`
+ * (migração 0033): mudar uma sem a outra faz a consulta voltar a ler a tabela inteira.
+ */
+export function eanSemZerosIgual(ean: string): SQL {
+  return sql`ltrim(${produtos.ean}, '0') = ltrim(${ean}, '0')`;
+}
+
 /** O produto que já tem o EAN (outro que não `exceto`), ou null se está livre. O leitor da conferência acha o produto pelo EAN. */
 async function donoDoEan(tx: DbOuTx, ean: string, exceto?: string) {
   const [outro] = await tx
     .select({ id: produtos.id, sku: produtos.sku, descricao: produtos.descricao })
     .from(produtos)
-    .where(and(sql`ltrim(${produtos.ean}, '0') = ltrim(${ean}, '0')`, exceto ? ne(produtos.id, exceto) : undefined))
+    .where(and(eanSemZerosIgual(ean), exceto ? ne(produtos.id, exceto) : undefined))
     .orderBy(produtos.sku)
     .limit(1);
   return outro ?? null;
