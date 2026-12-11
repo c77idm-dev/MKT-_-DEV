@@ -51,6 +51,7 @@ import { SecaoAnaliseRetirada } from './secoes/SecaoAnaliseRetirada';
 import { SecaoLinhaDoTempoRetirada } from './secoes/SecaoLinhaDoTempoRetirada';
 import { TelaRetirada } from './TelaRetirada';
 import { TelaRetiradaV2, type ModoRetiradaV2 } from './TelaRetiradaV2';
+import { AVISO_RETIRADA, AVISO_RETIRADA_FLUXO_ANTIGO } from '../aviso';
 
 type Props = { params: Promise<{ codigo: string }>; searchParams: Promise<{ ok?: string | string[] }> };
 
@@ -280,7 +281,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       // (extra, 08/12) No computador (lg), mais larga; os itens em duas colunas.
       <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-5xl">
         {cabecalho}
-        <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">Isto não é devolução: é mercadoria da empresa voltando do Full.</p>
+        <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">{AVISO_RETIRADA}</p>
         {/* (extra, 08/12) No computador, os dados numa coluna estreita e os itens (ou a análise) ao lado; abaixo de lg o div é `contents`. */}
         <div className="contents lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start lg:gap-x-8">
           <section aria-labelledby="titulo-dados" className={CARTAO}>
@@ -391,9 +392,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     // (extra, 08/12) No computador (lg), mais larga; os itens em duas colunas.
     <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-5xl">
       {cabecalho}
-      {/* (E36) A instrução de conferir é para o Operador; o Gestor e o Fiscal só veem que não é devolução. */}
+      {/* (E36) A instrução de conferir é para o Operador; o Gestor e o Fiscal só veem o que é a retirada. */}
       <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">
-        {mostraOperar ? 'Isto não é devolução. Confira os itens e guarde no estoque.' : 'Isto não é devolução: é mercadoria da empresa voltando do Full.'}
+        {mostraOperar ? AVISO_RETIRADA_FLUXO_ANTIGO : AVISO_RETIRADA}
       </p>
       {/* (extra, 08/12) No computador, os dados numa coluna estreita e os itens ao lado; abaixo de lg o div é `contents`. */}
       <div className="contents lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start lg:gap-x-8">

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ALERTA_ATENCAO, LINK_VOLTAR } from '@/components/estilos';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { FormularioNovaRetirada } from './FormularioNovaRetirada';
+import { AVISO_RETIRADA } from '../aviso';
 
 export const metadata: Metadata = { title: 'Retirada do Full · Gestão de Devoluções' };
 
@@ -18,7 +19,7 @@ export default async function PaginaNovaRetirada() {
         <h1 className="text-xl font-bold">Retirada do Full</h1>
         <p className="text-sm text-texto-2">Leia ou digite o código da etiqueta do pacote para abrir a retirada.</p>
       </div>
-      <p className={ALERTA_ATENCAO}>Isto não é devolução. Confira os itens e guarde no estoque.</p>
+      <p className={ALERTA_ATENCAO}>{AVISO_RETIRADA}</p>
       <FormularioNovaRetirada />
     </div>
   );

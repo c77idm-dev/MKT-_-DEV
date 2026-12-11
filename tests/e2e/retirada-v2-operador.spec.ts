@@ -63,14 +63,14 @@ test('jornada com a chave: bipar, etiqueta e 12 fotos por item (com 11 não envi
   await abrirReceberPacote(page);
   await page.getByLabel('Código de Rastreamento').fill(etiqueta);
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
-  const botaoFull = page.getByRole('button', { name: 'Do armazém do ML (Full)' });
+  const botaoFull = page.getByRole('button', { name: 'É retirada do Full' });
   await expect(botaoFull).toBeVisible();
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await botaoFull.click();
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const codigo = page.url().split('/').pop()!;
   expect((await linha(codigo)).fluxo).toBe(FLUXO_RETIRADA_E35);
-  await expect(page.getByText('Isto não é devolução. Bipe os itens, fotografe e envie para o Gestor analisar.')).toBeVisible();
+  await expect(page.getByText('Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução. Bipe os itens, fotografe e envie para o Gestor analisar.')).toBeVisible();
   await page.waitForLoadState('networkidle');
   await semRolagemLateral(page);
 
@@ -249,7 +249,7 @@ test('o Gestor abre a retirada para guardar só para ver: sem bipar, sem fotogra
   await page.goto(`/fluxo/retiradas-full/${r.codigo}`);
   await expect(page.getByRole('heading', { level: 1, name: r.codigo })).toBeVisible();
   await expect(page.getByText('Aguardando guardar', { exact: true })).toBeVisible();
-  await expect(page.getByText('Isto não é devolução: é mercadoria da empresa voltando do Full.')).toBeVisible();
+  await expect(page.getByText('Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Guardei no estoque' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Fotografar|Ver e refazer fotos/ })).toHaveCount(0);
   await expect(page.getByLabel('EAN do produto')).toHaveCount(0);
