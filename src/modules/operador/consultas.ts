@@ -289,6 +289,7 @@ export async function numerosDoDia(db: DbOuTx, escopo: Escopo, agora: Date): Pro
     if (l.guardadaPor && l.guardadaEm && l.guardadaEm >= inicio) acum(l.guardadaPor).guardadas += 1;
   }
   for (const d of devs) {
+    // (extra) Após uma correção a devolução mantém o conferenciaIniciadaEm original: a média inclui a espera pelo Gestor (limite aceito, como "conta a última vez").
     if (d.enviadaPor && d.enviadaEm && d.enviadaEm >= inicio && d.iniciouEm) acum(d.enviadaPor).duracoes.push(d.enviadaEm.getTime() - d.iniciouEm.getTime());
   }
   const nomes = await nomesDe(db, [...porOperador.keys()]);

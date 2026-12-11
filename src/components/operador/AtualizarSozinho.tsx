@@ -51,5 +51,5 @@ function Contador({ geradoEm }: { geradoEm: string }) {
     const relogio = window.setInterval(() => setSegundos(segundosDesde(geradoEm)), 1000);
     return () => window.clearInterval(relogio);
   }, [geradoEm]);
-  return <span className="text-xs text-slate-500" suppressHydrationWarning>{rotulo(segundos)}</span>;
+  return <span className="text-xs text-texto-2" suppressHydrationWarning>{rotulo(segundos)}</span>;
 }

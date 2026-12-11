@@ -160,3 +160,40 @@ describe('operadoresRecentes e idsDoOperadorNoEscopo', () => {
     expect(await idsDoOperadorNoEscopo(db, escB, new Date())).toHaveLength(1);
   });
 });
+
+describe('o mesmo operador nas duas empresas', () => {
+  const agoraFixo = new Date('2026-12-11T15:00:00Z');
+  const hojeFixo = { de: new Date('2026-12-11T12:00:00Z'), ate: new Date('2026-12-11T18:00:00Z') };
+  const doDia = new Date('2026-12-11T14:00:00Z');
+
+  it('numerosDoDia, operadoresRecentes e feitoNoPeriodo só contam o trabalho da empresa pedida', async () => {
+    const Z = await criarUsuarioDaEmpresa(db, 'OPERADOR', A); // só trabalha na A
+    // X em A: 1 enviada e 1 guardada hoje + 1 em conferência.
+    const enviadaA = await devolucaoV2Teste(db, { status: 'AGUARDANDO_ANALISE', empresaId: A, criador: gestor, operador: X });
+    const guardadaA = await devolucaoV2Teste(db, { status: 'AGUARDANDO_NF', empresaId: A, criador: gestor, operador: X, gestor });
+    await devolucaoV2Teste(db, { status: 'EM_CONFERENCIA', empresaId: A, criador: gestor, operador: X, fotos: false });
+    // X em B: 2 enviadas e 1 guardada hoje + 1 em conferência.
+    const enviadaB1 = await devolucaoV2Teste(db, { status: 'AGUARDANDO_ANALISE', empresaId: B, criador: gestor, operador: X });
+    const enviadaB2 = await devolucaoV2Teste(db, { status: 'AGUARDANDO_ANALISE', empresaId: B, criador: gestor, operador: X });
+    const guardadaB = await devolucaoV2Teste(db, { status: 'AGUARDANDO_NF', empresaId: B, criador: gestor, operador: X, gestor });
+    await devolucaoV2Teste(db, { status: 'EM_CONFERENCIA', empresaId: B, criador: gestor, operador: X, fotos: false });
+    // Z trabalhou só na A.
+    const zA = await devolucaoV2Teste(db, { status: 'AGUARDANDO_ANALISE', empresaId: A, criador: gestor, operador: Z });
+    for (const d of [enviadaA, enviadaB1, enviadaB2, zA]) await db.update(devolucoes).set({ enviadaAnaliseEm: doDia }).where(eq(devolucoes.id, d.id));
+    for (const d of [guardadaA, guardadaB]) await db.update(devolucoes).set({ enviadaAnaliseEm: doDia, guardadaEm: doDia, conferidaEm: doDia }).where(eq(devolucoes.id, d.id));
+
+    const numsA = await numerosDoDia(db, escA, agoraFixo);
+    expect(numsA.find((n) => n.operadorId === X.id)).toMatchObject({ enviadas: 2, guardadas: 1 }); // A: enviadaA + guardadaA; guardada conta enviada
+    const numsB = await numerosDoDia(db, escB, agoraFixo);
+    expect(numsB.find((n) => n.operadorId === X.id)).toMatchObject({ enviadas: 3, guardadas: 1 });
+    expect(numsB.find((n) => n.operadorId === Z.id)).toBeUndefined();
+
+    const recentesB = await operadoresRecentes(db, escB, agoraFixo);
+    expect(recentesB.filter((o) => o.id === X.id)).toHaveLength(1);
+    expect(recentesB.find((o) => o.id === Z.id)).toBeUndefined();
+
+    const feitoA = await feitoNoPeriodo(db, escA, { ...hojeFixo, pagina: 1 });
+    expect(feitoA.linhas.map((l) => l.id)).toEqual([guardadaA.id]);
+    expect(feitoA.linhas.map((l) => l.id)).not.toContain(guardadaB.id);
+  });
+});

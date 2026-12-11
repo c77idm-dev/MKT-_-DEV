@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useId, useRef, type ReactNode } from 'react';
 import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO } from './estilos';
 
-export type IconeAcao = 'pacote' | 'mais' | 'caminhao' | 'planilha' | 'lixeira' | 'analise' | 'historico' | 'conversa';
+export type IconeAcao = 'pacote' | 'mais' | 'caminhao' | 'planilha' | 'lixeira' | 'analise' | 'historico' | 'conversa' | 'pessoa';
 
 /** Uma linha do menu: quando usar (linha pequena), o nome da ação (negrito) e o destino. */
 export type AcaoFluxo = { href: string; quando: string; rotulo: string; icone: IconeAcao; destaque?: boolean };
@@ -47,6 +47,12 @@ const ICONES: Record<IconeAcao, ReactNode> = {
     </>
   ),
   conversa: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />,
+  pessoa: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </>
+  ),
 };
 
 function Icone({ children, tamanho }: { children: ReactNode; tamanho: number }) {
