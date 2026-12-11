@@ -8,7 +8,19 @@ export const INTERVALO_CHAMADAS_MS = 1000; // 60 chamadas por minuto, uma conta 
 export const LOTE_ANUNCIOS = 20;
 export const POR_PAGINA_SCAN = 100;
 export const POR_PAGINA_MIN_SCAN = 50;
+/** RODANDO sem atualizar a linha há este tempo = a importação parou (a tarefa atualiza a linha a cada lote). */
 export const PARADA_APOS_MS = 30 * 60 * 1000;
+/**
+ * NA_FILA não é parada: a fila roda uma conta por vez e uma conta grande leva mais de 30 min. Só depois deste prazo (6 h)
+ * sem sair da fila a espera conta como parada e um novo pedido passa.
+ */
+export const NA_FILA_PARADA_APOS_MS = 6 * 60 * 60 * 1000;
+
+/** "A importação parou": RODANDO sem atualização há 30 min, ou NA_FILA além do prazo da fila. A mesma regra da trava do pedido. */
+export function estaParada(situacao: string, atualizadaEm: Date, agora: Date): boolean {
+  const prazo = situacao === 'RODANDO' ? PARADA_APOS_MS : situacao === 'NA_FILA' ? NA_FILA_PARADA_APOS_MS : null;
+  return prazo !== null && atualizadaEm.getTime() <= agora.getTime() - prazo;
+}
 /** A "conta" do modo api (uma conta ATIVA só, sem empresa do Bitbrain). */
 export const CONTA_MODO_API = 'api';
 export const STATUS_CATALOGO = ['active', 'paused'] as const;

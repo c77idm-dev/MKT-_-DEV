@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { esquemaAnuncio } from '@/conectores/marketplace/mercadolivre/esquemas';
-import { criarRitmo, produtosDoAnuncio } from './catalogo-dominio';
+import { criarRitmo, estaParada, NA_FILA_PARADA_APOS_MS, PARADA_APOS_MS, produtosDoAnuncio } from './catalogo-dominio';
 
 /** Catálogo do ML (extra): do anúncio (e das variações) aos produtos, um por SKU. */
 function anuncio(m: Record<string, unknown> = {}) {
@@ -69,5 +69,27 @@ describe('criarRitmo', () => {
     agora += 5000;
     await ritmo(); // já passou: sem espera
     expect(esperas).toEqual([700, 1000]);
+  });
+});
+
+describe('estaParada', () => {
+  const T0 = new Date('2026-12-11T10:00:00Z');
+  const depois = (ms: number) => new Date(T0.getTime() + ms);
+
+  it('RODANDO sem atualização há 30 min é parada', () => {
+    expect(estaParada('RODANDO', T0, depois(PARADA_APOS_MS - 1))).toBe(false);
+    expect(estaParada('RODANDO', T0, depois(PARADA_APOS_MS))).toBe(true);
+  });
+
+  it('NA_FILA espera a vez: 40 min não é parada; só além do prazo da fila (6 h)', () => {
+    expect(NA_FILA_PARADA_APOS_MS).toBe(6 * 60 * 60 * 1000);
+    expect(estaParada('NA_FILA', T0, depois(40 * 60_000))).toBe(false);
+    expect(estaParada('NA_FILA', T0, depois(NA_FILA_PARADA_APOS_MS - 1))).toBe(false);
+    expect(estaParada('NA_FILA', T0, depois(NA_FILA_PARADA_APOS_MS))).toBe(true);
+  });
+
+  it('CONCLUIDA e ERRO nunca são paradas', () => {
+    expect(estaParada('CONCLUIDA', T0, depois(10 * NA_FILA_PARADA_APOS_MS))).toBe(false);
+    expect(estaParada('ERRO', T0, depois(10 * NA_FILA_PARADA_APOS_MS))).toBe(false);
   });
 });

@@ -13,7 +13,7 @@ import { gravarEanRepetido, gravarLigacoes, marcarAusentes, type ItemLigacao } f
 import { empresaDaConta } from '@/modules/empresas/contas';
 import type { Fila } from '@/modules/fila/fila';
 import { registrarEvento } from '@/modules/historico/eventos';
-import { CONTA_MODO_API, criarRitmo, INTERVALO_CHAMADAS_MS, PARADA_APOS_MS, produtosDoAnuncio, STATUS_CATALOGO, type ItemDoAnuncio, type SituacaoCatalogo } from './catalogo-dominio';
+import { CONTA_MODO_API, criarRitmo, estaParada, INTERVALO_CHAMADAS_MS, NA_FILA_PARADA_APOS_MS, PARADA_APOS_MS, produtosDoAnuncio, STATUS_CATALOGO, type ItemDoAnuncio, type SituacaoCatalogo } from './catalogo-dominio';
 import { configML } from './config';
 import { contasParaVarrer, marcarContaIndisponivel } from './contas-bitbrain';
 import { criarConectorML } from './fabrica-conector';
@@ -47,7 +47,8 @@ async function contasDaImportacao(db: DbOuTx): Promise<string[]> {
 
 /**
  * A trava, uma função só (o pedido do Gestor e a semanal usam): NA_FILA com os contadores zerados, só se a conta não estiver
- * NA_FILA nem RODANDO (ou se estiver parada há PARADA_APOS_MS). Uma instrução só, então dois pedidos juntos não passam os dois.
+ * NA_FILA nem RODANDO, ou se estiver parada: RODANDO sem atualização há PARADA_APOS_MS, ou NA_FILA há NA_FILA_PARADA_APOS_MS
+ * (a fila roda uma conta por vez: esperar a vez não é parar). Uma instrução só, então dois pedidos juntos não passam os dois.
  */
 async function pedirContas(db: DbOuTx, fila: Fila, contas: string[], pedidaPor: UsuarioSessao | null, agora: Date): Promise<{ pedidas: number; emAndamento: number }> {
   let pedidas = 0;
@@ -55,14 +56,17 @@ async function pedirContas(db: DbOuTx, fila: Fila, contas: string[], pedidaPor: 
   for (const conta of contas) {
     await db.transaction(async (tx) => {
       const zerado = { total: null, lidos: 0, criados: 0, completados: 0, semSku: 0, erros: 0, vinculos: 0, ausentes: 0, semEanRepetido: 0, mensagem: null, iniciadaEm: null, terminadaEm: null };
-      const limite = new Date(agora.getTime() - PARADA_APOS_MS);
+      const limiteRodando = new Date(agora.getTime() - PARADA_APOS_MS).toISOString();
+      const limiteNaFila = new Date(agora.getTime() - NA_FILA_PARADA_APOS_MS).toISOString();
       const [ganhou] = await tx
         .insert(importacoesCatalogoMl)
         .values({ conta, situacao: 'NA_FILA', pedidaEm: agora, pedidaPor: pedidaPor?.id ?? null, atualizadaEm: agora })
         .onConflictDoUpdate({
           target: importacoesCatalogoMl.conta,
           set: { ...zerado, situacao: 'NA_FILA', pedidaEm: agora, pedidaPor: pedidaPor?.id ?? null, atualizadaEm: agora },
-          setWhere: sql`${importacoesCatalogoMl.situacao} not in ('NA_FILA', 'RODANDO') or ${importacoesCatalogoMl.atualizadaEm} <= ${limite.toISOString()}::timestamptz`,
+          setWhere: sql`${importacoesCatalogoMl.situacao} not in ('NA_FILA', 'RODANDO')
+            or (${importacoesCatalogoMl.situacao} = 'RODANDO' and ${importacoesCatalogoMl.atualizadaEm} <= ${limiteRodando}::timestamptz)
+            or (${importacoesCatalogoMl.situacao} = 'NA_FILA' and ${importacoesCatalogoMl.atualizadaEm} <= ${limiteNaFila}::timestamptz)`,
         })
         .returning({ conta: importacoesCatalogoMl.conta });
       if (!ganhou) {
@@ -247,7 +251,7 @@ export async function listarImportacoesCatalogo(db: DbOuTx, agora: Date): Promis
   return contas
     .map((conta) => {
       const l = linhas.get(conta);
-      const parada = !!l && (l.situacao === 'NA_FILA' || l.situacao === 'RODANDO') && l.atualizadaEm.getTime() <= agora.getTime() - PARADA_APOS_MS;
+      const parada = !!l && estaParada(l.situacao, l.atualizadaEm, agora);
       return {
         conta,
         nome: conta === CONTA_MODO_API ? 'Conta do Mercado Livre' : (nomes.get(conta) ?? conta),

@@ -13,7 +13,7 @@ import { contaDiretaTeste, contasFalsasTeste } from '../../../tests/helpers/fabr
 import { ConectorMLMemoria, contaMLTeste, tokensTeste } from '../../../tests/helpers/fabricas-ml';
 import { usarMLDireto, usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
 import { importarCatalogoDaConta, listarImportacoesCatalogo, pedirImportacaoCatalogo, reimportarCatalogos } from './catalogo';
-import { PARADA_APOS_MS } from './catalogo-dominio';
+import { NA_FILA_PARADA_APOS_MS, PARADA_APOS_MS } from './catalogo-dominio';
 
 /** Catálogo do ML por empresa (extra): pedir, importar, semanal. Contra o Bitbrain falso, sem espera entre as chamadas. */
 const { db, sql } = criarDbTeste();
@@ -272,14 +272,23 @@ describe('pedirImportacaoCatalogo e a semanal', () => {
     expect((await listarEventos(db, 'catalogo_ml', 'loja-falsa-1')).map((e) => e.acao)).toEqual(['ml_catalogo_pedido']);
   });
 
-  it('pedir duas vezes: a segunda não enfileira; parada há 30 min libera', async () => {
+  it('pedir duas vezes: a segunda não enfileira; NA_FILA há 40 min ainda espera a vez; além do prazo da fila libera', async () => {
     const gestor = await criarUsuarioTeste(db, 'GESTOR');
     await contasFalsasTeste(db, { recebe: ['loja-falsa-1'] });
     await pedirImportacaoCatalogo(db, fila, gestor, T0);
     expect(await pedirImportacaoCatalogo(db, fila, gestor, new Date(T0.getTime() + 60_000))).toEqual({ pedidas: 0, emAndamento: 1, semContas: false });
+    expect(await pedirImportacaoCatalogo(db, fila, gestor, new Date(T0.getTime() + 40 * 60_000))).toEqual({ pedidas: 0, emAndamento: 1, semContas: false });
     expect(fila.enviadas).toHaveLength(1);
-    expect(await pedirImportacaoCatalogo(db, fila, gestor, new Date(T0.getTime() + PARADA_APOS_MS + 1))).toEqual({ pedidas: 1, emAndamento: 0, semContas: false });
+    expect(await pedirImportacaoCatalogo(db, fila, gestor, new Date(T0.getTime() + NA_FILA_PARADA_APOS_MS + 1))).toEqual({ pedidas: 1, emAndamento: 0, semContas: false });
     expect(fila.enviadas).toHaveLength(2);
+  });
+
+  it('RODANDO sem atualização há 30 min libera um novo pedido', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    await contasFalsasTeste(db, { recebe: ['loja-falsa-1'] });
+    await db.insert(importacoesCatalogoMl).values({ conta: 'loja-falsa-1', situacao: 'RODANDO', pedidaEm: T0, atualizadaEm: T0 });
+    expect(await pedirImportacaoCatalogo(db, fila, gestor, new Date(T0.getTime() + PARADA_APOS_MS - 1000))).toEqual({ pedidas: 0, emAndamento: 1, semContas: false });
+    expect(await pedirImportacaoCatalogo(db, fila, gestor, new Date(T0.getTime() + PARADA_APOS_MS + 1))).toEqual({ pedidas: 1, emAndamento: 0, semContas: false });
   });
 
   it('semanal: só contas já importadas e ainda marcadas; NA_FILA ou RODANDO não ganha outra tarefa', async () => {
@@ -294,6 +303,15 @@ describe('pedirImportacaoCatalogo e a semanal', () => {
     await db.update(contasBitbrain).set({ recebeDevolucoes: false }).where(eq(contasBitbrain.empresa, 'loja-falsa-1'));
     await db.update(importacoesCatalogoMl).set({ situacao: 'CONCLUIDA' });
     expect(await reimportarCatalogos(db, fila, new Date(T1.getTime() + 1000))).toBe(1);
+  });
+
+  it('listarImportacoesCatalogo: NA_FILA há 40 min continua na fila (a fila roda uma conta por vez); além do prazo da fila vem como parada', async () => {
+    await contasFalsasTeste(db, { recebe: ['loja-falsa-1'] });
+    await db.insert(importacoesCatalogoMl).values({ conta: 'loja-falsa-1', situacao: 'NA_FILA', pedidaEm: T0, atualizadaEm: T0 });
+    const aos40 = await listarImportacoesCatalogo(db, new Date(T0.getTime() + 40 * 60_000));
+    expect(aos40.map((l) => [l.situacao, l.parada, l.mensagem])).toEqual([['NA_FILA', false, null]]);
+    const depois = await listarImportacoesCatalogo(db, new Date(T0.getTime() + NA_FILA_PARADA_APOS_MS + 1));
+    expect(depois.map((l) => [l.situacao, l.parada, l.mensagem])).toEqual([['NA_FILA', true, 'A importação parou. Toque em Importar de novo.']]);
   });
 
   it('listarImportacoesCatalogo: conta sem linha vem como nunca importada; RODANDO parada há 30 min vem como parada', async () => {
