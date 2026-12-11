@@ -56,8 +56,14 @@ test('o Gestor vê as seções, decide pelo cartão, baixa o dossiê e separa Re
 
   // Decidida e editada depois: Revisar. Decidida sem edição: Esperando o operador.
   await expect(cartao(page, 'Revisar', revisar.codigo)).toBeVisible();
+  // A região Decidir contém a sub-lista Revisar: a editada não pode estar na lista "Para decidir" (a primeira).
+  const listaParaDecidir = page.getByTestId('lista-para-decidir');
+  await expect(listaParaDecidir.getByRole('listitem').filter({ hasText: paraDecidir.codigo })).toBeVisible();
+  await expect(listaParaDecidir.getByRole('listitem').filter({ hasText: revisar.codigo })).toHaveCount(0);
   await expect(cartao(page, 'Esperando o operador', revisar.codigo)).toHaveCount(0);
   await expect(cartao(page, 'Esperando o operador', esperando.codigo)).toBeVisible();
+  // Quem decidiu aparece no cartão (a fábrica grava a Gestora Teste como quem decidiu).
+  await expect(cartao(page, 'Esperando o operador', esperando.codigo)).toContainText(`decidida por ${USUARIOS_E2E.gestor.nome}`);
   await expect(cartao(page, 'Revisar', esperando.codigo)).toHaveCount(0);
   await semRolagemLateral(page);
 

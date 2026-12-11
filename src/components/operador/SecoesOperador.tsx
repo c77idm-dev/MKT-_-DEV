@@ -48,9 +48,13 @@ export function Secao({ id, titulo, children, extra }: { id: string; titulo: str
   );
 }
 
-function Lista({ vazio, children, quantos }: { vazio: string; children: ReactNode; quantos: number }) {
+function Lista({ vazio, children, quantos, testId }: { vazio: string; children: ReactNode; quantos: number; testId?: string }) {
   if (quantos === 0) return <p className={VAZIO}>{vazio}</p>;
-  return <ul className="flex flex-col gap-2">{children}</ul>;
+  return (
+    <ul data-testid={testId} className="flex flex-col gap-2">
+      {children}
+    </ul>
+  );
 }
 
 function Codigo({ tipo, codigo }: { tipo: 'DEVOLUCAO' | 'RETIRADA'; codigo: string }) {
@@ -118,7 +122,7 @@ function CartaoAnaliseOperador({ c, agora, modo, hrefDecidir }: { c: CartaoFilaA
       </span>
       <span className="text-xs text-texto-2 [overflow-wrap:anywhere]">
         Enviada por {c.enviadaPorNome ?? '—'} {haQuanto(c.enviadaAnaliseEm, agora)}
-        {modo !== 'decidir' && ` · decidida ${haQuanto(c.analisadaEm, agora)}`}
+        {modo !== 'decidir' && ` · decidida ${c.analisadaPorNome ? `por ${c.analisadaPorNome} ` : ''}${haQuanto(c.analisadaEm, agora)}`}
       </span>
       {modo !== 'esperando' && (
         <div className="flex flex-col gap-2 pt-1 md:flex-row md:items-start">
@@ -147,7 +151,7 @@ export function SecaoDecidir({
 }) {
   return (
     <Secao id={ANCORA.decidir} titulo="Decidir">
-      <Lista vazio="Nada esperando a sua decisão." quantos={paraDecidir.length}>
+      <Lista vazio="Nada esperando a sua decisão." quantos={paraDecidir.length} testId="lista-para-decidir">
         {paraDecidir.map((c) => (
           <CartaoAnaliseOperador key={`${c.tipo}-${c.id}`} c={c} agora={agora} modo="decidir" hrefDecidir={hrefDecidir(c.codigo)} />
         ))}

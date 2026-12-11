@@ -26,6 +26,9 @@ export type CartaoAnalise = {
   enviadaPorId: string | null;
   enviadaPorNome: string | null;
   analisadaEm: Date | null;
+  /** (extra) Quem decidiu (o Gestor), para o cartão "Esperando o operador" da aba Operador. */
+  analisadaPorId: string | null;
+  analisadaPorNome: string | null;
   /** Descrição do produto da 1.ª unidade (ou o SKU, fora do cadastro). */
   produto: string | null;
   unidades: number;
@@ -58,6 +61,8 @@ const TIPOS_V2_SQL = sql.join(
 
 async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoAnalise[]> {
   const enviou = alias(usuarios, 'enviou');
+  // (extra) Quem decidiu: outro apelido da mesma tabela, na mesma consulta do escopo.
+  const decidido = alias(usuarios, 'decidiu');
   const linhas = await db
     .select({
       id: devolucoes.id,
@@ -69,6 +74,8 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
       enviadaPorId: devolucoes.enviadaAnalisePor,
       enviadaPorNome: enviou.nome,
       analisadaEm: devolucoes.analisadaEm,
+      analisadaPorId: devolucoes.analisadaPor,
+      analisadaPorNome: decidido.nome,
       analiseObservacao: devolucoes.analiseObservacao,
       editadaAposDecisaoEm: devolucoes.editadaAposDecisaoEm,
       dadosVersao: devolucoes.dadosVersao,
@@ -87,6 +94,7 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
     })
     .from(devolucoes)
     .leftJoin(enviou, eq(enviou.id, devolucoes.enviadaAnalisePor))
+    .leftJoin(decidido, eq(decidido.id, devolucoes.analisadaPor))
     .where(and(devolucaoNoEscopo(escopo), inArray(devolucoes.status, STATUS_DA_FILA)));
   return linhas.map((l) => {
     const decidida = l.status === 'AGUARDANDO_GUARDAR';
@@ -101,6 +109,8 @@ async function cartoes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<CartaoA
       enviadaPorId: l.enviadaPorId,
       enviadaPorNome: l.enviadaPorNome,
       analisadaEm: l.analisadaEm,
+      analisadaPorId: l.analisadaPorId,
+      analisadaPorNome: l.analisadaPorNome,
       produto: l.produto,
       unidades: l.unidades,
       fotosProntas: l.fotosProntas,
