@@ -22,8 +22,9 @@ export default async function PaginaProdutos({ searchParams }: { searchParams: P
   const salvo = primeiroValor(parametros.salvo);
   const db = obterDb();
   // (extra, catálogo do ML por empresa) O filtro só aceita empresa que o usuário vê; outra volta a "Todas".
-  const empresaId = await empresaDoFiltro(db, usuario, primeiroValor(parametros.empresa));
+  // Uma busca só por visita: a lista do filtro também valida a empresa pedida.
   const empresasDoFiltro = await empresasComAnuncio(db, usuario);
+  const empresaId = empresaDoFiltro(empresasDoFiltro, primeiroValor(parametros.empresa));
   const { linhas, total } = await listarProdutos(db, { busca, pagina, empresaId: empresaId ?? undefined });
   const empresasPorProduto = await empresasDoProduto(db, usuario, linhas.map((l) => l.id));
   const hrefDaPagina = (p: number) =>

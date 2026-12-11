@@ -89,10 +89,13 @@ export async function empresasComAnuncio(db: DbOuTx, usuario: UsuarioSessao): Pr
     .orderBy(asc(empresas.nome));
 }
 
-/** Se o usuário pode filtrar por esta empresa (ela está entre as do filtro). */
-export async function empresaDoFiltro(db: DbOuTx, usuario: UsuarioSessao, empresaId: string | undefined): Promise<string | null> {
+/**
+ * Se o usuário pode filtrar por esta empresa: ela tem de estar entre as do filtro, a lista de `empresasComAnuncio` que a
+ * página já carregou (não busca de novo). Outra empresa, ou nenhuma, volta a "Todas" (null).
+ */
+export function empresaDoFiltro(doFiltro: readonly { id: string }[], empresaId: string | undefined): string | null {
   if (!empresaId) return null;
-  return (await empresasComAnuncio(db, usuario)).find((e) => e.id === empresaId)?.id ?? null;
+  return doFiltro.find((e) => e.id === empresaId)?.id ?? null;
 }
 
 export type ConflitoEanGravar = { sku: string; skuDono: string; ean: string; titulo: string; tituloDono: string };
