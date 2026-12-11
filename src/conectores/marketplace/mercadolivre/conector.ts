@@ -1,9 +1,10 @@
 import type { DevolucaoExterna, ResultadoConferencia } from '../tipos';
-import type { ClienteML } from './cliente';
+import { ErroML, type ClienteML } from './cliente';
 import { formatarDataML } from './datas';
 import { ehRecusaDefinitiva, ErroMotivoIndisponivel, logErroML } from './erros';
-import { esquemaArquivoEnviado, esquemaBuscaReclamacoes, esquemaDevolucao, esquemaMotivos, esquemaNotaVenda, esquemaPedido, esquemaReclamacao } from './esquemas';
+import { esquemaAnuncio, esquemaArquivoEnviado, esquemaBuscaAnuncios, esquemaBuscaReclamacoes, esquemaLoteAnuncios, esquemaDevolucao, esquemaMotivos, esquemaNotaVenda, esquemaPedido, esquemaReclamacao } from './esquemas';
 import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, temDevolucao, textoMotivoReclamacao, vendasDosPedidos } from './mapeamento';
+import type { AnuncioJson } from './esquemas';
 import type { ConectorMercadoLivre, DadosDevolucaoML, ReclamacaoAtualizada, VendaML } from './tipos';
 
 /** Spec §7.2: `limit` no máximo 100 e `offset + limit` abaixo de 10000. */
@@ -18,6 +19,33 @@ export class ErroReclamacaoSemDevolucao extends Error {
     super(`A reclamação ${reclamacaoId} do Mercado Livre não tem devolução.`);
     this.name = 'ErroReclamacaoSemDevolucao';
     this.reclamacaoId = reclamacaoId;
+  }
+}
+
+/** Catálogo do ML (extra): a busca scan passou da trava de páginas sem chegar ao fim (scroll sem fim). */
+export class ErroBuscaSemFim extends Error {
+  constructor() {
+    super('A busca dos anúncios do Mercado Livre não chegou ao fim.');
+    this.name = 'ErroBuscaSemFim';
+  }
+}
+
+/** Lote do `/items/bulk`: o contrato aceita de 1 a 20 ids. */
+export const MAXIMO_POR_LOTE = 20;
+const CAMPOS_LOTE = ['body.id', 'body.title', 'body.status', 'body.pictures', 'body.secure_thumbnail', 'body.attributes', 'body.variations', 'body.seller_custom_field'];
+/** 50 é o menor tamanho de página da doc do scan; a trava de páginas conta com ele. */
+const POR_PAGINA_MIN_SCAN = 50;
+
+/**
+ * Catálogo do ML (extra): o cliente direto guarda o caminho COM a query em ErroML (scroll_id e ids), e o log o imprime.
+ * Quem lê catálogo relança o erro sem a query, nos dois transportes.
+ */
+async function semQueryNoErro<T>(leitura: () => Promise<T>): Promise<T> {
+  try {
+    return await leitura();
+  } catch (erro) {
+    if (erro instanceof ErroML && erro.caminho.includes('?')) throw new ErroML(erro.status, erro.corpo, erro.caminho.split('?')[0], erro.empresa);
+    throw erro;
   }
 }
 
@@ -85,6 +113,47 @@ export class ConectorML implements ConectorMercadoLivre {
     const envioVendaId = idEnvioDaVenda(pedidos);
     const envioVenda = envioVendaId ? await this.opcional(`/shipments/${encodeURIComponent(envioVendaId)}`, NOVO_FORMATO) : null;
     return mapearReclamacao({ reclamacao, devolucao, pedidos, anuncios, envio, reputacao, revisoes, envioVenda });
+  }
+
+  /**
+   * Catálogo do ML (extra): os ids dos anúncios `active` ou `paused` do vendedor pela busca `scan`. Esgota o scroll só com
+   * buscas, sem outra chamada no meio (o scroll_id vence em 5 min); as páginas seguintes repetem search_type e status, com o
+   * scroll_id e SEM limit. Termina em `results` vazio ou `scroll_id` nulo (não pára por ter chegado ao total).
+   */
+  async buscarAnunciosDaConta(status: 'active' | 'paused'): Promise<{ ids: string[]; total: number }> {
+    return semQueryNoErro(async () => {
+      const base = `/users/${encodeURIComponent(this.sellerId)}/items/search?search_type=scan`;
+      const ids = new Set<string>();
+      let caminho = `${base}&limit=100&status=${status}`;
+      let total = 0;
+      for (let pagina = 1; ; pagina++) {
+        const lida = analisar(esquemaBuscaAnuncios, await this.cliente.get(caminho), 'busca de anúncios');
+        if (pagina === 1) total = lida.paging.total;
+        for (const id of lida.results) ids.add(id);
+        if (lida.results.length === 0 || lida.scroll_id === null) return { ids: [...ids], total };
+        if (pagina >= Math.ceil(total / POR_PAGINA_MIN_SCAN) + 2) throw new ErroBuscaSemFim();
+        caminho = `${base}&status=${status}&scroll_id=${encodeURIComponent(lida.scroll_id)}`;
+      }
+    });
+  }
+
+  /** Catálogo do ML (extra): até 20 anúncios de uma vez (`/items/bulk`). `status_code` (ou `code`) diferente de 200 conta em falhas. */
+  async lerAnunciosEmLote(pedidos: string[]): Promise<{ anuncios: AnuncioJson[]; falhas: number }> {
+    const ids = [...new Set(pedidos)];
+    if (ids.length > MAXIMO_POR_LOTE) throw new Error(`Lote de anúncios com mais de ${MAXIMO_POR_LOTE} ids.`);
+    if (ids.length === 0) return { anuncios: [], falhas: 0 };
+    return semQueryNoErro(async () => {
+      const resposta = await this.cliente.get(`/items/bulk?ids=${ids.join(',')}&include_attributes=all&attributes=${CAMPOS_LOTE.join(',')}`);
+      const lote = analisar(esquemaLoteAnuncios, resposta, 'lote de anúncios');
+      const anuncios: AnuncioJson[] = [];
+      let falhas = 0;
+      for (const l of lote) {
+        const corpo = l.status_code === 200 || (l.status_code === undefined && l.code === 200) ? esquemaAnuncio.safeParse(l.body) : null;
+        if (corpo?.success) anuncios.push(corpo.data);
+        else falhas++;
+      }
+      return { anuncios, falhas };
+    });
   }
 
   async obter(reclamacaoId: string): Promise<DevolucaoExterna> {

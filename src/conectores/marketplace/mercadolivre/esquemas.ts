@@ -140,6 +140,21 @@ export const esquemaAnuncio = z.looseObject({
 });
 export type AnuncioJson = z.output<typeof esquemaAnuncio>;
 
+/** Catálogo do ML (extra): a busca `scan` dos anúncios do vendedor. O `scroll_id` vem nulo no fim. */
+export const esquemaBuscaAnuncios = z.looseObject({
+  results: z.array(z.string()),
+  paging: z.looseObject({ total: z.number().int().nonnegative() }),
+  scroll_id: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? null),
+});
+
+/** Catálogo do ML (extra): `/items/bulk` responde uma lista de { id, status_code (ou `code`, formato antigo), body }. */
+export const esquemaLoteAnuncios = z.array(
+  z.looseObject({ id: z.string().optional(), status_code: z.number().optional(), code: z.number().optional(), body: z.unknown() }),
+);
+
 export const esquemaEnvio = z.looseObject({
   id,
   status: textoOuNulo,

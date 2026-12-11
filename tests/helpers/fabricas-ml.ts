@@ -148,6 +148,15 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
     return this.vendas.get(pedidoId) ?? null;
   }
 
+  /** (extra, catálogo do ML) Não usado pelos testes que usam este conector; os do catálogo usam o falso. */
+  async buscarAnunciosDaConta(): Promise<{ ids: string[]; total: number }> {
+    return { ids: [], total: 0 };
+  }
+
+  async lerAnunciosEmLote(): Promise<{ anuncios: never[]; falhas: number }> {
+    return { anuncios: [], falhas: 0 };
+  }
+
   async obter(reclamacaoId: string): Promise<DevolucaoExterna> {
     const dados = await this.obterReclamacao(reclamacaoId);
     if (!dados.devolucao) throw new ErroReclamacaoSemDevolucao(reclamacaoId);

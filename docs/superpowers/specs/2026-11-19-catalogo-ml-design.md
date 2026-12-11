@@ -251,3 +251,10 @@ Sem `SELLER_SKU` na variação nem no anúncio (e sem `seller_custom_field`), **
 - **D3.** Importar só as contas marcadas em Configurações (como hoje), ou todas as contas disponíveis, mesmo as que não recebem devoluções (ex.: HOW)?
 - **D4.** GTIN repetido entre SKUs (variações, kits): manter "o primeiro SKU lido fica com o EAN" ou não gravar EAN ambíguo? A segunda opção deixa a conferência por EAN sem achar o produto e obriga o SKU.
 - **D5.** Anúncio ausente: tudo bem só esconder o chip da empresa, ou quer um aviso na ficha do produto ("não está mais anunciado na empresa X")?
+
+**Respostas às dúvidas (decisão do controlador em 11/12, a confirmar com o dono):**
+- **D1:** só a contagem "N anúncios sem SKU" no resumo; sem lista e sem guardar ids.
+- **D2:** o título não acompanha o ML; vale a regra de hoje (descrição só na criação). Sem coluna nova.
+- **D3:** só as contas marcadas em "recebe devoluções" (`contasParaVarrer`).
+- **D4:** vale o `eanLivre` de hoje (o primeiro SKU lido fica com o EAN; o seguinte entra sem EAN); a E22 não muda. O resumo ganha o contador `sem_ean_repetido` e mostra "{n} produtos sem EAN por código repetido" (extra), para o dono ver o tamanho do caso.
+- **D5:** o anúncio ausente só tira o chip da empresa; sem aviso na ficha.

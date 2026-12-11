@@ -1,5 +1,6 @@
 import type { AfetaReputacao, CondicaoTriagem, SituacaoDinheiro } from '@/modules/mercado-livre/dominio';
 import type { DevolucaoExterna, MarketplaceConnector } from '../tipos';
+import type { AnuncioJson } from './esquemas';
 
 /** Os 5 extras (integração Bitbrain §4.5). Nulo = o ML não informou. */
 export type ExtrasML = {
@@ -90,6 +91,10 @@ export interface ConectorMercadoLivre extends MarketplaceConnector {
    * e erro de rede lançam (quem chama decide).
    */
   obterVenda(pedidoId: string): Promise<VendaML | null>;
+  /** (extra, catálogo do ML) Ids dos anúncios `active` ou `paused` do vendedor (busca scan, esgotada até o fim). */
+  buscarAnunciosDaConta(status: 'active' | 'paused'): Promise<{ ids: string[]; total: number }>;
+  /** (extra, catálogo do ML) Lê até 20 anúncios de uma vez; o que o ML não devolve com 200 conta em `falhas`. */
+  lerAnunciosEmLote(ids: string[]): Promise<{ anuncios: AnuncioJson[]; falhas: number }>;
 }
 
 export function ehConectorML(c: MarketplaceConnector | null): c is ConectorMercadoLivre {
