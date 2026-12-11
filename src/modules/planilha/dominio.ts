@@ -49,28 +49,33 @@ export function ehSituacaoPlanilha(texto: string): texto is SituacaoPlanilha {
 }
 
 /**
- * Os 3 cartões do topo. Todo status cai em UM grupo, então Pendentes + Em andamento + Concluídas = Total.
+ * Os 4 cartões de grupo do topo. Todo status cai em UM grupo, então Pendentes + Em andamento + Concluídas + Canceladas e
+ * extraviadas = Total.
  * - Pendentes: ainda não chegou ou chegou e ninguém começou a conferir (inclui "No CD do marketplace", que espera voltar);
  * - Em andamento: conferência em curso ou já conferida esperando a NF; a retirada Aberta (já chegou, em conferência);
- * - Concluídas: o que terminou. Inclui Cancelada e Extraviada (encerradas, sem nada mais a fazer); o selo da linha
- *   diferencia. A retirada Conferida também.
+ * - Concluídas: o que terminou de verdade: a devolução Concluída e a retirada Conferida;
+ * - (extra, pedido do Nathan em 11/12/2026) Canceladas e extraviadas: encerradas sem resolver. Antes caíam em "Concluídas"
+ *   e pareciam resolvidas. Só muda o agrupamento da Planilha; a regra das devoluções é a mesma.
  */
-export const GRUPOS = ['PENDENTES', 'EM_ANDAMENTO', 'CONCLUIDAS'] as const;
+export const GRUPOS = ['PENDENTES', 'EM_ANDAMENTO', 'CONCLUIDAS', 'CANCELADAS'] as const;
 export type Grupo = (typeof GRUPOS)[number];
 export const ROTULO_GRUPO: Record<Grupo, string> = {
   PENDENTES: 'Pendentes',
   EM_ANDAMENTO: 'Em andamento',
   CONCLUIDAS: 'Concluídas',
+  CANCELADAS: 'Canceladas e extraviadas',
 };
 export const GRUPO_NA_URL: Record<Grupo, string> = {
   PENDENTES: 'pendentes',
   EM_ANDAMENTO: 'andamento',
   CONCLUIDAS: 'concluidas',
+  CANCELADAS: 'canceladas',
 };
 export const DICA_GRUPO: Record<Grupo, string> = {
   PENDENTES: 'Pendente de chegada, aguardando conferência e no CD do marketplace',
   EM_ANDAMENTO: 'Em conferência, aguardando NF e retiradas abertas, aguardando o Gestor ou para guardar',
-  CONCLUIDAS: 'Concluídas, canceladas, extraviadas e retiradas conferidas',
+  CONCLUIDAS: 'Concluídas e retiradas conferidas',
+  CANCELADAS: 'Devoluções canceladas ou extraviadas: encerradas sem resolver',
 };
 
 export const GRUPO_DA_SITUACAO: Record<SituacaoPlanilha, Grupo> = {
@@ -85,8 +90,8 @@ export const GRUPO_DA_SITUACAO: Record<SituacaoPlanilha, Grupo> = {
   RF_AGUARDANDO_ANALISE: 'EM_ANDAMENTO',
   RF_AGUARDANDO_GUARDAR: 'EM_ANDAMENTO',
   CONCLUIDA: 'CONCLUIDAS',
-  CANCELADA: 'CONCLUIDAS',
-  EXTRAVIADA: 'CONCLUIDAS',
+  CANCELADA: 'CANCELADAS',
+  EXTRAVIADA: 'CANCELADAS',
   RF_CONFERIDA: 'CONCLUIDAS',
 };
 

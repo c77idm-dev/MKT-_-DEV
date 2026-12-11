@@ -24,6 +24,7 @@ import type { ResultadoAcaoRetirada } from './acoes';
 import { EtiquetaAmarela, type AcoesEtiquetaAmarela } from './EtiquetaAmarela';
 import { ItemRetiradaV2 } from './ItemRetiradaV2';
 import { PainelFotosItem } from './PainelFotosItem';
+import { AVISO_RETIRADA_FLUXO_NOVO } from '../aviso';
 
 export type AcoesRetiradaV2 = {
   bipar: (retiradaId: string, ean: string, descricao: string | null, escolhidoId?: string) => Promise<ResultadoAcaoRetirada>;
@@ -356,7 +357,7 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
         </p>
       )}
       {aberta && (
-        <p className={`${ALERTA_ATENCAO} text-[15px] font-semibold lg:col-span-2`}>Isto não é devolução. Bipe os itens, fotografe e envie para o Gestor analisar.</p>
+        <p className={`${ALERTA_ATENCAO} text-[15px] font-semibold lg:col-span-2`}>{AVISO_RETIRADA_FLUXO_NOVO}</p>
       )}
       {modo === 'aguardando' && (
         <p className="rounded-lg bg-destaque-suave px-3 py-2 text-sm font-medium text-destaque lg:col-span-2">

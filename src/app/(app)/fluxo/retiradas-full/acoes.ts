@@ -12,7 +12,7 @@ import { criarRetirada } from '@/modules/retiradas/retiradas';
 export type EstadoNovaRetirada = { erro: string | null };
 
 /**
- * Abre a retirada do Full (melhoria 3) pelo "Do armazém do ML (Full)" da pergunta "De onde veio este pacote?" da
+ * Abre a retirada do Full (melhoria 3) pelo "É retirada do Full" da pergunta "De onde veio este pacote?" da
  * Bancada (E29) ou pelo atalho "Retirada do Full". A mesma etiqueta com uma retirada aberta volta para ela.
  */
 export async function criarRetiradaAcao(_anterior: EstadoNovaRetirada, dados: FormData): Promise<EstadoNovaRetirada> {

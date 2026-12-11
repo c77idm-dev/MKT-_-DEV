@@ -102,7 +102,7 @@ test('"Próximo pacote" limpa a tela e volta ao campo', async ({ page }, testInf
   if (testInfo.project.name === 'computador') await expect(campo).toBeFocused();
 });
 
-test('código desconhecido: "De onde veio este pacote?"; "Do armazém do ML (Full)" abre a retirada e "Devolução de cliente" > "Não sei" cria a não identificada', async ({
+test('código desconhecido: "De onde veio este pacote?"; "É retirada do Full" abre a retirada e "Devolução de cliente" > "Não sei" cria a não identificada', async ({
   page,
 }) => {
   const etiqueta = codigoUnico('FULLB');
@@ -113,7 +113,7 @@ test('código desconhecido: "De onde veio este pacote?"; "Do armazém do ML (Ful
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
   const pergunta = page.getByRole('region', { name: 'De onde veio este pacote?' });
   await expect(pergunta).toContainText(etiqueta);
-  const full = pergunta.getByRole('button', { name: 'Do armazém do ML (Full)' });
+  const full = pergunta.getByRole('button', { name: 'É retirada do Full' });
   const cliente = pergunta.getByRole('button', { name: 'Devolução de cliente' });
   await expect(full).toHaveAccessibleDescription("remetente MELI e 'Ret. ID' na etiqueta");
   await expect(cliente).toHaveAccessibleDescription('escolha o marketplace a seguir');
@@ -180,7 +180,7 @@ test('(Apagadas) o rastreio de uma devolução apagada dá "De onde veio este pa
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
   const pergunta = page.getByRole('region', { name: 'De onde veio este pacote?' });
   await expect(pergunta).toContainText(rastreio);
-  await expect(pergunta.getByRole('button', { name: 'Do armazém do ML (Full)' })).toBeVisible();
+  await expect(pergunta.getByRole('button', { name: 'É retirada do Full' })).toBeVisible();
   await expect(pergunta.getByRole('button', { name: 'Devolução de cliente' })).toBeVisible();
   await expect(page.getByTestId('cartao-resultado')).toHaveCount(0);
   await semRolagemLateral(page);

@@ -8,6 +8,8 @@ const CARTOES: [string, string][] = [
   ['Mercado Livre', '/configuracoes/mercado-livre'],
   ['Fiscal', '/configuracoes/fiscal'],
   ['Falhas', '/configuracoes/falhas'],
+  // (extra, 11/12) Sem o Quadro no computador, o Gestor abre a etapa 4 por aqui.
+  ['Destinação Fiscal e Estoque', '/fluxo/etapa/4'],
 ];
 
 test('o Gestor vê os cartões das Configurações; a área Mercado Livre é a tela real (Fase 3)', async ({ page }) => {

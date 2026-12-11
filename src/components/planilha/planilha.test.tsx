@@ -19,7 +19,7 @@ afterEach(() => {
   empurrar.mockClear();
 });
 
-const CONTAGEM = { PENDENTES: 3, EM_ANDAMENTO: 2, CONCLUIDAS: 5, total: 10 };
+const CONTAGEM = { PENDENTES: 3, EM_ANDAMENTO: 2, CONCLUIDAS: 5, CANCELADAS: 4, total: 14 };
 const LINHA: LinhaPlanilha = {
   tipo: 'DEVOLUCAO',
   codigo: 'DEV-000012',
@@ -36,10 +36,14 @@ const LINHA: LinhaPlanilha = {
 };
 
 describe('CartoesPlanilha (E33)', () => {
-  it('mostra os 4 cartões como links; o ativo fica marcado e um novo toque nele limpa o filtro', () => {
+  it('mostra os 5 cartões como links; o ativo fica marcado e um novo toque nele limpa o filtro', () => {
     render(<CartoesPlanilha atual={lerParametrosPlanilha({ grupo: 'andamento', q: 'x' })} contagem={CONTAGEM} />);
     const links = within(screen.getByRole('list', { name: 'Resumo por situação' })).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Total10', 'Pendentes3', 'Em andamento2', 'Concluídas5']);
+    expect(links.map((l) => l.textContent)).toEqual(['Total14', 'Pendentes3', 'Em andamento2', 'Concluídas5', 'Canceladas e extraviadas4']);
+    // (extra, 11/12) O cartão novo filtra pelo seu grupo e tem a dica própria.
+    expect(links[4].getAttribute('href')).toBe('/fluxo?grupo=canceladas&q=x');
+    expect(links[4].getAttribute('title')).toBe('Devoluções canceladas ou extraviadas: encerradas sem resolver');
+    expect(links[3].getAttribute('title')).toBe('Concluídas e retiradas conferidas');
     expect(links[2].getAttribute('aria-current')).toBe('true');
     expect(links[2].getAttribute('href')).toBe('/fluxo?q=x');
     expect(links[1].getAttribute('href')).toBe('/fluxo?grupo=pendentes&q=x');
@@ -250,11 +254,13 @@ describe('Visual da entrada do Gestor (E34 D)', () => {
   it('os cartões trazem o número colorido e o ícone à direita, e continuam links com o mesmo nome', () => {
     render(<CartoesPlanilha atual={lerParametrosPlanilha({ grupo: 'andamento' })} contagem={CONTAGEM} />);
     const lista = screen.getByRole('list', { name: 'Resumo por situação' });
-    expect(within(lista).getAllByRole('link').map((l) => l.textContent)).toEqual(['Total10', 'Pendentes3', 'Em andamento2', 'Concluídas5']);
-    expect(lista.querySelectorAll('svg[aria-hidden="true"]').length).toBe(4);
+    expect(within(lista).getAllByRole('link').map((l) => l.textContent)).toEqual(['Total14', 'Pendentes3', 'Em andamento2', 'Concluídas5', 'Canceladas e extraviadas4']);
+    expect(lista.querySelectorAll('svg[aria-hidden="true"]').length).toBe(5);
     expect(screen.getByText('3').className).toContain('text-atencao');
     expect(screen.getByText('2').className).toContain('text-info');
     expect(screen.getByText('5').className).toContain('text-bom');
+    // (extra, 11/12) Canceladas e extraviadas: vermelho do erro, não o verde de "bom".
+    expect(screen.getByText('4').className).toContain('text-erro');
     expect(screen.getByRole('link', { name: /^Em andamento/ }).className).toContain('ring-destaque');
   });
 

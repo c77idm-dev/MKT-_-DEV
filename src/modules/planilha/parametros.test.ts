@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contarFiltros, lerParametrosPlanilha, lerVisao, urlPlanilha } from './parametros';
+import { contarFiltros, lerParametrosPlanilha, urlPlanilha, urlSemVisao } from './parametros';
 
 describe('lerParametrosPlanilha (E33)', () => {
   it('sem nada na URL: padrões', () => {
@@ -84,10 +84,13 @@ describe('lerParametrosPlanilha (E33)', () => {
     expect([p.de, p.ate]).toEqual(['2026-12-01', '2026-12-10']);
   });
 
-  it('visão: planilha por padrão; ?visao=quadro abre o quadro', () => {
-    expect(lerVisao({})).toBe('planilha');
-    expect(lerVisao({ visao: 'quadro' })).toBe('quadro');
-    expect(lerVisao({ visao: 'qualquer' })).toBe('planilha');
+  it('(extra, 11/12) o Quadro saiu: ?visao= vai para o mesmo endereço sem ele, com os filtros intactos', () => {
+    expect(urlSemVisao({})).toBeNull();
+    expect(urlSemVisao({ q: 'abc' })).toBeNull();
+    expect(urlSemVisao({ visao: 'quadro' })).toBe('/fluxo');
+    expect(urlSemVisao({ visao: 'planilha' })).toBe('/fluxo');
+    expect(urlSemVisao({ q: 'abc', tipo: 'retirada', visao: 'quadro' })).toBe('/fluxo?q=abc&tipo=retirada');
+    expect(urlSemVisao({ visao: ['quadro', 'x'], empresa: 'e1', etapa: ['2', '3'] })).toBe('/fluxo?empresa=e1&etapa=2&etapa=3');
   });
 });
 
