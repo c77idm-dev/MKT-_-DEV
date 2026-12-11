@@ -60,6 +60,11 @@ export function corpoRevisaoComProblema(r: Extract<ResultadoConferencia, { tipo:
  * O MarketplaceConnector do Mercado Livre (contrato §5.3). `obter` e `obterReclamacao` recebem o claim_id;
  * `enviarResultadoConferencia` recebe o return_id (decisão 1 do plano).
  */
+/** Recusa da rota do Bitbrain por caminho fora da lista (ErroBitbrain 'caminho'). Pelo nome, para não importar o cliente do Bitbrain aqui. */
+function rotaRecusouOCaminho(erro: unknown): boolean {
+  return erro instanceof Error && erro.name === 'ErroBitbrain' && (erro as { motivo?: unknown }).motivo === 'caminho';
+}
+
 export class ConectorML implements ConectorMercadoLivre {
   readonly canal = 'MERCADO_LIVRE' as const;
   readonly sellerId: string;
@@ -81,6 +86,21 @@ export class ConectorML implements ConectorMercadoLivre {
     }
   }
 
+  /**
+   * Anúncio de um item da devolução. include_attributes=all: sem ele a variação não traz `attributes` (SELLER_SKU, GTIN).
+   * (extra) Se a rota do Bitbrain recusar o parâmetro (403 "caminho não permitido", adendo não publicado), relê sem ele:
+   * a sincronização das devoluções não pode parar por causa de um dado a mais.
+   */
+  private async anuncioDaDevolucao(item: string): Promise<unknown> {
+    const caminho = `/items/${encodeURIComponent(item)}`;
+    try {
+      return await this.opcional(`${caminho}?include_attributes=all`);
+    } catch (erro) {
+      if (!rotaRecusouOCaminho(erro)) throw erro;
+      return this.opcional(caminho);
+    }
+  }
+
   async obterReclamacao(reclamacaoId: string): Promise<DadosDevolucaoML> {
     const id = encodeURIComponent(reclamacaoId);
     const reclamacao = await this.cliente.get(`/post-purchase/v1/claims/${id}`);
@@ -99,8 +119,7 @@ export class ConectorML implements ConectorMercadoLivre {
     }
     const anuncios: unknown[] = [];
     for (const item of new Set(d.orders.flatMap((o) => (o.item_id ? [o.item_id] : [])))) {
-      // include_attributes=all: sem ele a variação não traz `attributes` (SELLER_SKU, GTIN). A rota do Bitbrain aceita (caminho 8).
-      const a = await this.opcional(`/items/${encodeURIComponent(item)}?include_attributes=all`);
+      const a = await this.anuncioDaDevolucao(item);
       if (a !== null) anuncios.push(a);
     }
     const envioDevolucao = escolherEnvio(d);
