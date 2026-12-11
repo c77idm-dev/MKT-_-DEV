@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { EMPRESA_FALSA_SEM_CATALOGO, SELLER_FALSO_SEM_CATALOGO } from '@/conectores/marketplace/bitbrain/falso';
 import { ErroML, type ClienteML } from '@/conectores/marketplace/mercadolivre/cliente';
 import { ConectorML } from '@/conectores/marketplace/mercadolivre/conector';
+import { esquemaAnuncio } from '@/conectores/marketplace/mercadolivre/esquemas';
 import { contasBitbrain, eanRepetidoCatalogo, empresas, importacoesCatalogoMl, produtoAnuncio, produtos } from '@/db/schema';
 import { empresaDaConta } from '@/modules/empresas/contas';
 import { FilaMemoria } from '@/modules/fila/fila';
@@ -136,6 +137,21 @@ describe('importarCatalogoDaConta', () => {
     expect(await linha('loja-falsa-1')).toMatchObject({ situacao: 'CONCLUIDA', total: 2, lidos: 2, erros: 1, ausentes: 0, mensagem: expect.stringMatching(/incompleta/i) });
     expect((await db.select().from(produtoAnuncio).where(eq(produtoAnuncio.mlItemId, 'MLB7000000002')))[0].ausenteDesde).toBeNull();
     expect(await produto('VEIO-1')).toBeDefined();
+  });
+
+  it('o mesmo SKU sem EAN (código repetido) em dois lotes conta uma vez só na execução', async () => {
+    await contasFalsasTeste(db, { recebe: ['loja-falsa-1'] });
+    await criarProdutoTeste(db, { sku: 'DONO-EAN', ean: '7891234567895' });
+    const ids = Array.from({ length: 21 }, (_, i) => `MLB70000001${String(i).padStart(2, '0')}`);
+    const repetido = (id: string) =>
+      esquemaAnuncio.parse({ id, title: 'Kit repetido', status: 'active', attributes: [{ id: 'SELLER_SKU', value_name: 'REP-1' }, { id: 'GTIN', value_name: '7891234567895' }], variations: [] });
+    const c = new ConectorMLMemoria();
+    c.buscarAnunciosDaConta = async (status) => (status === 'active' ? { ids, total: ids.length } : { ids: [], total: 0 });
+    // O 1º lote (20 ids) e o 2º (1 id) trazem, cada um, um anúncio do mesmo SKU.
+    c.lerAnunciosEmLote = async (lote) => ({ anuncios: [repetido(lote[0])], falhas: 0 });
+    await importar('loja-falsa-1', T0, { conector: c });
+    expect(await linha('loja-falsa-1')).toMatchObject({ situacao: 'CONCLUIDA', lidos: 21, criados: 1, semEanRepetido: 1 });
+    expect((await produto('REP-1')).ean).toBeNull();
   });
 
   it('leitura completa (loja 2, sem falhas): o anúncio que não veio mais ganha ausente_desde, e volta a nulo se reaparecer', async () => {

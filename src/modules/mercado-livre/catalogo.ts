@@ -146,7 +146,8 @@ export async function importarCatalogoDaConta(db: DbOuTx, conta: string, o: Opco
   let semSku = 0;
   let lidos = 0;
   let vinculos = 0;
-  let semEan = 0;
+  // Por execução, não por lote: o mesmo SKU pode vir em anúncios de lotes diferentes e conta uma vez só.
+  const skusSemEan = new Set<string>();
   let criados = atual.criados;
   let completados = atual.completados;
   try {
@@ -202,10 +203,10 @@ export async function importarCatalogoDaConta(db: DbOuTx, conta: string, o: Opco
         criados += r.criados.length;
         completados += r.completados.length;
         erros += r.semTitulo.length;
-        semEan += new Set(r.eanRepetido.map((e) => e.sku)).size;
+        for (const e of r.eanRepetido) skusSemEan.add(e.sku);
       });
       lidos += pedaco.length;
-      await atualizar({ lidos, criados, completados, semSku, erros, vinculos, semEanRepetido: semEan });
+      await atualizar({ lidos, criados, completados, semSku, erros, vinculos, semEanRepetido: skusSemEan.size });
     }
 
     // 3. Fim: só marca o que sumiu depois de uma leitura completa.
