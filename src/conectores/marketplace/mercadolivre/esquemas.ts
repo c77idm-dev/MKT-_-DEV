@@ -123,6 +123,9 @@ const atributos = lista(z.looseObject({ id: z.string(), value_name: textoOuNulo 
 export const esquemaAnuncio = z.looseObject({
   id,
   title: textoTolerante,
+  /** Catálogo do ML (extra): `active` ou `paused` (o anúncio lido pelo lote). */
+  status: textoTolerante,
+  seller_custom_field: textoTolerante,
   secure_thumbnail: textoTolerante,
   thumbnail: textoTolerante,
   pictures: lista(z.looseObject({ id: idOuNulo.catch(null), url: textoTolerante, secure_url: textoTolerante })).catch([]),
@@ -133,6 +136,7 @@ export const esquemaAnuncio = z.looseObject({
     z.looseObject({
       id: idOuNulo,
       attributes: atributos,
+      seller_custom_field: textoTolerante,
       attribute_combinations: lista(z.looseObject({ value_name: textoTolerante })).catch([]),
       picture_ids: lista(idOuNulo).catch([]),
     }),

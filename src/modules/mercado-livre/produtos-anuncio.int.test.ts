@@ -7,6 +7,7 @@ import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarFornecedorTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { dadosDevolucaoMLTeste, devolucaoExternaTeste } from '../../../tests/helpers/fabricas-ml';
+import { cadastrarProdutosDosAnuncios } from './produtos-anuncio';
 import { aplicarReclamacao, type ResultadoAplicacao } from './sincronizar';
 
 /** Produtos do ML (extra, emenda E22): a sincronização cadastra o SKU que falta e completa só os campos vazios. */
@@ -208,5 +209,33 @@ describe('produtos do ML na sincronização (extra)', () => {
     expect(r).toMatchObject({ acao: 'criada' });
     expect(await db.select().from(produtos)).toEqual([]);
     expect(await ligacoes(idDa(r))).toEqual([['FONE-01', null]]);
+  });
+});
+
+describe('produtos do ML pelo catálogo (extra)', () => {
+  it('origem do catálogo vai para o evento; SKU novo de anúncio sem título vem em semTitulo', async () => {
+    const r = await cadastrarProdutosDosAnuncios(db, [anuncio({ sku: 'cat-1' }), anuncio({ sku: 'cat-2', descricao: null, ean: null })], AGORA, { catalogo: 'megadino' });
+    expect(r.criados).toEqual(['CAT-1']);
+    expect(r.semTitulo).toEqual(['CAT-2']);
+    const p = await produtoDoSku('CAT-1');
+    const [e] = await listarEventos(db, 'produto', p.id);
+    expect(e.dados).toMatchObject({ catalogo: 'megadino' });
+    expect(e.dados).not.toHaveProperty('reclamacaoId');
+  });
+
+  it('produtoPorSku traz também o produto que já existia sem mudança', async () => {
+    const existente = await criarProdutoTeste(db, { sku: 'JA-1', descricao: 'Já cadastrado', ean: EAN });
+    const r = await cadastrarProdutosDosAnuncios(db, [anuncio({ sku: 'ja-1', ean: EAN, fotoUrl: null }), anuncio({ sku: 'novo-1', ean: null })], AGORA, { catalogo: 'x' });
+    expect(r.criados).toEqual(['NOVO-1']);
+    expect(r.produtoPorSku.get('JA-1')).toBe(existente);
+    expect(r.produtoPorSku.get('NOVO-1')).toBe((await produtoDoSku('NOVO-1')).id);
+  });
+
+  it('EAN já usado por outro produto: o produto entra sem EAN e conta em eanRepetido', async () => {
+    await criarProdutoTeste(db, { sku: 'DONO', descricao: 'Dono do EAN', ean: EAN });
+    const r = await cadastrarProdutosDosAnuncios(db, [anuncio({ sku: 'segundo', ean: EAN })], AGORA, { catalogo: 'x' });
+    expect(r.criados).toEqual(['SEGUNDO']);
+    expect(r.eanRepetido).toEqual(['SEGUNDO']);
+    expect((await produtoDoSku('SEGUNDO')).ean).toBeNull();
   });
 });

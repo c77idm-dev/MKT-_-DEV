@@ -15,7 +15,16 @@ import { registrarEvento } from '@/modules/historico/eventos';
 /** O limite do SKU no cadastro (interpretarLinhaProduto). */
 const MAX_SKU = 60;
 
-export type ResultadoProdutosML = { criados: string[]; completados: string[] };
+export type ResultadoProdutosML = {
+  criados: string[];
+  completados: string[];
+  /** (extra, catálogo) SKU novo que ficou de fora porque o anúncio não tem título. */
+  semTitulo: string[];
+  /** (extra, catálogo) SKU normalizado → id do produto, de todo SKU tratado: criado, completado ou inalterado. */
+  produtoPorSku: Map<string, string>;
+  /** (extra, catálogo) SKU cujo EAN do anúncio já era de outro produto: ficou sem EAN (o primeiro SKU lido fica com ele). */
+  eanRepetido: string[];
+};
 
 /** Um anúncio por SKU normalizado (o 1º), em ordem de SKU: duas sincronizações ao mesmo tempo travam os produtos na mesma ordem. */
 function porSku(lista: readonly ProdutoDoAnuncioML[]): [string, ProdutoDoAnuncioML][] {
@@ -50,9 +59,10 @@ export async function cadastrarProdutosDosAnuncios(
   tx: DbOuTx,
   lista: readonly ProdutoDoAnuncioML[],
   agora: Date,
-  origem: { reclamacaoId: string },
+  origem: { reclamacaoId: string } | { catalogo: string },
 ): Promise<ResultadoProdutosML> {
-  const resultado: ResultadoProdutosML = { criados: [], completados: [] };
+  const resultado: ResultadoProdutosML = { criados: [], completados: [], semTitulo: [], produtoPorSku: new Map(), eanRepetido: [] };
+  const dadosOrigem = 'catalogo' in origem ? { catalogo: origem.catalogo } : { reclamacaoId: origem.reclamacaoId };
   const anuncios = porSku(lista);
   for (const [sku, anuncio] of anuncios) {
     const [atual] = await tx
@@ -63,27 +73,37 @@ export async function cadastrarProdutosDosAnuncios(
 
     if (!atual) {
       // A descrição é obrigatória no cadastro: anúncio sem título não cadastra.
-      if (!anuncio.descricao) continue;
+      if (!anuncio.descricao) {
+        resultado.semTitulo.push(sku);
+        continue;
+      }
       const ean = (await eanLivre(tx, anuncio.ean)) ? anuncio.ean : null;
+      if (anuncio.ean && !ean) resultado.eanRepetido.push(sku);
       const [criado] = await tx
         .insert(produtos)
         .values({ sku, descricao: anuncio.descricao, ean, fotoUrl: anuncio.fotoUrl, mlItemId: anuncio.mlItemId })
         .onConflictDoNothing({ target: produtos.sku })
         .returning({ id: produtos.id });
       // Outra sincronização cadastrou o mesmo SKU no meio: fica o dela.
-      if (!criado) continue;
+      if (!criado) {
+        const [dele] = await tx.select({ id: produtos.id }).from(produtos).where(eq(produtos.sku, sku)).limit(1);
+        if (dele) resultado.produtoPorSku.set(sku, dele.id);
+        continue;
+      }
+      resultado.produtoPorSku.set(sku, criado.id);
       await registrarEvento(tx, {
         entidade: 'produto',
         entidadeId: criado.id,
         acao: 'ml_produto_criado',
         usuarioId: null,
         em: agora,
-        dados: { sku, mlItemId: anuncio.mlItemId, reclamacaoId: origem.reclamacaoId, ean, fotoUrl: anuncio.fotoUrl },
+        dados: { sku, mlItemId: anuncio.mlItemId, ...dadosOrigem, ean, fotoUrl: anuncio.fotoUrl },
       });
       resultado.criados.push(sku);
       continue;
     }
 
+    resultado.produtoPorSku.set(sku, atual.id);
     const set: Partial<Record<'fotoUrl' | 'mlItemId' | 'ean', SQL>> = {};
     const campos: string[] = [];
     if (vazio(atual.fotoUrl) && anuncio.fotoUrl) {
@@ -94,9 +114,13 @@ export async function cadastrarProdutosDosAnuncios(
       set.mlItemId = seVazio(produtos.mlItemId, anuncio.mlItemId);
       campos.push('ml_item_id');
     }
-    if (vazio(atual.ean) && anuncio.ean && (await eanLivre(tx, anuncio.ean, atual.id))) {
-      set.ean = seVazio(produtos.ean, anuncio.ean);
-      campos.push('ean');
+    if (vazio(atual.ean) && anuncio.ean) {
+      if (await eanLivre(tx, anuncio.ean, atual.id)) {
+        set.ean = seVazio(produtos.ean, anuncio.ean);
+        campos.push('ean');
+      } else {
+        resultado.eanRepetido.push(sku);
+      }
     }
     if (campos.length === 0) continue;
     await tx
@@ -109,7 +133,7 @@ export async function cadastrarProdutosDosAnuncios(
       acao: 'ml_produto_completado',
       usuarioId: null,
       em: agora,
-      dados: { sku, mlItemId: anuncio.mlItemId, reclamacaoId: origem.reclamacaoId, campos },
+      dados: { sku, mlItemId: anuncio.mlItemId, ...dadosOrigem, campos },
     });
     resultado.completados.push(sku);
   }
