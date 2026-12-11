@@ -32,7 +32,6 @@ export class ErroBuscaSemFim extends Error {
 
 /** Lote do `/items/bulk`: o contrato aceita de 1 a 20 ids. */
 export const MAXIMO_POR_LOTE = 20;
-const CAMPOS_LOTE = ['body.id', 'body.title', 'body.status', 'body.pictures', 'body.secure_thumbnail', 'body.attributes', 'body.variations', 'body.seller_custom_field'];
 /** 50 é o menor tamanho de página da doc do scan; a trava de páginas conta com ele. */
 const POR_PAGINA_MIN_SCAN = 50;
 
@@ -166,12 +165,16 @@ export class ConectorML implements ConectorMercadoLivre {
     if (ids.length > MAXIMO_POR_LOTE) throw new Error(`Lote de anúncios com mais de ${MAXIMO_POR_LOTE} ids.`);
     if (ids.length === 0) return { anuncios: [], falhas: 0 };
     return semQueryNoErro(async () => {
-      const resposta = await this.cliente.get(`/items/bulk?ids=${ids.join(',')}&include_attributes=all&attributes=${CAMPOS_LOTE.join(',')}`);
+      // SEM `attributes=`: no bulk ele filtra o nível de cima da resposta e cada posição volta sem o `body` (visto em
+      // produção em 11/12: todos os anúncios das 5 contas contaram como erro; o Bitbrain viu o mesmo em 22/11).
+      const resposta = await this.cliente.get(`/items/bulk?ids=${ids.join(',')}&include_attributes=all`);
       const lote = analisar(esquemaLoteAnuncios, resposta, 'lote de anúncios');
       const faltam = new Set(ids);
       const anuncios: AnuncioJson[] = [];
       for (const l of lote) {
-        const corpo = l.status_code === 200 || (l.status_code === undefined && l.code === 200) ? esquemaAnuncio.safeParse(l.body) : null;
+        // Sem código nenhum (nem `status_code` nem `code`) vale o corpo: se traz o anúncio, é 200 (o Bitbrain faz igual).
+        const codigo = l.status_code ?? l.code ?? 200;
+        const corpo = codigo === 200 && l.body != null ? esquemaAnuncio.safeParse(l.body) : null;
         // Só vale o anúncio pedido, uma vez: repetido ou fora do pedido não cobre o que faltou.
         if (corpo?.success && faltam.delete(corpo.data.id)) anuncios.push(corpo.data);
       }

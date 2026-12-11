@@ -100,14 +100,26 @@ describe('ConectorML.lerAnunciosEmLote (/items/bulk)', () => {
     await expect(conectorDe(cliente).lerAnunciosEmLote(ids(1, 21))).rejects.toThrow();
   });
 
-  it('ids separados por vírgula, include_attributes=all e attributes com os 8 body.*', async () => {
+  it('ids separados por vírgula e include_attributes=all, SEM attributes (no bulk ele corta o body)', async () => {
     const { cliente, caminhos } = clienteCom(() => []);
     await conectorDe(cliente).lerAnunciosEmLote(['MLB1', 'MLB2']);
     const url = new URL(`https://x${caminhos[0]}`);
     expect(url.pathname).toBe('/items/bulk');
     expect(url.searchParams.get('ids')).toBe('MLB1,MLB2');
     expect(url.searchParams.get('include_attributes')).toBe('all');
-    expect(url.searchParams.get('attributes')?.split(',')).toEqual(['body.id', 'body.title', 'body.status', 'body.pictures', 'body.secure_thumbnail', 'body.attributes', 'body.variations', 'body.seller_custom_field']);
+    expect(url.searchParams.has('attributes')).toBe(false);
+  });
+
+  it('posição sem body (só { id }) ou vazia ({}) conta como falha', async () => {
+    const { cliente } = clienteCom(() => [{ id: 'MLB1' }, {}]);
+    expect(await conectorDe(cliente).lerAnunciosEmLote(['MLB1', 'MLB2'])).toEqual({ anuncios: [], falhas: 2 });
+  });
+
+  it('posição só com o body (sem status_code nem code) vale pelo anúncio do corpo', async () => {
+    const { cliente } = clienteCom(() => [{ body: corpo('MLB1') }]);
+    const lido = await conectorDe(cliente).lerAnunciosEmLote(['MLB1', 'MLB2']);
+    expect(lido.anuncios.map((a) => a.id)).toEqual(['MLB1']);
+    expect(lido.falhas).toBe(1);
   });
 
   it('status_code diferente de 200 conta em falhas; aceita code (formato antigo)', async () => {

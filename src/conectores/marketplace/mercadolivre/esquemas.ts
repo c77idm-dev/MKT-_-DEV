@@ -156,7 +156,8 @@ export const esquemaBuscaAnuncios = z.looseObject({
 
 /** Catálogo do ML (extra): `/items/bulk` responde uma lista de { id, status_code (ou `code`, formato antigo), body }. */
 export const esquemaLoteAnuncios = z.array(
-  z.looseObject({ id: z.string().optional(), status_code: z.number().optional(), code: z.number().optional(), body: z.unknown() }),
+  // `body` pode faltar: id que não existe vem `{}` (visto pelo Bitbrain em produção, 22/11).
+  z.looseObject({ id: z.string().optional(), status_code: z.number().optional(), code: z.number().optional(), body: z.unknown().optional() }),
 );
 
 export const esquemaEnvio = z.looseObject({
