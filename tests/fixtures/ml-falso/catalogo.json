@@ -1,0 +1,252 @@
+{
+  "comentario": "Catálogo do ML falso (extra): anúncios por vendedor. O scan anda de 2 em 2. `bulk404` faz o lote devolver 404 para o anúncio. Só o SKU CAT-FONE-01 está nas duas lojas, com títulos diferentes.",
+  "porPagina": 2,
+  "vendedores": {
+    "123456789": [
+      {
+        "id": "MLB8000000001",
+        "title": "Fone Catalogo Bluetooth",
+        "status": "active",
+        "pictures": [
+          {
+            "id": "cat-fone-01-F",
+            "url": "http://imagens.ml-falso.example/cat-fone-01.png",
+            "secure_url": "https://imagens.ml-falso.example/cat-fone-01.png",
+            "size": "500x500",
+            "max_size": "1200x1200"
+          }
+        ],
+        "secure_thumbnail": "https://imagens.ml-falso.example/cat-fone-01.png",
+        "thumbnail": "http://imagens.ml-falso.example/cat-fone-01.png",
+        "attributes": [
+          {
+            "id": "SELLER_SKU",
+            "name": "SELLER_SKU",
+            "value_name": "CAT-FONE-01"
+          },
+          {
+            "id": "GTIN",
+            "name": "GTIN",
+            "value_name": "7891234567895"
+          }
+        ],
+        "variations": [],
+        "seller_custom_field": null
+      },
+      {
+        "id": "MLB8000000002",
+        "title": "Camiseta Catalogo",
+        "status": "active",
+        "pictures": [
+          {
+            "id": "cat-cam-F",
+            "url": "http://imagens.ml-falso.example/cat-cam.png",
+            "secure_url": "https://imagens.ml-falso.example/cat-cam.png",
+            "size": "500x500",
+            "max_size": "1200x1200"
+          }
+        ],
+        "secure_thumbnail": "https://imagens.ml-falso.example/cat-cam.png",
+        "thumbnail": "http://imagens.ml-falso.example/cat-cam.png",
+        "attributes": [],
+        "variations": [
+          {
+            "id": 8100000001,
+            "seller_custom_field": null,
+            "attribute_combinations": [
+              {
+                "id": "COLOR",
+                "name": "Cor",
+                "value_name": "Azul"
+              }
+            ],
+            "picture_ids": [],
+            "attributes": [
+              {
+                "id": "SELLER_SKU",
+                "name": "SELLER_SKU",
+                "value_name": "CAT-CAM-AZ"
+              },
+              {
+                "id": "GTIN",
+                "name": "GTIN",
+                "value_name": "7891234567888"
+              }
+            ]
+          },
+          {
+            "id": 8100000002,
+            "seller_custom_field": null,
+            "attribute_combinations": [
+              {
+                "id": "COLOR",
+                "name": "Cor",
+                "value_name": "Vermelho"
+              }
+            ],
+            "picture_ids": [],
+            "attributes": [
+              {
+                "id": "SELLER_SKU",
+                "name": "SELLER_SKU",
+                "value_name": "CAT-CAM-VM"
+              }
+            ]
+          }
+        ],
+        "seller_custom_field": null
+      },
+      {
+        "id": "MLB8000000003",
+        "title": "Anuncio sem SKU",
+        "status": "active",
+        "pictures": [
+          {
+            "id": "cat-sem-sku-F",
+            "url": "http://imagens.ml-falso.example/cat-sem-sku.png",
+            "secure_url": "https://imagens.ml-falso.example/cat-sem-sku.png",
+            "size": "500x500",
+            "max_size": "1200x1200"
+          }
+        ],
+        "secure_thumbnail": "https://imagens.ml-falso.example/cat-sem-sku.png",
+        "thumbnail": "http://imagens.ml-falso.example/cat-sem-sku.png",
+        "attributes": [],
+        "variations": [],
+        "seller_custom_field": null
+      },
+      {
+        "id": "MLB8000000004",
+        "title": "Caneca Pausada Catalogo",
+        "status": "paused",
+        "pictures": [
+          {
+            "id": "cat-caneca-F",
+            "url": "http://imagens.ml-falso.example/cat-caneca.png",
+            "secure_url": "https://imagens.ml-falso.example/cat-caneca.png",
+            "size": "500x500",
+            "max_size": "1200x1200"
+          }
+        ],
+        "secure_thumbnail": "https://imagens.ml-falso.example/cat-caneca.png",
+        "thumbnail": "http://imagens.ml-falso.example/cat-caneca.png",
+        "attributes": [],
+        "variations": [],
+        "seller_custom_field": "CAT-PAUSA-01"
+      },
+      {
+        "id": "MLB8000000005",
+        "title": "Anuncio que o lote recusa",
+        "status": "active",
+        "pictures": [
+          {
+            "id": "cat-404-F",
+            "url": "http://imagens.ml-falso.example/cat-404.png",
+            "secure_url": "https://imagens.ml-falso.example/cat-404.png",
+            "size": "500x500",
+            "max_size": "1200x1200"
+          }
+        ],
+        "secure_thumbnail": "https://imagens.ml-falso.example/cat-404.png",
+        "thumbnail": "http://imagens.ml-falso.example/cat-404.png",
+        "attributes": [
+          {
+            "id": "SELLER_SKU",
+            "name": "SELLER_SKU",
+            "value_name": "CAT-404"
+          }
+        ],
+        "variations": [],
+        "seller_custom_field": null,
+        "bulk404": true
+      }
+    ],
+    "223456789": [
+      {
+        "id": "MLB8000000011",
+        "title": "Fone Outro Titulo da Loja 2",
+        "status": "active",
+        "pictures": [
+          {
+            "id": "cat-fone-01-l2-F",
+            "url": "http://imagens.ml-falso.example/cat-fone-01-l2.png",
+            "secure_url": "https://imagens.ml-falso.example/cat-fone-01-l2.png",
+            "size": "500x500",
+            "max_size": "1200x1200"
+          }
+        ],
+        "secure_thumbnail": "https://imagens.ml-falso.example/cat-fone-01-l2.png",
+        "thumbnail": "http://imagens.ml-falso.example/cat-fone-01-l2.png",
+        "attributes": [
+          {
+            "id": "SELLER_SKU",
+            "name": "SELLER_SKU",
+            "value_name": "CAT-FONE-01"
+          },
+          {
+            "id": "GTIN",
+            "name": "GTIN",
+            "value_name": "7891234567895"
+          }
+        ],
+        "variations": [],
+        "seller_custom_field": null
+      },
+      {
+        "id": "MLB8000000012",
+        "title": "Item So da Loja 2",
+        "status": "paused",
+        "pictures": [
+          {
+            "id": "cat-so-loja2-F",
+            "url": "http://imagens.ml-falso.example/cat-so-loja2.png",
+            "secure_url": "https://imagens.ml-falso.example/cat-so-loja2.png",
+            "size": "500x500",
+            "max_size": "1200x1200"
+          }
+        ],
+        "secure_thumbnail": "https://imagens.ml-falso.example/cat-so-loja2.png",
+        "thumbnail": "http://imagens.ml-falso.example/cat-so-loja2.png",
+        "attributes": [
+          {
+            "id": "SELLER_SKU",
+            "name": "SELLER_SKU",
+            "value_name": "CAT-SO-LOJA2"
+          }
+        ],
+        "variations": [],
+        "seller_custom_field": null
+      },
+      {
+        "id": "MLB8000000013",
+        "title": "Kit com o mesmo GTIN",
+        "status": "active",
+        "pictures": [
+          {
+            "id": "cat-kit-F",
+            "url": "http://imagens.ml-falso.example/cat-kit.png",
+            "secure_url": "https://imagens.ml-falso.example/cat-kit.png",
+            "size": "500x500",
+            "max_size": "1200x1200"
+          }
+        ],
+        "secure_thumbnail": "https://imagens.ml-falso.example/cat-kit.png",
+        "thumbnail": "http://imagens.ml-falso.example/cat-kit.png",
+        "attributes": [
+          {
+            "id": "SELLER_SKU",
+            "name": "SELLER_SKU",
+            "value_name": "CAT-KIT-2"
+          },
+          {
+            "id": "GTIN",
+            "name": "GTIN",
+            "value_name": "7891234567895"
+          }
+        ],
+        "variations": [],
+        "seller_custom_field": null
+      }
+    ]
+  }
+}

@@ -292,3 +292,12 @@ describe('ConectorML.obterVenda (extra, etiqueta amarela pelo pedido do ML)', ()
     await expect(fora.conector.obterVenda('2000008003035430')).rejects.toMatchObject({ name: 'ErroML', status: 503 });
   });
 });
+
+describe('ConectorML.obterReclamacao: anúncio com SKU e GTIN das variações (extra, catálogo)', () => {
+  it('lê o anúncio com include_attributes=all', async () => {
+    const { conector, fetchFn } = montar(ROTAS_RECLAMACAO);
+    await conector.obterReclamacao('5292183123');
+    const urls = fetchFn.mock.calls.map(([entrada]) => String(entrada));
+    expect(urls.find((u) => u.includes('/items/MLB3456789012'))).toMatch(/\/items\/MLB3456789012\?include_attributes=all$/);
+  });
+});

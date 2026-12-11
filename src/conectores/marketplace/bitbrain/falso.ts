@@ -14,6 +14,12 @@ export const EMPRESAS_FALSAS = [
 ] as const;
 /** Fica fora do /empresas; todo /ml dela dá 504, como a falha de rede entre o Bitbrain e o ML ("uma conta que falha não para as outras", D6). */
 export const EMPRESA_FALSA_FORA_DO_AR = 'loja-falsa-fora';
+/**
+ * (extra, catálogo) Fica fora do /empresas, como a de cima; lê tudo o que o contrato de antes lia, mas os caminhos 13 e 14
+ * dão 403, como a rota do Bitbrain antes do adendo do catálogo. Os testes a inserem em contas_bitbrain.
+ */
+export const EMPRESA_FALSA_SEM_CATALOGO = 'loja-falsa-sem-catalogo';
+export const SELLER_FALSO_SEM_CATALOGO = '423456789';
 /** (extra) Ids do /usuario: o 999 foi desligado no Bitbrain; o 500 faz a rota responder 502; qualquer outro está ativo. */
 export const USUARIO_FALSO_DESLIGADO = '999';
 export const USUARIO_FALSO_FORA_DO_AR = '500';
@@ -38,12 +44,57 @@ const SIMPLES: RegExp[] = [
   /^\/shipments\/\d+$/,
   /^\/invoices\/orders\/\d+$/,
 ];
+/** Catálogo (extra): o contrato docs/integracao/bitbrain-rota-catalogo.md, caminhos 13 e 14. */
+const MAX_CAMINHO = 2000;
+const ATRIBUTOS_LOTE = new Set(['body.id', 'body.title', 'body.status', 'body.pictures', 'body.secure_thumbnail', 'body.attributes', 'body.variations', 'body.seller_custom_field']);
+
+/** Cada parâmetro uma vez: devolve as entradas, ou null se algum se repete. */
+function parametrosUnicos(q: URLSearchParams): Map<string, string> | null {
+  const mapa = new Map<string, string>();
+  for (const [k, v] of q) {
+    if (mapa.has(k)) return null;
+    mapa.set(k, v);
+  }
+  return mapa;
+}
+
+function buscaDeAnunciosPermitida(q: URLSearchParams): boolean {
+  const p = parametrosUnicos(q);
+  if (!p || [...p.keys()].some((k) => !['search_type', 'scroll_id', 'limit', 'status'].includes(k))) return false;
+  if (p.get('search_type') !== 'scan') return false;
+  const limite = p.get('limit');
+  if (limite !== undefined && !(/^[0-9]{1,3}$/.test(limite) && Number(limite) >= 1 && Number(limite) <= 100)) return false;
+  const status = p.get('status');
+  if (status !== undefined && status !== 'active' && status !== 'paused') return false;
+  const scroll = p.get('scroll_id');
+  return scroll === undefined || /^[A-Za-z0-9+/=:._-]{1,1500}$/.test(scroll);
+}
+
+function loteDeAnunciosPermitido(q: URLSearchParams): boolean {
+  const p = parametrosUnicos(q);
+  if (!p || [...p.keys()].some((k) => !['ids', 'attributes', 'include_attributes'].includes(k))) return false;
+  const lista = (p.get('ids') ?? '').split(',');
+  if (lista.length < 1 || lista.length > 20 || new Set(lista).size !== lista.length || !lista.every((i) => /^MLB[0-9]{1,20}$/.test(i))) return false;
+  const atributos = p.get('attributes');
+  if (atributos !== undefined && !atributos.split(',').every((a) => ATRIBUTOS_LOTE.has(a))) return false;
+  const todos = p.get('include_attributes');
+  return todos === undefined || todos === 'all';
+}
+
 const DO_VENDEDOR: RegExp[] = [/^\/users\/(\d+)\/invoices\/orders\/\d+$/, /^\/users\/(\d+)\/invoices\/documents\/xml\/[A-Za-z0-9_-]+\/authorized$/];
 const PARAMETROS_BUSCA = new Set(['player_user_id', 'player_role', 'range', 'limit', 'offset']);
 
 /** A lista fechada do contrato: 12 formatos, só GET, {seller} igual ao da empresa e só os parâmetros da busca. */
 export function caminhoPermitido(alvo: URL, sellerId: string): boolean {
   const caminho = alvo.pathname;
+  if (decodeURIComponent(alvo.pathname + alvo.search).length > MAX_CAMINHO) return false;
+  const busca = /^\/users\/(\d+)\/items\/search$/.exec(caminho);
+  if (busca) return busca[1] === sellerId && buscaDeAnunciosPermitida(alvo.searchParams);
+  if (caminho === '/items/bulk') return loteDeAnunciosPermitido(alvo.searchParams);
+  if (/^\/items\/MLB\d+$/.test(caminho) && alvo.search) {
+    const p = parametrosUnicos(alvo.searchParams);
+    return !!p && p.size === 1 && p.get('include_attributes') === 'all';
+  }
   if (caminho === '/post-purchase/v1/claims/search') {
     const q = alvo.searchParams;
     if ([...q.keys()].some((k) => !PARAMETROS_BUSCA.has(k))) return false;
@@ -126,10 +177,13 @@ export const fetchBitbrainFalso: typeof fetch = async (entrada, init) => {
   const empresa = url.searchParams.get('empresa') ?? '';
   const caminho = url.searchParams.get('caminho') ?? '';
   if (empresa === EMPRESA_FALSA_FORA_DO_AR) return respostaJson({ message: 'gateway timeout', error: 'gateway_timeout', status: 504 }, 504);
-  const dados = EMPRESAS_FALSAS.find((e) => e.empresa === empresa);
+  const dados = EMPRESAS_FALSAS.find((e) => e.empresa === empresa) ?? (empresa === EMPRESA_FALSA_SEM_CATALOGO ? { seller_id: SELLER_FALSO_SEM_CATALOGO } : undefined);
   if (!dados || !caminho.startsWith('/')) return respostaJson({ erro: 'empresa sem conta do ML' }, 404);
   const alvo = new URL(caminho, API_ML);
   if (!caminhoPermitido(alvo, dados.seller_id)) return respostaJson({ erro: 'caminho não permitido' }, 403);
+  if (empresa === EMPRESA_FALSA_SEM_CATALOGO && (/^\/users\/\d+\/items\/search$/.test(alvo.pathname) || alvo.pathname === '/items/bulk')) {
+    return respostaJson({ erro: 'caminho não permitido' }, 403);
+  }
   if (alvo.pathname === '/post-purchase/v1/claims/search') return buscaFalsa(empresa, alvo);
   const resposta = await fetchFalsoML(`${API_ML}${alvo.pathname}${alvo.search}`, {
     headers: { authorization: `Bearer ${PREFIXO_TOKEN_FALSO}BITBRAIN`, ...(alvo.pathname.startsWith('/shipments/') ? { 'x-format-new': 'true' } : {}) },
