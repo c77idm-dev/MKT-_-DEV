@@ -33,7 +33,7 @@ export const metadata: Metadata = { title: 'Fluxo · Gestão de Devoluções' };
  * planilha, de quem acompanha. (E36, decisão do usuário 03/12) O Fluxo é só gestão: o "Receber pacote" saiu daqui
  * (receber e conferir são do Operador, na Bancada).
  */
-const ACOES_FLUXO: (AcaoFluxo & { permissao: Acao })[] = [
+const ACOES_FLUXO: (AcaoFluxo & { permissao: Acao; exceto?: Acao })[] = [
   { permissao: 'cadastrar_devolucoes', href: '/fluxo/devolucoes/nova', quando: 'Vai chegar uma devolução', rotulo: 'Nova devolução', icone: 'mais' },
   { permissao: 'ver_listas', href: '/fluxo/retiradas-full', quando: 'Voltou do armazém do ML', rotulo: 'Retiradas do Full', icone: 'caminhao' },
   {
@@ -43,9 +43,11 @@ const ACOES_FLUXO: (AcaoFluxo & { permissao: Acao })[] = [
     rotulo: 'Planilha Volta ao armazém',
     icone: 'planilha',
   },
-  // (extra, 11/12/2026) Sem o Quadro no computador, a etapa 4 (Estoque Bom e Estoque Problema) ganha a sua entrada aqui.
+  // (extra, 11/12/2026) Sem o Quadro no computador, a etapa 4 (Estoque Bom e Estoque Problema) ganha a sua entrada aqui, só
+  // para o Fiscal (é onde ele emite a NF de devolução). O Gestor chega a ela pelo cartão em Configurações (decisão do Nathan).
   {
-    permissao: 'acompanhar',
+    permissao: 'gerir_fiscal',
+    exceto: 'administrar',
     href: '/fluxo/etapa/4',
     quando: 'Ver Estoque Bom e Estoque Problema',
     rotulo: 'Destinação Fiscal e Estoque',
@@ -106,7 +108,7 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
   const estoque = quadro.find((c) => c.numero === 4)?.estoque;
   // Sem etapa válida na URL, o celular abre a primeira etapa que tem devoluções (ou a 1).
   const selecionada = ETAPAS.some((e) => e.numero === pedida) ? pedida : (colunas.find((c) => c.total > 0)?.numero ?? 1);
-  const acoes = ACOES_FLUXO.filter((a) => pode(usuario.perfil, a.permissao));
+  const acoes = ACOES_FLUXO.filter((a) => pode(usuario.perfil, a.permissao) && !(a.exceto && pode(usuario.perfil, a.exceto)));
 
   return (
     <div className="flex flex-col gap-4">

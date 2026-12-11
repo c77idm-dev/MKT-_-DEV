@@ -34,7 +34,7 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
   await abrirReceberPacote(page);
   await page.getByLabel('Código de Rastreamento').fill(etiqueta);
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
-  const botaoFull = page.getByRole('button', { name: 'Do armazém do ML (Full)' });
+  const botaoFull = page.getByRole('button', { name: 'É retirada do Full' });
   await expect(botaoFull).toBeVisible();
   await expect(page.getByRole('button', { name: 'Devolução de cliente' })).toBeVisible();
   expect((await botaoFull.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);

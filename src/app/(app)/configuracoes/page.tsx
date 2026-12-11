@@ -18,6 +18,12 @@ const CARTOES: { titulo: string; href: string; descricao: string }[] = [
   { titulo: 'Mercado Livre', href: '/configuracoes/mercado-livre', descricao: 'Conexão com a conta do Mercado Livre.' },
   { titulo: 'Fiscal', href: '/configuracoes/fiscal', descricao: 'Dados da empresa, regime tributário, regras fiscais, série e ambiente da NF-e.' },
   { titulo: 'Falhas', href: '/configuracoes/falhas', descricao: 'Tarefas de fundo que esgotaram as tentativas.' },
+  // (extra, 11/12/2026) Sem o Quadro no computador, o Gestor abre a etapa 4 por aqui (decisão do Nathan); o Fiscal, pelo menu do Fluxo.
+  {
+    titulo: 'Destinação Fiscal e Estoque (extra)',
+    href: '/fluxo/etapa/4',
+    descricao: 'Etapa 4: as listas do Estoque Bom e do Estoque Problema.',
+  },
 ];
 
 export default async function PaginaConfiguracoes() {

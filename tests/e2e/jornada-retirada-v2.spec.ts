@@ -60,12 +60,12 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
     await criarProdutoTeste(db, { sku: codigoUnico('SKUV'), ean: eanProblema, descricao: problema });
   });
 
-  // 1. Operador: Receber pacote › "Do armazém do ML (Full)" abre a retirada, já no fluxo novo.
+  // 1. Operador: Receber pacote › "É retirada do Full" abre a retirada, já no fluxo novo.
   await entrarComo(page, USUARIOS_E2E.operador);
   await abrirReceberPacote(page);
   await page.getByLabel('Código de Rastreamento').fill(codigoUnico('FULLJR'));
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
-  const botaoFull = page.getByRole('button', { name: 'Do armazém do ML (Full)' });
+  const botaoFull = page.getByRole('button', { name: 'É retirada do Full' });
   await expect(botaoFull).toBeVisible();
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await botaoFull.click();

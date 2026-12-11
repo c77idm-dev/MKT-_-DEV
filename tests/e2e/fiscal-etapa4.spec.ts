@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { abrirMenuAcoes, ehCelular, entrarComo, naFrente, recarregar, semRolagemLateral } from './apoio';
+import { ehCelular, entrarComo, naFrente, recarregar, semRolagemLateral } from './apoio';
 import { devolucaoNoEstoque, prepararFiscal } from './apoio-fiscal';
 import { USUARIOS_E2E } from './dados';
 
@@ -20,10 +20,12 @@ test('a coluna 4 se divide em Estoque Bom e Estoque Problema; a devolução com 
     expect(divisao !== null && primeiroCartao !== null && divisao.y < primeiroCartao.y).toBe(true);
     await page.getByRole('link', { name: /^Estoque Problema: \d+ devoluç/ }).click();
   } else {
-    // (extra, 11/12) Sem o Quadro no computador: a etapa 4 abre pelo menu "O que você quer fazer?".
+    // (extra, 11/12) Sem o Quadro no computador: o Gestor abre a etapa 4 pelo cartão em Configurações (o Fiscal, pelo
+    // menu "O que você quer fazer?": retirada-full.spec.ts).
     await page.goto('/fluxo');
-    const menu = await abrirMenuAcoes(page);
-    await menu.getByRole('link', { name: 'Destinação Fiscal e Estoque' }).click();
+    await expect(page.getByRole('navigation', { name: 'Seções' }).getByRole('link', { name: 'Configurações' })).toBeVisible();
+    await page.goto('/configuracoes');
+    await page.getByRole('link', { name: /^Destinação Fiscal e Estoque/ }).click();
     await expect(page).toHaveURL(/\/fluxo\/etapa\/4$/);
     await page.getByRole('link', { name: /^Estoque Problema \(\d+\)$/ }).click();
   }

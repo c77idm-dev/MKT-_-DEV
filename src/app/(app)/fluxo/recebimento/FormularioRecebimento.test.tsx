@@ -229,7 +229,7 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     await lerPeloCampo('48609944489');
     const pergunta = screen.getByRole('region', { name: 'De onde veio este pacote?' });
     expect(pergunta.textContent).toContain('48609944489');
-    const full = within(pergunta).getByRole('button', { name: 'Do armazém do ML (Full)' });
+    const full = within(pergunta).getByRole('button', { name: 'É retirada do Full' });
     const cliente = within(pergunta).getByRole('button', { name: 'Devolução de cliente' });
     expect(full.className).toBe(cliente.className);
     expect(full.getAttribute('aria-describedby')).toBeTruthy();
@@ -239,11 +239,11 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     expect(screen.queryByText('Rastreio não encontrado')).toBeNull();
   });
 
-  it('"Do armazém do ML (Full)" abre a retirada com o código lido', async () => {
+  it('"É retirada do Full" abre a retirada com o código lido', async () => {
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
     render(<FormularioRecebimento />);
     await lerPeloCampo('48609944489');
-    const full = screen.getByRole('button', { name: 'Do armazém do ML (Full)' });
+    const full = screen.getByRole('button', { name: 'É retirada do Full' });
     await act(async () => fireEvent.click(full));
     expect(mocks.criarRetirada).not.toHaveBeenCalled(); // toque duplo
     passarTrava();
@@ -281,7 +281,7 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     passarTrava();
     await act(async () => fireEvent.click(within(escolha).getByRole('button', { name: 'Voltar' })));
     expect(screen.queryByTestId('escolha-marketplace')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'É retirada do Full' })).toBeTruthy();
   });
 
   it.each([
@@ -407,7 +407,7 @@ describe('(extra, revisão da E29) a câmera com o cartão na tela e depois do "
 });
 
 describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
-  it('com "Do armazém do ML (Full)" sendo enviado, "Devolução de cliente" fica travado (e o inverso)', async () => {
+  it('com "É retirada do Full" sendo enviado, "Devolução de cliente" fica travado (e o inverso)', async () => {
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
     // A promessa fica pendente até o fim do teste e então é resolvida: uma ação assíncrona pendente prende as transições
     // seguintes do React (os outros testes do arquivo).
@@ -416,7 +416,7 @@ describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
     render(<FormularioRecebimento />);
     await lerPeloCampo('48609944489');
     passarTrava();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'É retirada do Full' })));
     expect(mocks.criarRetirada).toHaveBeenCalledTimes(1);
     expect((screen.getByRole('button', { name: 'Devolução de cliente' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Ler outro código (extra)' }) as HTMLButtonElement).disabled).toBe(true);
@@ -610,7 +610,7 @@ describe('(extra, revisão da E29) "Registrar chegada" enquanto a Retirada do Fu
     await lerPeloCampo('48609944489');
     passarTrava();
     expect((screen.getByRole('button', { name: 'Registrar chegada' }) as HTMLButtonElement).disabled).toBe(false);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'É retirada do Full' })));
     expect((screen.getByRole('button', { name: 'Registrar chegada' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText('Código de Rastreamento') as HTMLInputElement).readOnly).toBe(true);
     await act(async () => resolver({ erro: 'Código da etiqueta longo demais.' }));
@@ -746,7 +746,7 @@ describe('(E34) empresa no Recebimento', () => {
     expect((within(pergunta).getByRole('radio', { name: 'Empresa A' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(within(pergunta).getByRole('radio', { name: 'Empresa B' }));
     passarTrava();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Do armazém do ML (Full)' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'É retirada do Full' })));
     expect(campos(mocks.criarRetirada.mock.calls[0][1] as FormData)).toEqual({ codigoEtiqueta: '48609944489', empresaId: EMPRESAS[1].id });
   });
 

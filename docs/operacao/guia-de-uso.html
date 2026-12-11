@@ -171,7 +171,7 @@ code { font-family: var(--mono); font-size: 13px; }
         <li>Não achou: aparece "De onde veio este pacote?". Escolha
           <ul>
             <li><b class="btn">Devolução de cliente</b>: escolha o marketplace; se não souber, toque em <b class="btn">Não sei</b> e o pacote fica como não identificado (Foto 1 e Foto 2; o Gestor identifica depois).</li>
-            <li><b class="btn">Do armazém do ML (Full)</b>: é uma Retirada do Full; veja a aba "Retirada do Full".</li>
+            <li><b class="btn">É retirada do Full</b>: é uma Retirada do Full; veja a aba "Retirada do Full".</li>
           </ul>
         </li>
       </ol>
@@ -196,7 +196,7 @@ code { font-family: var(--mono); font-size: 13px; }
     <div class="painel" role="tabpanel" id="p-bom" aria-labelledby="a-bom" hidden>
       <h3>Estoque Bom: o que volta ao armazém</h3><p class="quem">Todos veem</p>
       <ol class="passos">
-        <li>No Fluxo, abra o menu <b class="btn">O que você quer fazer?</b> e toque em <b class="btn">Planilha Volta ao armazém</b>. Para ver as duas listas da etapa 4 (Estoque Bom e Estoque Problema), toque em <b class="btn">Destinação Fiscal e Estoque</b> no mesmo menu.</li>
+        <li>No Fluxo, abra o menu <b class="btn">O que você quer fazer?</b> e toque em <b class="btn">Planilha Volta ao armazém</b>. Para ver as duas listas da etapa 4 (Estoque Bom e Estoque Problema) no computador: o Fiscal toca em <b class="btn">Destinação Fiscal e Estoque</b> no mesmo menu; o Gestor abre o cartão <b class="btn">Destinação Fiscal e Estoque</b> em Configurações.</li>
         <li>Escolha o período: <b class="btn">Hoje</b>, <b class="btn">Últimos 7 dias</b>, <b class="btn">Este mês</b> ou as datas "De" e "Até".</li>
         <li>Confira os cartões: produto, quantidade, de onde veio (<code>DEV-…</code> ou <code>RF-…</code>) e a situação.</li>
         <li>Toque em <b class="btn">Baixar planilha</b> e use o arquivo para lançar a entrada no AnyMarket e no ERP.</li>
@@ -217,7 +217,7 @@ code { font-family: var(--mono); font-size: 13px; }
     <div class="painel" role="tabpanel" id="p-full" aria-labelledby="a-full" hidden>
       <h3>Retirada do Full</h3><p class="quem">Operador e Gestor fazem; todos veem</p>
       <ol class="passos">
-        <li>São produtos voltando do armazém do Mercado Livre. Podem incluir devoluções de clientes que tinham ido para o Full, mas não têm reclamação nem NF de devolução. Ao receber, bipe a etiqueta; em "De onde veio este pacote?", toque em <b class="btn">Do armazém do ML (Full)</b>.</li>
+        <li>São produtos voltando do armazém do Mercado Livre. Podem incluir devoluções de clientes que tinham ido para o Full, mas não têm reclamação nem NF de devolução. Ao receber, bipe a etiqueta; em "De onde veio este pacote?", toque em <b class="btn">É retirada do Full</b>.</li>
         <li>Abre uma retirada com um código como <code>RF-000001</code> e o aviso "Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução. Bipe os itens, fotografe e envie para o Gestor analisar."</li>
         <li>Tire a <strong>Foto da etiqueta</strong>.</li>
         <li>Bipe cada produto (<b class="btn">Ler código de barras</b>, ou digite o EAN e toque em <b class="btn">Somar</b>). Produto fora do cadastro pede uma descrição curta.</li>

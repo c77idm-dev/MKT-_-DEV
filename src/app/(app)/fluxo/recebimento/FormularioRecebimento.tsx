@@ -43,7 +43,7 @@ function useConteudoOrigem({ rotulo, dica }: { rotulo: string; dica: string }) {
 }
 
 /**
- * Melhoria 3 e (E29) "Do armazém do ML (Full)": o pacote é uma retirada do Full (mercadoria da empresa voltando do
+ * Melhoria 3 e (E29) "É retirada do Full" (antes "Do armazém do ML (Full)"; nome trocado a pedido do Nathan em 11/12/2026): o pacote é uma retirada do Full (mercadoria da empresa voltando do
  * armazém do ML). Abre a retirada com o código lido como etiqueta, sem criar devolução. (extra, revisão da E29) O estado
  * da ação vem do DeOndeVeio: enquanto ela é enviada, os outros botões da pergunta ficam travados.
  */
@@ -63,7 +63,7 @@ function BotaoRetiradaFull({
 }) {
   const cedoDemais = useTravaToqueDuplo();
   const erroRef = useRef<HTMLParagraphElement>(null);
-  const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: 'Do armazém do ML (Full)', dica: "remetente MELI e 'Ret. ID' na etiqueta" });
+  const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: 'É retirada do Full', dica: "remetente MELI e 'Ret. ID' na etiqueta" });
   useEffect(() => {
     if (estado.erro) erroRef.current?.focus();
   }, [estado]);

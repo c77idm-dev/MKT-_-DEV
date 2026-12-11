@@ -63,7 +63,7 @@ test('jornada com a chave: bipar, etiqueta e 12 fotos por item (com 11 não envi
   await abrirReceberPacote(page);
   await page.getByLabel('Código de Rastreamento').fill(etiqueta);
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
-  const botaoFull = page.getByRole('button', { name: 'Do armazém do ML (Full)' });
+  const botaoFull = page.getByRole('button', { name: 'É retirada do Full' });
   await expect(botaoFull).toBeVisible();
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await botaoFull.click();
