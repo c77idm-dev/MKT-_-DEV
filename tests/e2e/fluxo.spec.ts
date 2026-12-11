@@ -3,7 +3,7 @@ import { criarDevolucaoTeste } from '../helpers/fabricas';
 import { abrirBusca, codigoUnico, comBanco, ehCelular, entrar, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
-test('o quadro mostra a devolução nova na etapa 1 e a Busca Avançada do quadro acha pelo rastreio', async ({ page }, testInfo) => {
+test('o Fluxo mostra a devolução nova (etapa 1 no celular, Planilha no computador) e a busca acha pelo rastreio', async ({ page }, testInfo) => {
   const rastreio = codigoUnico('QF');
   const codigo = await comBanco(async (db) => {
     const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
@@ -49,15 +49,18 @@ test('o quadro mostra a devolução nova na etapa 1 e a Busca Avançada do quadr
     await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
     await page.goto('/fluxo');
   } else {
-    // (E33) No computador a Planilha é a visão padrão; o quadro por etapas é a aba Quadro (?visao=quadro).
-    await page.getByRole('navigation', { name: 'Visão do fluxo' }).getByRole('link', { name: 'Quadro' }).click();
-    await expect(page).toHaveURL(/\/fluxo\?visao=quadro$/);
-    const colunas = page.locator('section[aria-labelledby^="coluna-"]');
-    await expect(colunas).toHaveCount(5);
-    const coluna = page.getByRole('region', { name: 'Pedidos Pendentes de Chegada' });
-    await expect(coluna.getByRole('link', { name: new RegExp(codigo) })).toBeVisible();
-    await expect(coluna).toContainText(/\d+ devoluç(ão|ões)/);
-    await expect(page.getByRole('region', { name: 'Agrupamento por Fornecedor' })).toContainText(/LOT-\d{6}|Nenhum lote em andamento\./);
+    // (extra, 11/12) No computador, só a Planilha: sem a escolha "Quadro | Planilha"; o endereço antigo do Quadro cai nela.
+    await expect(page.getByRole('navigation', { name: 'Visão do fluxo' })).toHaveCount(0);
+    await page.goto('/fluxo?visao=quadro');
+    await expect(page).toHaveURL(/\/fluxo$/);
+    await expect(page.locator('section[aria-labelledby^="coluna-"]')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: new RegExp(codigo) }).first()).toBeVisible();
+    // No computador, a busca é a da Planilha (a Busca Avançada fica só no celular).
+    await page.getByRole('searchbox', { name: 'Buscar na planilha' }).fill(rastreio);
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/fluxo\\?q=${rastreio}$`));
+    await expect(page.getByRole('link', { name: new RegExp(codigo) }).first()).toBeVisible();
+    return;
   }
 
   await abrirBusca(page);

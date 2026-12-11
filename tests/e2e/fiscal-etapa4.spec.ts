@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ehCelular, entrarComo, naFrente, recarregar, semRolagemLateral } from './apoio';
+import { abrirMenuAcoes, ehCelular, entrarComo, naFrente, recarregar, semRolagemLateral } from './apoio';
 import { devolucaoNoEstoque, prepararFiscal } from './apoio-fiscal';
 import { USUARIOS_E2E } from './dados';
 
@@ -7,20 +7,26 @@ test('a coluna 4 se divide em Estoque Bom e Estoque Problema; a devolução com 
   await prepararFiscal();
   const mista = await devolucaoNoEstoque({ destinos: ['BOM', 'PROBLEMA'] });
   const soProblema = await devolucaoNoEstoque({ destinos: ['PROBLEMA', 'AUSENTE'] });
-  // (E29) O quadro e as etapas são de quem acompanha; o Operador vai para a Bancada (fim do teste).
+  // (E29) As etapas são de quem acompanha; o Operador vai para a Bancada (fim do teste).
   await entrarComo(page, USUARIOS_E2E.gestor);
-  await page.goto(ehCelular(testInfo) ? '/fluxo?etapa=4' : '/fluxo?visao=quadro');
-  await expect(page.getByRole('link', { name: /^Estoque Bom: \d+ devoluç/ })).toBeVisible();
-  await semRolagemLateral(page);
   if (ehCelular(testInfo)) {
+    await page.goto('/fluxo?etapa=4');
+    await expect(page.getByRole('link', { name: /^Estoque Bom: \d+ devoluç/ })).toBeVisible();
+    await semRolagemLateral(page);
     // Mobile-first (contrato §10, E5): a divisão fica no topo da etapa 4, antes do primeiro cartão.
     const etapa = page.getByRole('region', { name: /^4\. / });
     const divisao = await etapa.getByRole('navigation', { name: 'Estoque Bom e Estoque Problema' }).boundingBox();
     const primeiroCartao = await etapa.getByRole('listitem').first().boundingBox();
     expect(divisao !== null && primeiroCartao !== null && divisao.y < primeiroCartao.y).toBe(true);
+    await page.getByRole('link', { name: /^Estoque Problema: \d+ devoluç/ }).click();
+  } else {
+    // (extra, 11/12) Sem o Quadro no computador: a etapa 4 abre pelo menu "O que você quer fazer?".
+    await page.goto('/fluxo');
+    const menu = await abrirMenuAcoes(page);
+    await menu.getByRole('link', { name: 'Destinação Fiscal e Estoque' }).click();
+    await expect(page).toHaveURL(/\/fluxo\/etapa\/4$/);
+    await page.getByRole('link', { name: /^Estoque Problema \(\d+\)$/ }).click();
   }
-
-  await page.getByRole('link', { name: /^Estoque Problema: \d+ devoluç/ }).click();
   await expect(page).toHaveURL(/\/fluxo\/etapa\/4\/problema$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Destinação Fiscal e Estoque' })).toBeVisible();
   await expect(page.getByRole('link', { name: /^Estoque Problema \(\d+\)$/ })).toHaveAttribute('aria-current', 'page');

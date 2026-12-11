@@ -74,7 +74,7 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
   const criada = await retiradaNoBanco(codigo);
   expect(criada.fluxoVersao).toBe(FLUXO_RETIRADA_E35);
   const empresaId = criada.empresaId!;
-  await expect(page.getByText('Isto não é devolução. Bipe os itens, fotografe e envie para o Gestor analisar.')).toBeVisible();
+  await expect(page.getByText('Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução. Bipe os itens, fotografe e envie para o Gestor analisar.')).toBeVisible();
   await page.waitForLoadState('networkidle');
 
   // Bipa os dois produtos.

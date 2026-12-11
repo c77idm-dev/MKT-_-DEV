@@ -7,6 +7,8 @@ const ACOES = [
   { rotulo: 'Nova devolução', quando: 'Vai chegar uma devolução' },
   { rotulo: 'Retiradas do Full', quando: 'Voltou do armazém do ML' },
   { rotulo: 'Planilha Volta ao armazém', quando: 'Ver o que volta para venda' },
+  // (extra, 11/12) Sem o Quadro no computador, a etapa 4 entra no menu.
+  { rotulo: 'Destinação Fiscal e Estoque', quando: 'Ver Estoque Bom e Estoque Problema' },
   // (extra, E34) Quem acompanha: a fila de Análise, o Histórico e as Conversas com o Operador.
   { rotulo: 'Análise', quando: 'Decidir o destino do que chegou' },
   { rotulo: 'Histórico', quando: 'Ver o que já foi feito' },
@@ -15,8 +17,8 @@ const ACOES = [
   { rotulo: 'Apagadas', quando: 'Apagou algo por engano' },
 ];
 
-// (E29) O Operador não tem o Fluxo nem o menu (a Bancada é a tela dele): quem vê as 7 ações (com "Apagadas") é o Gestor.
-test('Gestor: "O que você quer fazer?" mostra as 7 ações (sem "Receber pacote", E36), fecha com Esc e "Nova devolução" abre o cadastro', async ({
+// (E29) O Operador não tem o Fluxo nem o menu (a Bancada é a tela dele): quem vê as 8 ações (com "Apagadas") é o Gestor.
+test('Gestor: "O que você quer fazer?" mostra as 8 ações (sem "Receber pacote", E36), fecha com Esc e "Nova devolução" abre o cadastro', async ({
   page,
 }, testInfo) => {
   await entrarComo(page, USUARIOS_E2E.gestor);

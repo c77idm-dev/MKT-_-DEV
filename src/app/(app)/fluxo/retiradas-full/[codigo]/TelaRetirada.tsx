@@ -18,6 +18,7 @@ import type { ResultadoAcaoRetirada } from './acoes';
 import { EtiquetaAmarela, type AcoesEtiquetaAmarela } from './EtiquetaAmarela';
 import { ItemRetirada } from './ItemRetirada';
 import type { EscolhaItem } from '@/components/retiradas/EscolhaDestino';
+import { AVISO_RETIRADA_FLUXO_ANTIGO } from '../aviso';
 
 export type AcoesRetirada = {
   bipar: (retiradaId: string, ean: string, descricao: string | null, escolhidoId?: string) => Promise<ResultadoAcaoRetirada>;
@@ -212,7 +213,7 @@ export function TelaRetirada({ retirada, itensIniciais, chegadasEtiquetaAmarelaI
   const unidades = total(itens);
   return (
     <div className="flex flex-col gap-3">
-      <p className={`${ALERTA_ATENCAO} text-[15px] font-semibold`}>Isto não é devolução. Confira os itens e guarde no estoque.</p>
+      <p className={`${ALERTA_ATENCAO} text-[15px] font-semibold`}>{AVISO_RETIRADA_FLUXO_ANTIGO}</p>
 
       <section aria-labelledby="titulo-foto-etiqueta" className="flex flex-col gap-2">
         <h2 id="titulo-foto-etiqueta" className="text-base font-bold">
