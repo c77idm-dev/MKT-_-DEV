@@ -235,7 +235,7 @@ describe('produtos do ML pelo catálogo (extra)', () => {
     await criarProdutoTeste(db, { sku: 'DONO', descricao: 'Dono do EAN', ean: EAN });
     const r = await cadastrarProdutosDosAnuncios(db, [anuncio({ sku: 'segundo', ean: EAN })], AGORA, { catalogo: 'x' });
     expect(r.criados).toEqual(['SEGUNDO']);
-    expect(r.eanRepetido).toEqual(['SEGUNDO']);
+    expect(r.eanRepetido).toEqual([{ sku: 'SEGUNDO', skuDono: 'DONO', ean: EAN, titulo: 'Fone de Ouvido Bluetooth', tituloDono: 'Dono do EAN' }]);
     expect((await produtoDoSku('SEGUNDO')).ean).toBeNull();
   });
 });

@@ -23,8 +23,12 @@ export type ResultadoProdutosML = {
   /** (extra, catálogo) SKU normalizado → id do produto, de todo SKU tratado: criado, completado ou inalterado. */
   produtoPorSku: Map<string, string>;
   /** (extra, catálogo) SKU cujo EAN do anúncio já era de outro produto: ficou sem EAN (o primeiro SKU lido fica com ele). */
-  eanRepetido: string[];
+  eanRepetido: ConflitoEan[];
 };
+
+/** O par do EAN repetido: quem ficou sem o código, quem o tem, o código e os títulos curtos de cada um. */
+export type ConflitoEan = { sku: string; skuDono: string; ean: string; titulo: string; tituloDono: string };
+const titulo = (t: string | null) => (t ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
 /** Um anúncio por SKU normalizado (o 1º), em ordem de SKU: duas sincronizações ao mesmo tempo travam os produtos na mesma ordem. */
 function porSku(lista: readonly ProdutoDoAnuncioML[]): [string, ProdutoDoAnuncioML][] {
@@ -38,15 +42,15 @@ function porSku(lista: readonly ProdutoDoAnuncioML[]): [string, ProdutoDoAnuncio
 
 const vazio = (valor: string | null) => (valor ?? '').trim() === '';
 
-/** O EAN só entra se nenhum OUTRO produto já tiver o mesmo (o leitor da conferência acha o produto pelo EAN). */
-async function eanLivre(tx: DbOuTx, ean: string | null, exceto?: string): Promise<boolean> {
-  if (!ean) return false;
+/** O produto que já tem o EAN (outro que não `exceto`), ou null se está livre. O leitor da conferência acha o produto pelo EAN. */
+async function donoDoEan(tx: DbOuTx, ean: string, exceto?: string) {
   const [outro] = await tx
-    .select({ id: produtos.id })
+    .select({ id: produtos.id, sku: produtos.sku, descricao: produtos.descricao })
     .from(produtos)
     .where(and(sql`ltrim(${produtos.ean}, '0') = ltrim(${ean}, '0')`, exceto ? ne(produtos.id, exceto) : undefined))
+    .orderBy(produtos.sku)
     .limit(1);
-  return !outro;
+  return outro ?? null;
 }
 
 /** Grava o valor só se a coluna ainda estiver vazia na hora do UPDATE (alguém pode ter salvo o cadastro depois da leitura). */
@@ -66,7 +70,7 @@ export async function cadastrarProdutosDosAnuncios(
   const anuncios = porSku(lista);
   for (const [sku, anuncio] of anuncios) {
     const [atual] = await tx
-      .select({ id: produtos.id, ean: produtos.ean, fotoUrl: produtos.fotoUrl, mlItemId: produtos.mlItemId })
+      .select({ id: produtos.id, ean: produtos.ean, descricao: produtos.descricao, fotoUrl: produtos.fotoUrl, mlItemId: produtos.mlItemId })
       .from(produtos)
       .where(eq(produtos.sku, sku))
       .limit(1);
@@ -77,8 +81,11 @@ export async function cadastrarProdutosDosAnuncios(
         resultado.semTitulo.push(sku);
         continue;
       }
-      const ean = (await eanLivre(tx, anuncio.ean)) ? anuncio.ean : null;
-      if (anuncio.ean && !ean) resultado.eanRepetido.push(sku);
+      const dono = anuncio.ean ? await donoDoEan(tx, anuncio.ean) : null;
+      const ean = anuncio.ean && !dono ? anuncio.ean : null;
+      if (anuncio.ean && dono) {
+        resultado.eanRepetido.push({ sku, skuDono: dono.sku, ean: anuncio.ean, titulo: titulo(anuncio.descricao), tituloDono: titulo(dono.descricao) });
+      }
       const [criado] = await tx
         .insert(produtos)
         .values({ sku, descricao: anuncio.descricao, ean, fotoUrl: anuncio.fotoUrl, mlItemId: anuncio.mlItemId })
@@ -115,11 +122,12 @@ export async function cadastrarProdutosDosAnuncios(
       campos.push('ml_item_id');
     }
     if (vazio(atual.ean) && anuncio.ean) {
-      if (await eanLivre(tx, anuncio.ean, atual.id)) {
+      const dono = await donoDoEan(tx, anuncio.ean, atual.id);
+      if (!dono) {
         set.ean = seVazio(produtos.ean, anuncio.ean);
         campos.push('ean');
       } else {
-        resultado.eanRepetido.push(sku);
+        resultado.eanRepetido.push({ sku, skuDono: dono.sku, ean: anuncio.ean, titulo: titulo(atual.descricao), tituloDono: titulo(dono.descricao) });
       }
     }
     if (campos.length === 0) continue;
