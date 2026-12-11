@@ -51,7 +51,7 @@ describe('importarCatalogoDaConta', () => {
     const l = await linha('loja-falsa-1');
     expect(l).toMatchObject({ situacao: 'CONCLUIDA', total: 5, lidos: 5, criados: 4, completados: 0, semSku: 1, erros: 1, vinculos: 4, ausentes: 0 });
     const fone = await produto('CAT-FONE-01');
-    expect(fone).toMatchObject({ descricao: 'Fone Catalogo Bluetooth', ean: '7891234567895', mlItemId: 'MLB8000000001' });
+    expect(fone).toMatchObject({ descricao: 'Fone Catalogo Bluetooth', ean: '7895555000116', mlItemId: 'MLB8000000001' });
     expect(fone.fotoUrl).toMatch(/^https:\/\/imagens\.ml-falso\.example\//);
     expect(await produto('CAT-CAM-AZ')).toMatchObject({ descricao: expect.stringContaining('Camiseta Catalogo') });
     expect(await produto('CAT-PAUSA-01')).toBeDefined();
@@ -78,7 +78,7 @@ describe('importarCatalogoDaConta', () => {
     expect((await produto('CAT-KIT-2')).ean).toBeNull();
     const pares = await db.select().from(eanRepetidoCatalogo);
     expect(pares).toEqual([
-      expect.objectContaining({ sku: 'CAT-KIT-2', skuDono: 'CAT-FONE-01', ean: '7891234567895', titulo: 'Kit com o mesmo GTIN', tituloDono: 'Fone Catalogo Bluetooth', empresaId: (await empresaDe('loja-falsa-2')).id }),
+      expect.objectContaining({ sku: 'CAT-KIT-2', skuDono: 'CAT-FONE-01', ean: '7895555000116', titulo: 'Kit com o mesmo GTIN', tituloDono: 'Fone Catalogo Bluetooth', empresaId: (await empresaDe('loja-falsa-2')).id }),
     ]);
   });
 
@@ -100,7 +100,7 @@ describe('importarCatalogoDaConta', () => {
     const id = await criarProdutoTeste(db, { sku: 'CAT-FONE-01', descricao: 'Nome que o Gestor deu', ncm: '85183000', custo: '12.50', unidade: 'CX' });
     await importar('loja-falsa-1');
     const p = await produto('CAT-FONE-01');
-    expect(p).toMatchObject({ id, descricao: 'Nome que o Gestor deu', ncm: '85183000', custo: '12.50', unidade: 'CX', ean: '7891234567895', mlItemId: 'MLB8000000001' });
+    expect(p).toMatchObject({ id, descricao: 'Nome que o Gestor deu', ncm: '85183000', custo: '12.50', unidade: 'CX', ean: '7895555000116', mlItemId: 'MLB8000000001' });
     expect(p.fotoUrl).not.toBeNull();
     expect((await linha('loja-falsa-1')).completados).toBe(1);
     expect((await db.select().from(produtoAnuncio).where(eq(produtoAnuncio.produtoId, id))).length).toBe(1);

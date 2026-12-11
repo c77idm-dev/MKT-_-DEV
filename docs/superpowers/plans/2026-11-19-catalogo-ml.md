@@ -1,5 +1,7 @@
 # Catálogo do ML por empresa no cadastro de produtos (extra): plano de implementação
 
+> **Execução (11/12):** as 9 tarefas foram feitas no ramo `catalogo-ml-empresas`, uma por commit, com estes desvios: a migração 0032 também criou `ean_repetido_catalogo` (pedido do controlador, spec §13); o ritmo vai por `aoChamar` em `buscarAnunciosDaConta`; a `loja-falsa-2` ficou como estava e o 403 do adendo é da `EMPRESA_FALSA_SEM_CATALOGO`; a emenda de contrato (Tarefa 9) ficou para o fechamento pelo dono.
+
 > **Para agentes:** SUB-SKILL OBRIGATÓRIA: use superpowers:executing-plans (ou subagent-driven-development, se houver subagentes) para executar este plano tarefa por tarefa. Os passos usam checkbox (`- [ ]`).
 >
 > **Revisado em 11/12/2026** (ramo `catalogo-ml-empresas`, a partir do `main` com 32 migrações). A versão de 19/11 tinha 7 tarefas; esta tem **9**: entram a ligação por empresa (Tarefas 4, 5 e 7) e a leitura pela fábrica do conector.

@@ -10,6 +10,9 @@ import { USUARIOS_E2E } from './dados';
 
 test.skip(!emModoFalso(), 'O e2e do Mercado Livre roda só com ML_CONECTOR=falso.');
 
+// Não deixa produtos CAT-* no banco do e2e: eles levam EAN que outros specs esperam para si.
+test.afterAll(semCatalogoImportado);
+
 test('o Gestor importa a conta do Mercado Livre', async ({ page }) => {
   test.setTimeout(240_000);
   await garantirContaFalsa();

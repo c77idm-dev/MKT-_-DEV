@@ -11,6 +11,9 @@ import { comBanco } from './apoio';
 import { contasFalsasTeste } from '../helpers/fabricas-bitbrain';
 import { USUARIOS_E2E } from './dados';
 
+// Não deixa produtos CAT-* no banco do e2e: eles levam EAN que outros specs esperam para si.
+test.afterAll(semCatalogoImportado);
+
 test('o Gestor importa o catálogo das duas lojas, vê o resumo e filtra os produtos por empresa', async ({ page }) => {
   test.setTimeout(240_000);
   await marcarContaFalsa('loja-falsa-1');
@@ -43,7 +46,7 @@ test('o Gestor importa o catálogo das duas lojas, vê o resumo e filtra os prod
   await expect(page.getByText('CAT-KIT-2')).toBeHidden();
   await resumo.click();
   await expect(page.getByText('CAT-KIT-2').first()).toBeVisible();
-  await expect(page.getByText('7891234567895').first()).toBeVisible();
+  await expect(page.getByText('7895555000116').first()).toBeVisible();
   await alvosDeToque44(page.locator('summary'));
   await semRolagemLateral(page);
   await capturar(page, 'catalogo-importar');

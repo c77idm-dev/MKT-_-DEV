@@ -27,7 +27,7 @@
           {
             "id": "GTIN",
             "name": "GTIN",
-            "value_name": "7891234567895"
+            "value_name": "7895555000116"
           }
         ],
         "variations": [],
@@ -70,7 +70,7 @@
               {
                 "id": "GTIN",
                 "name": "GTIN",
-                "value_name": "7891234567888"
+                "value_name": "7895555000123"
               }
             ]
           },
@@ -186,7 +186,7 @@
           {
             "id": "GTIN",
             "name": "GTIN",
-            "value_name": "7891234567895"
+            "value_name": "7895555000116"
           }
         ],
         "variations": [],
@@ -241,7 +241,7 @@
           {
             "id": "GTIN",
             "name": "GTIN",
-            "value_name": "7891234567895"
+            "value_name": "7895555000116"
           }
         ],
         "variations": [],

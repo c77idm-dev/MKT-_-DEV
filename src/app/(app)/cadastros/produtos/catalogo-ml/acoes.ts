@@ -8,7 +8,7 @@ import { pedirImportacaoCatalogo } from '@/modules/mercado-livre/catalogo';
 import type { EstadoImportacao } from './tipos';
 
 /** "Importar catálogo do ML" (extra): só o Gestor; uma tarefa por conta marcada, e a que já está na fila ou rodando não duplica. */
-export async function importarCatalogoAcao(_anterior: EstadoImportacao): Promise<EstadoImportacao> {
+export async function importarCatalogoAcao(): Promise<EstadoImportacao> {
   const usuario = await exigirPermissao('administrar');
   const r = await pedirImportacaoCatalogo(obterDb(), obterFila(), usuario, new Date());
   revalidatePath('/cadastros/produtos/catalogo-ml');
