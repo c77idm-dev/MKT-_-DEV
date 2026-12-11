@@ -32,6 +32,12 @@ export default async function PaginaProdutos({ searchParams }: { searchParams: P
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <CabecalhoCadastro atual="produtos" busca={busca} salvo={salvo} />
+      {usuario.perfil === 'GESTOR' && (
+        <Link href="/cadastros/produtos/catalogo-ml" className={`${ITEM_LISTA} !min-h-14 justify-center`}>
+          <span className="text-[15px] font-semibold text-destaque">Catálogo do Mercado Livre</span>
+          <span className="text-xs text-texto-2">Importar os anúncios das contas e ligar à empresa (extra)</span>
+        </Link>
+      )}
       <FiltroEmpresa empresas={empresasDoFiltro} atual={empresaId} busca={busca} />
       <p className="text-sm text-texto-2">
         {total} {total === 1 ? 'produto' : 'produtos'}
