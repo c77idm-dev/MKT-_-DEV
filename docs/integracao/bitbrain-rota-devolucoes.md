@@ -61,6 +61,28 @@ Nos JSON, devolver **só** os campos abaixo, mais o que já não é dado de pess
 ### Adendo (18/11, plano do sistema de devoluções, D9)
 - Em `/shipments/{id}`, mantenha também `logistic` só com `mode`, `type` e `direction`. Não é dado pessoal. Com `x-format-new: true`, o ML põe o tipo logístico (ex.: `fulfillment`, a venda Full) em `logistic.type`, e não em `logistic_type`. Sem esse campo, o sistema não sabe se a venda foi Full.
 
+### (extra, 11/12) Pedido: mensagens da reclamação
+**Pedido novo ao Bitbrain, ainda não liberado.** Hoje a rota responde 403 `{"erro": "caminho não permitido"}` para este caminho, e o sistema de devoluções trata isso como "ainda não disponível" (não para a sincronização, não gera erro nem alerta; a conferência mostra só o motivo da reclamação). Quando o caminho entrar na lista, passa a funcionar sem mudança no sistema de devoluções.
+
+| # | Caminho (sem a query) | Observação |
+|---|---|---|
+| 15 | `/post-purchase/v1/claims/{id}/messages` | Sem query (qualquer parâmetro dá 403). `{id}` é o número da reclamação. |
+
+- **Para quê:** o Operador vê, durante a conferência, o defeito que o comprador relatou ("O que o cliente disse"), para testar o que o cliente reclamou.
+- **Só leitura:** um GET por reclamação com devolução, junto das leituras que a sincronização já faz (a reclamação, a devolução, a reputação...). Nada é escrito no ML.
+- **Campos usados:** de cada mensagem, só `sender_role` (o sistema fica só com as do comprador, `complainant`), `message` (o texto) e `date_created` (ou `message_date`); `message_moderation.status` serve para pular a mensagem recusada pela moderação.
+- **Dados pessoais:** devolver em cada mensagem **só** `sender_role`, `receiver_role`, `message`, `date_created`, `message_date`, `status`, `stage` e `message_moderation` só com `status`. **Sem `attachments`** (os nomes dos arquivos trazem o id do comprador) e sem o resto. O texto vai como o comprador escreveu (é o que o Operador precisa ler); o sistema de devoluções guarda no máximo as 10 mensagens mais recentes do comprador, com até 2000 caracteres cada, e mostra só o texto e a data.
+- **Teste a acrescentar no Bitbrain:** `/post-purchase/v1/claims/{id}/messages` responde a lista sem `attachments`; com query, 403.
+
+Texto para colar na sessão do Claude Code do Bitbrain:
+```
+Pedido novo na rota /integracao/devolucoes/ml (contrato docs/integracao/bitbrain-rota-devolucoes.md, seção
+"(extra, 11/12) Pedido: mensagens da reclamação"): libere o caminho 15, GET /post-purchase/v1/claims/{id}/messages,
+sem query, só leitura. Em cada mensagem da lista, devolva só sender_role, receiver_role, message, date_created,
+message_date, status, stage e message_moderation (só com status); tire attachments e o resto. Acrescente o teste:
+a lista sai sem attachments; com query, 403.
+```
+
 ### Limites e registro
 - **Respeitar o ritmo do ML** como as outras rotinas do Bitbrain. O sistema de devoluções faz cerca de 1 busca por conta a cada 15 minutos e algumas leituras por devolução nova ou alterada.
 - **No registro** vão só a empresa, o caminho **sem a query** e o código HTTP. Nunca o corpo nem o token.
