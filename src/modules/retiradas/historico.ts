@@ -116,6 +116,8 @@ export function detalheDaLinhaDoTempoRetirada(
       const itens = numero(d.itens);
       if (itens > 0) partes.push(`${itens} ${itens === 1 ? 'item' : 'itens'}`);
       if (numero(d.fotos) > 0) partes.push(`${numero(d.fotos)} fotos`);
+      // (extra, 11/12) O Vídeo de Prova de cada item.
+      if (numero(d.videos) > 0) partes.push(`${numero(d.videos)} ${numero(d.videos) === 1 ? 'vídeo' : 'vídeos'}`);
       break;
     }
     case 'retirada_full_analise_decidida': {

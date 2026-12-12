@@ -1,17 +1,18 @@
 /**
  * (extra, E35, Frente A) A retirada do Full no fluxo novo, do lado do Operador, no celular e no computador: bipar, a foto da
- * etiqueta e as 12 de cada item (com 11 não envia; "Sem defeito" dispensa a Defeito), "Enviar para o Gestor analisar", a
+ * etiqueta e as 12 de cada item (com 11 não envia; "Sem defeito" dispensa a Defeito), (extra, 11/12) o Vídeo de Prova de cada
+ * item (com "Sempre", sem ele não envia), "Enviar para o Gestor analisar", a
  * decisão (pela fábrica: a tela do Gestor é da Frente B), "Guardei no estoque" com a foto do guardado, o cartão vermelho,
  * refazer foto depois do envio e o Gestor que só vê.
  */
 import { and, eq } from 'drizzle-orm';
 import { expect, test, type Page } from '@playwright/test';
-import { eventosHistorico, itensRetiradaFull, retiradasFull } from '../../src/db/schema';
+import { configuracoes, evidencias, eventosHistorico, itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { FLUXO_DAS_RETIRADAS, FLUXO_RETIRADA_E35 } from '../../src/modules/retiradas/dominio';
 import { criarProdutoTeste } from '../helpers/fabricas';
 import { criarRetiradaV2, type OpcoesRetiradaV2 } from '../helpers/fabricas-retiradas';
 import { abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
-import { esperarEnviada, fotoDeTeste, ROTULOS_DAS_12_FOTOS, tirarFotoV2 } from './apoio-conferencia';
+import { esperarEnviada, fotoDeTeste, ROTULOS_DAS_12_FOTOS, tirarFotoV2, videoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
 test.use({ permissions: ['camera'], launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } });
@@ -48,6 +49,15 @@ async function fotografarItem(page: Page, descricao: string, rotulos: readonly s
   return painel;
 }
 
+/** (extra, 11/12) Abre o painel do item e manda o Vídeo de Prova (o arquivo de vídeo de teste). */
+async function gravarVideo(page: Page, descricao: string) {
+  const painel = await fotografarItem(page, descricao, []);
+  await painel.getByLabel('Escolher arquivo de vídeo').setInputFiles(videoDeTeste());
+  await esperarEnviada(page, 'Vídeo de Prova');
+  await painel.getByRole('button', { name: 'Voltar aos itens' }).click();
+  await expect(page.getByRole('article', { name: descricao })).toContainText('Vídeo de Prova: enviado');
+}
+
 test('jornada com a chave: bipar, etiqueta e 12 fotos por item (com 11 não envia; "Sem defeito"), enviar ao Gestor', async ({ page }) => {
   test.skip(FLUXO_DAS_RETIRADAS !== FLUXO_RETIRADA_E35, 'Só com FLUXO_DAS_RETIRADAS=2 (npm run test:e2e:v2r): a retirada nasce no fluxo novo.');
   test.setTimeout(420_000);
@@ -70,7 +80,7 @@ test('jornada com a chave: bipar, etiqueta e 12 fotos por item (com 11 não envi
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const codigo = page.url().split('/').pop()!;
   expect((await linha(codigo)).fluxo).toBe(FLUXO_RETIRADA_E35);
-  await expect(page.getByText('Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução. Bipe os itens, fotografe e envie para o Gestor analisar.')).toBeVisible();
+  await expect(page.getByText('Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução. Bipe os itens, fotografe, grave o vídeo e envie para o Gestor analisar.')).toBeVisible();
   await page.waitForLoadState('networkidle');
   await semRolagemLateral(page);
 
@@ -112,6 +122,12 @@ test('jornada com a chave: bipar, etiqueta e 12 fotos por item (com 11 não envi
   await page.getByRole('dialog').getByRole('button', { name: 'Voltar aos itens' }).click();
   await expect(page.getByRole('article', { name: 'Cabo do fluxo novo' })).toContainText('Fotos 12 de 12');
 
+  // (extra, 11/12) Com as fotos, ainda falta o Vídeo de Prova de cada item.
+  await expect(enviar).toBeDisabled();
+  await expect(falta).toContainText('Item 1');
+  await expect(falta).toContainText('falta o Vídeo de Prova');
+  for (const descricao of ['Fone do fluxo novo', 'Cabo do fluxo novo']) await gravarVideo(page, descricao);
+
   // As fotos precisam ficar prontas no servidor (o worker processa; a tela pede os dados de novo sozinha).
   await expect(enviar).toBeEnabled({ timeout: 90_000 });
   await enviar.click();
@@ -123,6 +139,48 @@ test('jornada com a chave: bipar, etiqueta e 12 fotos por item (com 11 não envi
   await expect(aguardando).toContainText('2 itens');
   expect(await linha(codigo)).toMatchObject({ situacao: 'AGUARDANDO_ANALISE', dadosVersao: 1 });
   await semRolagemLateral(page);
+});
+
+test('(extra, 11/12) com o vídeo "Sempre", não envia sem o Vídeo de Prova do item; com ele, envia', async ({ page }) => {
+  test.setTimeout(180_000);
+  // "Sempre" é o padrão (e o valor da produção); grava de novo para não depender da ordem dos testes.
+  await comBanco((db) => db.insert(configuracoes).values({ id: 1, videoObrigatorio: 'SEMPRE' }).onConflictDoUpdate({ target: configuracoes.id, set: { videoObrigatorio: 'SEMPRE' } }));
+  const descricao = 'Liquidificador com vídeo';
+  const r = await prepararRetirada({ fotos: 'todas', itens: [{ descricao, eanLido: eanUnico('796'), quantidade: 1 }] });
+  await entrarComo(page, USUARIOS_E2E.operador);
+  await page.goto(`/fluxo/retiradas-full/${r.codigo}`);
+  await page.waitForLoadState('networkidle');
+
+  const cartao = page.getByRole('article', { name: descricao });
+  await expect(cartao).toContainText('Fotos 12 de 12');
+  await expect(cartao).toContainText('Vídeo de Prova: falta');
+  const enviar = page.getByRole('button', { name: 'Enviar para o Gestor analisar' });
+  await expect(enviar).toBeDisabled();
+  await expect(page.locator('#motivo-envio-retirada')).toHaveText(`Falta: Item 1 (${descricao}): falta o Vídeo de Prova.`);
+  await semRolagemLateral(page);
+
+  const painel = await fotografarItem(page, descricao, []);
+  const quadro = painel.getByRole('region', { name: 'Vídeo de Prova' });
+  await expect(quadro).toContainText('Obrigatório nesta retirada.');
+  await expect(quadro).toContainText('Grave em 1080p, com até 2 minutos.');
+  await semRolagemLateral(page);
+  await painel.getByLabel('Escolher arquivo de vídeo').setInputFiles(videoDeTeste());
+  await esperarEnviada(page, 'Vídeo de Prova');
+  await painel.getByRole('button', { name: 'Voltar aos itens' }).click();
+  await expect(cartao).toContainText('Vídeo de Prova: enviado');
+
+  await expect(enviar).toBeEnabled({ timeout: 30_000 });
+  await enviar.click();
+  await expect(page).toHaveURL(/\/bancada/);
+  await expect(page.getByText(`${r.codigo} enviada para o Gestor analisar.`)).toBeVisible();
+  expect((await linha(r.codigo)).situacao).toBe('AGUARDANDO_ANALISE');
+  const videos = await comBanco((db) =>
+    db
+      .select({ item: evidencias.itemRetiradaId, conteudo: evidencias.tipoConteudo })
+      .from(evidencias)
+      .where(and(eq(evidencias.retiradaId, r.id), eq(evidencias.tipo, 'VIDEO_PROVA'))),
+  );
+  expect(videos).toEqual([{ item: r.itens[0], conteudo: 'video/mp4' }]);
 });
 
 test('decidida: a Bancada mostra em "Para guardar"; foto do guardado e "Guardei no estoque" concluem; só o Bom vai à planilha', async ({ page }) => {

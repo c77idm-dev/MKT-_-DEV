@@ -4,6 +4,7 @@ import { evidencias, itensRetiradaFull, produtos, retiradasFull } from '@/db/sch
 import { rotuloDoItemRetirada } from '@/components/retiradas/rotuloItem';
 import { pode } from '@/modules/auth/permissoes';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { registrarEvento } from '@/modules/historico/eventos';
 import { FOTOS_DO_PACOTE_V2, type TipoEvidencia } from '@/modules/midia/dominio';
@@ -24,14 +25,19 @@ export class ErroPendenciasRetirada extends ErroRetirada {
   }
 }
 
-/** As fotos que contam no envio: a etiqueta da retirada e as 12 de cada item (o GUARDADO e o CHAT não). */
-const CONTAM: TipoEvidencia[] = ['FOTO_1_ETIQUETA', ...FOTOS_DO_PACOTE_V2];
+/**
+ * As fotos que contam no envio: a etiqueta da retirada, as 12 de cada item e (extra, 11/12) o Vídeo de Prova de cada item
+ * (o GUARDADO e o CHAT não).
+ */
+const CONTAM: TipoEvidencia[] = ['FOTO_1_ETIQUETA', ...FOTOS_DO_PACOTE_V2, 'VIDEO_PROVA'];
 
 /**
  * (extra, E35, §2, R3, R4) "Enviar para o Gestor analisar": ABERTA → AGUARDANDO_ANALISE, retirada do fluxo 2, por quem opera e
  * acessa a empresa (conferida dentro da trava). Exige: pelo menos 1 item (a retirada só com chegadas da etiqueta amarela conclui
  * direto, D19), a foto da etiqueta da retirada e, em cada item, as 12 (sem o Defeito no item "Sem defeito"), nenhuma que falhou e
- * todas PRONTAS (o Gestor decide sobre fotos processadas). Sobe `dados_versao`, grava quem e quando enviou, zera o pedido de
+ * todas PRONTAS (o Gestor decide sobre fotos processadas). (extra, 11/12) E o Vídeo de Prova de cada item quando a configuração
+ * "Vídeo de Prova obrigatório" exige (`videoExigidoNaRetirada`): como na devolução, o vídeo só precisa ter subido e não ter
+ * falhado (a conversão é demorada; o Gestor o vê quando ficar pronto). Sobe `dados_versao`, grava quem e quando enviou, zera o pedido de
  * correção do Gestor e grava `retirada_full_enviada_para_analise`. Os itens e as quantidades congelam (D10).
  * Idempotente: repetir já em AGUARDANDO_ANALISE (toque duplo, reenvio sem sinal) devolve sucesso sem mudar nada.
  */
@@ -79,6 +85,7 @@ export async function enviarRetiradaParaAnalise(
         ),
       );
     const etiqueta = fotos.filter((f) => f.tipo === 'FOTO_1_ETIQUETA' && f.itemId === null);
+    const config = await lerConfiguracao(tx);
     const pendencias = pendenciasDoEnvioRetirada({
       fotoEtiqueta: etiqueta.length > 0,
       itens: itens.map((i, n) => ({
@@ -88,6 +95,7 @@ export async function enviarRetiradaParaAnalise(
         fotos: fotos.filter((f) => f.itemId === i.id),
       })),
       chegadasEtiquetaAmarela: 0,
+      videoObrigatorio: config.videoObrigatorio,
     });
     if (pendencias.length > 0) throw new ErroPendenciasRetirada(pendencias);
 
@@ -132,6 +140,7 @@ export async function enviarRetiradaParaAnalise(
         itens: itens.length,
         unidades: itens.reduce((n, i) => n + i.quantidade, 0),
         fotos: exigidas.length,
+        videos: fotos.filter((f) => f.tipo === 'VIDEO_PROVA' && f.itemId !== null && itens.some((i) => i.id === f.itemId)).length,
         semDefeito: itens.filter((i) => i.semDefeito).map((i) => i.id),
         dadosVersao,
       },

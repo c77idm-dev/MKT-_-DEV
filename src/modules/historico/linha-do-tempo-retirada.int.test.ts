@@ -76,6 +76,13 @@ describe('linhaDoTempoRetirada (E35)', () => {
     expect(itens[2].detalhe).toBe('2 itens · 25 fotos · Aberta → Aguardando análise do Gestor');
   });
 
+  it('(extra, 11/12) o Vídeo de Prova do item aparece como vídeo, com o nome do item', async () => {
+    const r = await criarRetiradaV2(db, opA, { empresaId: A, operador: opA });
+    await registrarEvento(db, { entidade: 'retirada_full', entidadeId: r.id, acao: 'evidencia_enviada', usuarioId: opA.id, dados: { tipo: 'VIDEO_PROVA', itemId: r.itens[1] } });
+    const [item] = await linhaDoTempoRetirada(db, gestor, r.id, 'GESTOR');
+    expect(item).toMatchObject({ rotulo: 'Vídeo enviado', detalhe: '"Vídeo de Prova (Item 2 da retirada)"' });
+  });
+
   it('Fiscal pede a visão do Gestor e vê tudo', async () => {
     const r = await decidida();
     expect((await linhaDoTempoRetirada(db, fiscal, r.id, 'GESTOR')).some((i) => i.acao === 'empresa_alterada')).toBe(true);

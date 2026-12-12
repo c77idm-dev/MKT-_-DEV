@@ -595,8 +595,11 @@ async function juntarFotoDoItem(tx: DbOuTx, ficandoId: string, saindoId: string)
     .where(eq(evidencias.itemRetiradaId, saindoId));
 }
 
-/** (extra, E35) As fotos do item no fluxo novo (as 12) e a foto opcional do fluxo antigo (que uma retirada reaberta pode ter). */
-const FOTOS_DO_ITEM_JUNTAVEIS: readonly TipoEvidencia[] = [...FOTOS_DO_PACOTE_V2, 'FOTO_3_PRODUTO'];
+/**
+ * (extra, E35) As fotos do item no fluxo novo (as 12) e a foto opcional do fluxo antigo (que uma retirada reaberta pode ter).
+ * (extra, 11/12) E o Vídeo de Prova do item: segue a mesma regra (um por item), sem sumir em cascata com a linha que sai.
+ */
+const FOTOS_DO_ITEM_JUNTAVEIS: readonly TipoEvidencia[] = [...FOTOS_DO_PACOTE_V2, 'FOTO_3_PRODUTO', 'VIDEO_PROVA'];
 
 /**
  * (extra, E35, §3.3) Fluxo novo: para cada tipo de foto, a da linha que fica vence; a que falta é movida da linha que sai; as

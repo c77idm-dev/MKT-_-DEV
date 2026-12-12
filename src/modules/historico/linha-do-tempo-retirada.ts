@@ -16,6 +16,15 @@ const ROTULO_FOTO: Record<string, string> = {
   evidencia_falhou: 'Foto com falha',
   evidencia_processada: 'Foto processada',
 };
+/** (extra, 11/12) O Vídeo de Prova de cada item: o evento diz "vídeo", não "foto". */
+const ROTULO_VIDEO: Record<string, string> = {
+  evidencia_enviada: 'Vídeo enviado',
+  evidencia_refeita: 'Vídeo refeito',
+  evidencia_removida: 'Vídeo removido',
+  evidencia_falhou: 'Vídeo com falha',
+  evidencia_processada: 'Vídeo processado',
+};
+const ehDoVideo = (dados: unknown) => typeof dados === 'object' && dados !== null && (dados as { tipo?: unknown }).tipo === 'VIDEO_PROVA';
 
 /**
  * (extra, E35) A linha do tempo de uma Retirada do Full (plano §8.2), da mais nova para a mais antiga: os eventos da retirada
@@ -75,7 +84,7 @@ export async function linhaDoTempoRetirada(db: DbOuTx, usuario: UsuarioSessao, r
       id: e.id,
       em: e.em,
       acao: e.acao,
-      rotulo: ROTULO_FOTO[e.acao] ?? rotuloDaAcao(e.acao),
+      rotulo: (ehDoVideo(e.dados) ? ROTULO_VIDEO[e.acao] : ROTULO_FOTO[e.acao]) ?? rotuloDaAcao(e.acao),
       detalhe: detalheDaLinhaDoTempoRetirada(e, nomeDoItem),
       quem: e.quem,
       perfil: e.perfil,

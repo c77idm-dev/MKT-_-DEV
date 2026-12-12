@@ -171,6 +171,8 @@ export type ItemAnaliseRetirada = {
   motivo: MotivoItem | null;
   /** As 12, na ordem da grade (sem foto: `id` nulo). */
   fotos: FotoAnalise[];
+  /** (extra, 11/12) O Vídeo de Prova do item (sem vídeo: `id` nulo). Não conta nas fotos prontas. */
+  video: FotoAnalise;
   /** Quantas das exigidas do item (12, ou 11 no "Sem defeito") estão prontas. */
   fotosProntas: number;
   fotosExigidas: number;
@@ -210,7 +212,7 @@ export function rotuloDoItemRetirada(numero: number, i: { sku: string | null; ea
 }
 
 /**
- * O painel do Gestor: a etiqueta da retirada e as 12 fotos de cada item (links temporários), os itens com o que o Operador
+ * O painel do Gestor: a etiqueta da retirada, as 12 fotos e (extra, 11/12) o Vídeo de Prova de cada item (links temporários), os itens com o que o Operador
  * informou, a decisão e as versões. Fora do acesso (outra empresa), apagada ou inexistente: ErroEmpresa "não encontrada".
  */
 export async function detalheDaAnaliseRetirada(db: DbOuTx, usuario: UsuarioSessao, retiradaId: string): Promise<DetalheAnaliseRetirada> {
@@ -279,7 +281,7 @@ export async function detalheDaAnaliseRetirada(db: DbOuTx, usuario: UsuarioSessa
       provedor: evidencias.provedor,
     })
     .from(evidencias)
-    .where(and(eq(evidencias.retiradaId, r.id), inArray(evidencias.tipo, [...FOTOS_DO_PACOTE_V2, 'FOTO_1_ETIQUETA', 'GUARDADO'])))
+    .where(and(eq(evidencias.retiradaId, r.id), inArray(evidencias.tipo, [...FOTOS_DO_PACOTE_V2, 'FOTO_1_ETIQUETA', 'GUARDADO', 'VIDEO_PROVA'])))
     .orderBy(asc(evidencias.enviadoEm));
   const vivas = lista.filter((e) => e.situacao !== 'APAGADA');
   const links = await linksDasEvidencias(vivas);
@@ -304,6 +306,7 @@ export async function detalheDaAnaliseRetirada(db: DbOuTx, usuario: UsuarioSessa
       destino: l.destino,
       motivo: l.motivo,
       fotos,
+      video: foto('VIDEO_PROVA', l.id),
       fotosProntas: fotos.filter((f) => exigidas.includes(f.tipo) && f.situacao === 'PRONTA').length,
       fotosExigidas: exigidas.length,
     };

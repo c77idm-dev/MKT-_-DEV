@@ -17,6 +17,10 @@ type Props = {
   /** Quantas o item precisa (11 com "Sem defeito"). */
   exigidas: number;
   semDefeito: boolean;
+  /**
+   * (extra, 11/12) O Vídeo de Prova do item: já enviado (ou na fila do aparelho), falta (a configuração o exige) ou opcional.
+   */
+  video: 'enviado' | 'falta' | 'opcional';
   /** Aberta: muda a quantidade, separa, junta, remove. Depois do envio, só as fotos. */
   editavel: boolean;
   /** Para guardar e conferida: a decisão do Gestor no item. */
@@ -86,7 +90,7 @@ function FormularioSeparar({
 
 /**
  * (extra, E35, §9.1) Um item da retirada do fluxo novo, em cartão: produto (ou descrição), EAN, quantidade, "Fotos n de 12"
- * (verde completo, âmbar faltando), "Fotografar". Na Aberta: − e +, "Separar unidades", "Juntar de volta" e "Remover" (segundo
+ * (verde completo, âmbar faltando), "Fotografar" e (extra, 11/12) a situação do Vídeo de Prova do item. Na Aberta: − e +, "Separar unidades", "Juntar de volta" e "Remover" (segundo
  * toque). Sem destino na tela do Operador: quem decide é o Gestor; depois da decisão, o cartão mostra o destino.
  */
 export function ItemRetiradaV2(p: Props) {
@@ -95,6 +99,8 @@ export function ItemRetiradaV2(p: Props) {
   const [separando, setSeparando] = useState(false);
   const idTitulo = `item-${item.id}`;
   const completo = p.fotos >= p.exigidas;
+  // (extra, 11/12) O botão das fotos fica em destaque enquanto falta foto ou o vídeo exigido (os dois estão no painel).
+  const tudoPronto = completo && p.video !== 'falta';
   // (revisão da integração) Depois de "Separar unidades" as duas linhas têm a mesma descrição: o nome dos botões leva o rótulo do item.
   const alvo = `${p.rotulo}: ${item.descricao}`;
   return (
@@ -178,10 +184,13 @@ export function ItemRetiradaV2(p: Props) {
           {`Fotos ${p.fotos} de ${LIMITE_FOTOS_V2}`}
           {p.semDefeito && <span className="font-normal text-texto-2"> · sem defeito</span>}
         </span>
-        <button type="button" onClick={p.aoFotografar} className={`${p.editavel && !completo ? BOTAO_PRIMARIO : BOTAO_SECUNDARIO} px-4 text-sm`}>
+        <button type="button" onClick={p.aoFotografar} className={`${p.editavel && !tudoPronto ? BOTAO_PRIMARIO : BOTAO_SECUNDARIO} px-4 text-sm`}>
           {p.rotuloFotos} <span className="sr-only">{alvo}</span>
         </button>
       </div>
+      <p className={`-mt-1 text-sm font-semibold ${p.video === 'enviado' ? 'text-bom' : p.video === 'falta' ? 'text-atencao' : 'text-texto-2'}`}>
+        {p.video === 'enviado' ? 'Vídeo de Prova: enviado' : p.video === 'falta' ? 'Vídeo de Prova: falta' : 'Vídeo de Prova: opcional'}
+      </p>
 
       {p.editavel && (item.quantidade >= 2 || p.podeJuntar) && !separando && (
         <div className="flex flex-wrap gap-2">

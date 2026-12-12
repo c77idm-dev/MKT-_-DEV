@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
+import { configuracoes, evidencias, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import { pedirCorrecaoRetirada } from '@/modules/analise/retiradas';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
@@ -127,6 +127,7 @@ describe('enviarRetiradaParaAnalise', () => {
   it('feliz: ABERTA → AGUARDANDO_ANALISE, dados_versao 1, quem e quando enviou, o evento e o pedido de correção zerado', async () => {
     const r = await criarRetiradaV2(db, operador, {
       fotos: 'todas',
+      video: true,
       itens: [
         { descricao: 'A', quantidade: 1, semDefeito: true },
         { descricao: 'B', quantidade: 2 },
@@ -147,12 +148,12 @@ describe('enviarRetiradaParaAnalise', () => {
     expect(evento).toMatchObject({
       de: 'ABERTA',
       para: 'AGUARDANDO_ANALISE',
-      dados: { itens: 2, unidades: 3, fotos: 1 + 11 + 12, semDefeito: [r.itens[0]], dadosVersao: 1 },
+      dados: { itens: 2, unidades: 3, fotos: 1 + 11 + 12, videos: 2, semDefeito: [r.itens[0]], dadosVersao: 1 },
     });
   });
 
   it('reenvio zera o motivo da correção: o Gestor pede correção, o Operador refaz a foto recusada e envia de novo', async () => {
-    const r = await criarRetiradaV2(db, operador, { situacao: 'AGUARDANDO_ANALISE', empresaId: empresa });
+    const r = await criarRetiradaV2(db, operador, { situacao: 'AGUARDANDO_ANALISE', empresaId: empresa, video: true });
     await pedirCorrecaoRetirada(
       db,
       { retiradaId: r.id, motivo: 'A frente do item 1 está desfocada.', fotosRecusadas: [{ itemId: r.itens[0], tipo: 'PROD_FRENTE' }] },
@@ -166,7 +167,7 @@ describe('enviarRetiradaParaAnalise', () => {
   });
 
   it('sem a foto da etiqueta, item com 11 fotos e foto que falhou: recusa com a lista do que falta', async () => {
-    const r = await criarRetiradaV2(db, operador, { fotos: 'todas' });
+    const r = await criarRetiradaV2(db, operador, { fotos: 'todas', video: true });
     await db.delete(evidencias).where(and(eq(evidencias.retiradaId, r.id), eq(evidencias.tipo, 'FOTO_1_ETIQUETA')));
     await db.delete(evidencias).where(and(eq(evidencias.itemRetiradaId, r.itens[0]), eq(evidencias.tipo, 'CODIGO_BARRAS')));
     await db
@@ -184,7 +185,7 @@ describe('enviarRetiradaParaAnalise', () => {
   });
 
   it('foto ainda processando: "Aguarde"', async () => {
-    const r = await criarRetiradaV2(db, operador, { fotos: 'todas' });
+    const r = await criarRetiradaV2(db, operador, { fotos: 'todas', video: true });
     await db
       .update(evidencias)
       .set({ situacaoProcessamento: 'PROCESSANDO' })
@@ -193,8 +194,8 @@ describe('enviarRetiradaParaAnalise', () => {
   });
 
   it('"Sem defeito" dispensa o Defeito só daquele item', async () => {
-    const r = await criarRetiradaV2(db, operador, { fotos: 'todas', itens: [{ descricao: 'A', quantidade: 1, semDefeito: true }] });
-    expect(await fotosDoItem(r.itens[0])).toHaveLength(11);
+    const r = await criarRetiradaV2(db, operador, { fotos: 'todas', video: true, itens: [{ descricao: 'A', quantidade: 1, semDefeito: true }] });
+    expect((await fotosDoItem(r.itens[0])).filter((f) => f.tipo !== 'VIDEO_PROVA')).toHaveLength(11);
     await enviarRetiradaParaAnalise(db, r.id, operador);
     expect((await retirada(r.id)).situacao).toBe('AGUARDANDO_ANALISE');
   });
@@ -212,7 +213,7 @@ describe('enviarRetiradaParaAnalise', () => {
   });
 
   it('idempotente: repetir já enviada devolve a mesma versão, sem outro evento', async () => {
-    const r = await criarRetiradaV2(db, operador, { fotos: 'todas' });
+    const r = await criarRetiradaV2(db, operador, { fotos: 'todas', video: true });
     await enviarRetiradaParaAnalise(db, r.id, operador);
     expect(await enviarRetiradaParaAnalise(db, r.id, operador)).toEqual({ dadosVersao: 1 });
     expect((await acoes(r.id)).filter((a) => a === 'retirada_full_enviada_para_analise')).toHaveLength(1);
@@ -230,7 +231,7 @@ describe('enviarRetiradaParaAnalise', () => {
   });
 
   it('corrida enviar × bipar: um dos dois vence e o estado fica coerente', async () => {
-    const r = await criarRetiradaV2(db, operador, { fotos: 'todas' });
+    const r = await criarRetiradaV2(db, operador, { fotos: 'todas', video: true });
     const [envio, bipe] = await Promise.allSettled([
       enviarRetiradaParaAnalise(db, r.id, operador),
       biparProduto(db, r.id, '7890000000999', 'Produto novo', operador),
@@ -248,6 +249,38 @@ describe('enviarRetiradaParaAnalise', () => {
       expect(envio.status).toBe('rejected');
       expect(itens).toHaveLength(3);
     }
+  });
+
+  it('(extra, 11/12) "Sempre" (o padrão): sem o Vídeo de Prova de um item, recusa e diz de qual item; com ele, envia', async () => {
+    const r = await criarRetiradaV2(db, operador, { fotos: 'todas', video: true });
+    await db.delete(evidencias).where(and(eq(evidencias.itemRetiradaId, r.itens[1]), eq(evidencias.tipo, 'VIDEO_PROVA')));
+    const e = await erroDe(enviarRetiradaParaAnalise(db, r.id, operador));
+    expect(e).toBeInstanceOf(ErroPendenciasRetirada);
+    expect((e as ErroPendenciasRetirada).pendencias).toEqual(['Item 2 (Item 2 da retirada): falta o Vídeo de Prova']);
+    expect((await retirada(r.id)).situacao).toBe('ABERTA');
+    await fotoRetiradaTeste(db, { retiradaId: r.id, itemId: r.itens[1], tipo: 'VIDEO_PROVA' });
+    await enviarRetiradaParaAnalise(db, r.id, operador);
+    expect((await retirada(r.id)).situacao).toBe('AGUARDANDO_ANALISE');
+  });
+
+  it('(extra, 11/12) o vídeo que falhou não conta; o que ainda está convertendo conta (como na devolução)', async () => {
+    const r = await criarRetiradaV2(db, operador, { fotos: 'todas', video: true });
+    const video = (itemId: string) => and(eq(evidencias.itemRetiradaId, itemId), eq(evidencias.tipo, 'VIDEO_PROVA'));
+    await db.update(evidencias).set({ situacaoProcessamento: 'FALHOU' }).where(video(r.itens[0]));
+    await db.update(evidencias).set({ situacaoProcessamento: 'PROCESSANDO' }).where(video(r.itens[1]));
+    expect(((await erroDe(enviarRetiradaParaAnalise(db, r.id, operador))) as ErroPendenciasRetirada).pendencias).toEqual([
+      'Item 1 (Item 1 da retirada): falta o Vídeo de Prova',
+    ]);
+    await db.update(evidencias).set({ situacaoProcessamento: 'RECEBIDA' }).where(video(r.itens[0]));
+    await enviarRetiradaParaAnalise(db, r.id, operador);
+    expect((await retirada(r.id)).situacao).toBe('AGUARDANDO_ANALISE');
+  });
+
+  it('(extra, 11/12) "Só quando houver problema": envia sem vídeo (o Operador da retirada não marca problema nem ausente)', async () => {
+    await db.insert(configuracoes).values({ id: 1, videoObrigatorio: 'SO_PROBLEMA' });
+    const r = await criarRetiradaV2(db, operador, { fotos: 'todas' });
+    await enviarRetiradaParaAnalise(db, r.id, operador);
+    expect((await retirada(r.id)).situacao).toBe('AGUARDANDO_ANALISE');
   });
 
   it('depois do envio, os itens congelam (bipar, separar, "Sem defeito")', async () => {
@@ -385,6 +418,44 @@ describe('fotos da retirada do fluxo 2 (autorizarEnvioRetiradaV2 e aoMudarRetira
     expect(await recusa(autorizarEnvio(db, meta(r.id), 1000, await criarUsuarioTeste(db, 'FISCAL')))).toMatchObject({ status: 403 });
   });
 
+  it('(extra, 11/12) Vídeo de Prova do item: vídeo até 300 MB, nas mesmas situações das 12; foto no lugar do vídeo e vídeo no lugar da foto são recusados', async () => {
+    const r = await criarRetiradaV2(db, operador);
+    const video = (extra: Partial<MetadadosEnvio> = {}) => meta(r.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4', nome: 'video.mp4', itemId: r.itens[0], ...extra });
+    await autorizarEnvio(db, video(), 200 * 1024 * 1024, operador);
+    await autorizarEnvio(db, video({ tipoConteudo: 'video/quicktime' }), 1000, operador);
+    expect(await recusa(autorizarEnvio(db, video({ tipoConteudo: 'image/jpeg' }), 1000, operador))).toMatchObject({
+      status: 415,
+      message: 'O Vídeo de Prova precisa ser um arquivo de vídeo.',
+    });
+    expect(await recusa(autorizarEnvio(db, video(), 301 * 1024 * 1024, operador))).toMatchObject({
+      status: 413,
+      message: 'Vídeo grande demais (máximo 300 MB). Grave em 1080p, com até 2 minutos.',
+    });
+    expect(await recusa(autorizarEnvio(db, video(), undefined, operador))).toMatchObject({ status: 400 });
+    expect(await recusa(autorizarEnvio(db, video({ itemId: null }), 1000, operador))).toMatchObject({ status: 400 });
+    const outra = await criarRetiradaV2(db, operador);
+    expect(await recusa(autorizarEnvio(db, video({ itemId: outra.itens[0] }), 1000, operador))).toMatchObject({ status: 400, message: 'O item não é desta retirada.' });
+    // Foto com conteúdo de vídeo continua recusada (e com o limite das fotos).
+    expect(await recusa(autorizarEnvio(db, meta(r.id, { tipo: 'PROD_FRENTE', itemId: r.itens[0], tipoConteudo: 'video/mp4' }), 1000, operador))).toMatchObject({ status: 415 });
+    expect(await recusa(autorizarEnvio(db, meta(r.id, { tipo: 'PROD_FRENTE', itemId: r.itens[0] }), 200 * 1024 * 1024, operador))).toMatchObject({ status: 413 });
+    // Situações: ABERTA, AGUARDANDO_ANALISE e AGUARDANDO_GUARDAR, como as 12; na CONFERIDA, não.
+    for (const situacao of ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR'] as const) {
+      const x = await criarRetiradaV2(db, operador, { situacao });
+      await autorizarEnvio(db, meta(x.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4', itemId: x.itens[0] }), 1000, operador);
+    }
+    const conferida = await criarRetiradaV2(db, operador, { situacao: 'CONFERIDA' });
+    expect(await recusa(autorizarEnvio(db, meta(conferida.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4', itemId: conferida.itens[0] }), 1000, operador))).toMatchObject({
+      status: 409,
+    });
+  });
+
+  it('(extra, 11/12) refazer o vídeo em AGUARDANDO_ANALISE é edição (dados_versao + 1), como as fotos', async () => {
+    const r = await criarRetiradaV2(db, operador, { situacao: 'AGUARDANDO_ANALISE', video: true });
+    await enviarFoto(r.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4', nome: 'video.mp4', itemId: r.itens[0] });
+    expect(await retirada(r.id)).toMatchObject({ dadosVersao: 2, editadaAposDecisaoEm: null });
+    expect((await fotosDoItem(r.itens[0])).filter((f) => f.tipo === 'VIDEO_PROVA')).toHaveLength(1);
+  });
+
   it('GUARDADO só em AGUARDANDO_GUARDAR; na CONFERIDA nenhuma foto', async () => {
     const aberta = await criarRetiradaV2(db, operador);
     const analise = await criarRetiradaV2(db, operador, { situacao: 'AGUARDANDO_ANALISE' });
@@ -481,6 +552,24 @@ describe('separar, juntar e "Sem defeito" (fluxo 2)', () => {
     const fotos = await fotosDoItem(fica);
     expect(fotos.map((f) => f.id).sort()).toEqual([frenteFica, versoFica, topoSai].sort());
     expect(await db.select().from(evidencias).where(eq(evidencias.id, frenteSai))).toEqual([]);
+  });
+
+  it('(extra, 11/12) juntar: o Vídeo de Prova segue a regra das fotos (o da linha que fica vence; sem ele, o da que sai é movido)', async () => {
+    const r = await criarRetiradaV2(db, operador, {
+      itens: [
+        { descricao: 'Fone', eanLido: '789124', quantidade: 1 },
+        { descricao: 'Fone', eanLido: '789124', quantidade: 1 },
+        { descricao: 'Fone', eanLido: '789124', quantidade: 1 },
+      ],
+    });
+    const [fica, sai1, sai2] = r.itens;
+    const videoSai1 = await fotoRetiradaTeste(db, { retiradaId: r.id, itemId: sai1, tipo: 'VIDEO_PROVA' });
+    await juntarItem(db, r.id, sai1, operador);
+    expect((await fotosDoItem(fica)).map((f) => f.id)).toEqual([videoSai1]);
+    const videoSai2 = await fotoRetiradaTeste(db, { retiradaId: r.id, itemId: sai2, tipo: 'VIDEO_PROVA' });
+    await juntarItem(db, r.id, sai2, operador);
+    expect((await fotosDoItem(fica)).map((f) => f.id)).toEqual([videoSai1]);
+    expect(await db.select().from(evidencias).where(eq(evidencias.id, videoSai2))).toEqual([]);
   });
 
   it('juntar: a foto boa da linha que sai vence a que falhou na linha que fica (revisão da integração)', async () => {
