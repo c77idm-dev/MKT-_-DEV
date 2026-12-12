@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { empresas, retiradasFull } from '@/db/schema';
+import { empresas, evidencias, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { escopoDe } from '@/modules/empresas/escopo';
 import { registrarEvento } from '@/modules/historico/eventos';
@@ -168,6 +168,18 @@ describe('detalheDaAnaliseRetirada (E35)', () => {
     await expect(detalheDaAnaliseRetirada(db, opA, r.id)).resolves.toMatchObject({ codigo: r.codigo });
     await mudar(r.id, { apagadaEm: new Date() });
     await expect(detalheDaAnaliseRetirada(db, gestor, r.id)).rejects.toThrow('Retirada não encontrada.');
+  });
+
+  it('(extra, 11/12) o Vídeo de Prova de cada item, com link quando pronto; o item sem vídeo vem vazio; o vídeo não conta nas fotos', async () => {
+    const r = await v2('AGUARDANDO_ANALISE', { video: true });
+    await db.delete(evidencias).where(eq(evidencias.id, r.fotos.videoPorItem[r.itens[1]]));
+    const det = await detalheDaAnaliseRetirada(db, gestor, r.id);
+    expect(det.itens[0].video).toMatchObject({ tipo: 'VIDEO_PROVA', rotulo: 'Vídeo de Prova', id: r.fotos.videoPorItem[r.itens[0]], situacao: 'PRONTA' });
+    expect(typeof det.itens[0].video.url).toBe('string');
+    expect(det.itens[1].video).toMatchObject({ tipo: 'VIDEO_PROVA', id: null, situacao: null, url: null });
+    expect(det.itens[0].fotos).toHaveLength(12);
+    expect(det.itens[0].fotos.some((f) => f.tipo === 'VIDEO_PROVA')).toBe(false);
+    expect(det.itens[0].fotosProntas).toBe(12);
   });
 
   it('a decidida traz a decisão e a guardada, a foto do guardado', async () => {

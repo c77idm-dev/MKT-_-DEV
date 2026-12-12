@@ -16,6 +16,7 @@ import { primeiroValor, valorDaChave } from '@/lib/parametros';
 import { diasParaSumir, textoSomeEm } from '@/modules/apagadas/dominio';
 import { mostraOperacao, pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { listarEventos, rotuloDaAcao } from '@/modules/historico/eventos';
@@ -99,6 +100,20 @@ function Foto({ url, alt, grade = false }: { url: string | undefined; alt: strin
       {/* eslint-disable-next-line @next/next/no-img-element -- link temporário de 10 min: não passa pelo otimizador de imagens */}
       <img src={url} alt={alt} className={`${grade ? 'aspect-square w-full' : 'size-24'} rounded-lg object-cover`} />
     </a>
+  );
+}
+
+/** (extra, 11/12) O Vídeo de Prova de um item no só leitura: o player quando pronto, senão a situação. */
+function VideoDoItem({ url, situacao, rotulo }: { url: string | undefined; situacao: string; rotulo: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-[13px] font-semibold">{ROTULO_EVIDENCIA.VIDEO_PROVA}</span>
+      {url ? (
+        <video controls preload="metadata" src={url} aria-label={`${ROTULO_EVIDENCIA.VIDEO_PROVA} ${rotulo}`} className="aspect-video w-full rounded-lg bg-black" />
+      ) : (
+        <span className="text-sm text-texto-2">{situacao === 'PRONTA' ? 'Vídeo indisponível.' : 'Vídeo em processamento.'}</span>
+      )}
+    </div>
   );
 }
 
@@ -221,6 +236,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   );
 
   if (modo) {
+    // (extra, 11/12) O Vídeo de Prova de cada item segue Configurações › Conferência e mídias, como na devolução.
+    const config = await lerConfiguracao(db);
     return (
       // (extra, 08/12) No computador (lg), mais larga: a TelaRetiradaV2 vira duas colunas.
       <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-6xl">
@@ -248,6 +265,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
           semDefeitoInicial={processo.semDefeito}
           chegadasEtiquetaAmarelaIniciais={r.chegadasEtiquetaAmarela}
           evidencias={evidencias}
+          videoObrigatorio={config.videoObrigatorio}
           acoes={{
             bipar: biparAcao,
             quantidade: quantidadeAcao,
@@ -319,6 +337,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
               {r.itens.map((item, n) => {
                 const rotulo = rotuloDoItemRetirada(n + 1, { sku: item.sku, descricao: item.descricao });
                 const fotos = r.evidencias.filter((e) => e.itemId === item.id && valida(e) && (FOTOS_DO_PACOTE_V2 as readonly string[]).includes(e.tipo));
+                const video = r.evidencias.findLast((e) => e.itemId === item.id && valida(e) && e.tipo === 'VIDEO_PROVA');
                 return (
                   <article key={item.id} aria-labelledby={`item-${item.id}`} className={`${CARTAO} flex flex-col gap-2`}>
                     <p className="text-[13px] font-semibold text-texto-2">{rotulo}</p>
@@ -339,6 +358,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
                       {item.destino === 'PROBLEMA' && item.motivo && <p className="text-sm">Motivo: {ROTULO_MOTIVO[item.motivo]}</p>}
                     </div>
                     <Fotos fotos={fotos} links={links} rotulo={`do ${rotulo.charAt(0).toLowerCase()}${rotulo.slice(1)}`} />
+                    {video && <VideoDoItem url={links.get(video.id)} situacao={video.situacao} rotulo={`do ${rotulo.charAt(0).toLowerCase()}${rotulo.slice(1)}`} />}
                   </article>
                 );
               })}

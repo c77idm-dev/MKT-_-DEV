@@ -24,6 +24,7 @@ function painel(aoFechar: () => void) {
       aoEscolher={vi.fn()}
       aoTentarDeNovo={vi.fn()}
       aoFechar={aoFechar}
+      video={{ estado: { tipo: 'vazio' }, exigido: true, aoEscolher: vi.fn() }}
     />
   );
 }

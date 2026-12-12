@@ -92,6 +92,11 @@ export type OpcoesRetiradaV2 = {
   /** Situação de processamento das fotos criadas. Padrão: PRONTA (com caminho e hash final). */
   situacaoFotos?: SituacaoProcessamento;
   /**
+   * (extra, 11/12) Com 'todas', também o Vídeo de Prova de cada item (com a configuração "Sempre", o envio o exige). Padrão:
+   * sem vídeo (os testes de antes contam só as fotos).
+   */
+  video?: boolean;
+  /**
    * A decisão do Gestor (a partir de AGUARDANDO_GUARDAR): um destino para todos ou um por item, na ordem dos itens. Problema
    * sem motivo ganha AVARIADO. Padrão: BOM. O `destino` dado em `itens` vence.
    */
@@ -115,6 +120,8 @@ export type RetiradaV2Teste = {
     etiqueta: string | null;
     /** Por id do item: o id de cada uma das 12 criadas. */
     porItem: Record<string, Partial<Record<FotoDoPacoteV2, string>>>;
+    /** (extra, 11/12) Por id do item: o id do Vídeo de Prova (só com `video`). */
+    videoPorItem: Record<string, string>;
     guardado: string | null;
   };
 };
@@ -127,13 +134,15 @@ export async function fotoRetiradaTeste(
   const id = randomUUID();
   const situacao = p.situacao ?? 'PRONTA';
   const pronta = situacao === 'PRONTA';
+  // (extra, 11/12) O Vídeo de Prova do item da retirada é um vídeo.
+  const video = p.tipo === 'VIDEO_PROVA';
   await db.insert(evidencias).values({
     id,
     retiradaId: p.retiradaId,
     itemRetiradaId: p.itemId ?? null,
     tipo: p.tipo,
-    tipoConteudo: 'image/jpeg',
-    caminho: pronta ? `evidencias/${p.retiradaId}/${id}.jpg` : null,
+    tipoConteudo: video ? 'video/mp4' : 'image/jpeg',
+    caminho: pronta ? `evidencias/${p.retiradaId}/${id}.${video ? 'mp4' : 'jpg'}` : null,
     provedor: pronta ? 'disco' : null,
     tamanhoOriginal: 1000,
     tamanho: pronta ? 900 : null,
@@ -183,7 +192,7 @@ export async function criarRetiradaV2(db: DbOuTx, usuario: UsuarioSessao, o: Opc
   const itensComDecisao = itensPedidos.map((item, i) => (alcancou('AGUARDANDO_GUARDAR') && item.destino === undefined ? { ...item, ...decidido(i) } : item));
   const itens = await inserirItens(db, r.id, itensComDecisao, null);
 
-  const fotos: RetiradaV2Teste['fotos'] = { etiqueta: null, porItem: {}, guardado: null };
+  const fotos: RetiradaV2Teste['fotos'] = { etiqueta: null, porItem: {}, videoPorItem: {}, guardado: null };
   const modo = o.fotos ?? (alcancou('AGUARDANDO_ANALISE') ? 'todas' : 'nenhuma');
   const situacaoFotos = o.situacaoFotos ?? 'PRONTA';
   if (modo === 'todas') {
@@ -193,6 +202,9 @@ export async function criarRetiradaV2(db: DbOuTx, usuario: UsuarioSessao, o: Opc
       for (const tipo of FOTOS_DO_PACOTE_V2) {
         if (tipo === 'PROD_DEFEITO' && itensPedidos[i].semDefeito) continue;
         fotos.porItem[itemId][tipo] = await fotoRetiradaTeste(db, { retiradaId: r.id, itemId, tipo, situacao: situacaoFotos, usuarioId: operador.id });
+      }
+      if (o.video) {
+        fotos.videoPorItem[itemId] = await fotoRetiradaTeste(db, { retiradaId: r.id, itemId, tipo: 'VIDEO_PROVA', situacao: situacaoFotos, usuarioId: operador.id });
       }
     }
   }

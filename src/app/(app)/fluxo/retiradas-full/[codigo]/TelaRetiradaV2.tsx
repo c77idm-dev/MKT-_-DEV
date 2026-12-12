@@ -16,14 +16,15 @@ import { useFilaEnvios } from '@/components/midia/useFilaEnvios';
 import { rotuloDoItemRetirada } from '@/components/retiradas/rotuloItem';
 import { formatarDataHora, formatarDiaMes } from '@/lib/formatar';
 import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
-import { DESCRICAO_EVIDENCIA, FOTOS_DO_PACOTE_V2, ROTULO_EVIDENCIA, type FotoDoPacoteV2, type TipoEvidencia } from '@/modules/midia/dominio';
+import type { VideoObrigatorio } from '@/modules/configuracoes/dominio';
+import { DESCRICAO_EVIDENCIA, FOTOS_DO_PACOTE_V2, LIMITE_VIDEO_BYTES, ROTULO_EVIDENCIA, type FotoDoPacoteV2, type TipoEvidencia } from '@/modules/midia/dominio';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { TAMANHO_DESCRICAO } from '@/modules/retiradas/dominio';
-import { fotosExigidasDoItem, pendenciasDoEnvioRetirada } from '@/modules/retiradas/regras-v2';
+import { fotosExigidasDoItem, pendenciasDoEnvioRetirada, videoExigidoNaRetirada } from '@/modules/retiradas/regras-v2';
 import type { ResultadoAcaoRetirada } from './acoes';
 import { EtiquetaAmarela, type AcoesEtiquetaAmarela } from './EtiquetaAmarela';
 import { ItemRetiradaV2 } from './ItemRetiradaV2';
-import { PainelFotosItem } from './PainelFotosItem';
+import { ID_ERROS_PAINEL, PainelFotosItem } from './PainelFotosItem';
 import { AVISO_RETIRADA_FLUXO_NOVO } from '../aviso';
 
 export type AcoesRetiradaV2 = {
@@ -66,6 +67,8 @@ type Props = {
   semDefeitoInicial: string[];
   chegadasEtiquetaAmarelaIniciais: number;
   evidencias: EvidenciaServidor[];
+  /** (extra, 11/12) Configurações › Conferência e mídias: com "Sempre", cada item precisa do seu Vídeo de Prova. */
+  videoObrigatorio: VideoObrigatorio;
   acoes: AcoesRetiradaV2;
 };
 
@@ -92,10 +95,11 @@ const mesmoProduto = (a: ItemRetiradaVista, b: ItemRetiradaVista) =>
  * (extra, E35, §6 e §9.1) A retirada do Full no fluxo novo, para o Operador (celular primeiro):
  * - Aberta: foto da etiqueta, bipar, itens em cartões com "Fotos n de 12" e o painel das 12 de cada item ("Sem defeito"), e o
  *   rodapé preso "Enviar para o Gestor analisar", desabilitado com a lista do que falta e a fila do aparelho;
+ * - (extra, 11/12) cada item tem o seu Vídeo de Prova, no painel das fotos; obrigatório ou opcional pela configuração;
  * - aguardando o Gestor: só leitura dos itens; refazer foto avisa o Gestor;
  * - decidida: a decisão por item, a observação, a foto do produto guardado e "Guardei no estoque" (vermelho depois do dia).
  */
-export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicial, chegadasEtiquetaAmarelaIniciais, evidencias, acoes }: Props) {
+export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicial, chegadasEtiquetaAmarelaIniciais, evidencias, videoObrigatorio, acoes }: Props) {
   const router = useRouter();
   const atualizar = useCallback(() => {
     if (navigator.onLine) router.refresh();
@@ -126,7 +130,8 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
   }, [pedido]);
   useEffect(() => {
     if (erros.length === 0) return;
-    const caixa = document.getElementById(ID_ERROS);
+    // (extra, 11/12) Com o painel do item aberto, os erros aparecem nele (ele cobre a tela).
+    const caixa = document.getElementById(ID_ERROS_PAINEL) ?? document.getElementById(ID_ERROS);
     caixa?.focus();
     caixa?.scrollIntoView({ block: 'center' });
   }, [erros]);
@@ -138,6 +143,9 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
   const semDefeitoValendo = (itemId: string) => semDefeito.has(itemId) && !vagaTirada(slot('PROD_DEFEITO', itemId));
   const rotulos = new Map(itens.map((i, n) => [i.id, rotuloDoItemRetirada(n + 1, { sku: i.sku, descricao: i.descricao })]));
   const etiqueta = slot('FOTO_1_ETIQUETA', null);
+  // (extra, 11/12) O Vídeo de Prova de cada item: enviado, na fila ou ainda convertendo conta (como na devolução).
+  const exigeVideo = videoExigidoNaRetirada(videoObrigatorio);
+  const temVideo = (itemId: string) => vagaTirada(slot('VIDEO_PROVA', itemId));
 
   const falta = pendenciasDoEnvioRetirada({
     fotoEtiqueta: vagaTirada(etiqueta),
@@ -145,9 +153,10 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
       id: i.id,
       rotulo: rotulos.get(i.id) ?? '',
       semDefeito: semDefeitoValendo(i.id),
-      fotos: tiradasDo(i.id).map((tipo) => ({ tipo })),
+      fotos: [...tiradasDo(i.id).map((tipo) => ({ tipo })), ...(temVideo(i.id) ? [{ tipo: 'VIDEO_PROVA' as const }] : [])],
     })),
     chegadasEtiquetaAmarela: chegadas,
+    videoObrigatorio,
   });
   const naFila = envios.filter((e) => e.estado !== 'erro').length;
   const semSinal = envios.some((e) => e.estado === 'pendente' && e.tentativas > 0);
@@ -167,6 +176,12 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
 
   async function escolherFoto(tipo: TipoEvidencia, itemId: string | null, arquivo: File) {
     setErros([]);
+    // (extra, 11/12) O Vídeo de Prova do item vai como foi gravado (os mesmos limites da devolução).
+    const video = tipo === 'VIDEO_PROVA';
+    if (video && arquivo.size > LIMITE_VIDEO_BYTES) {
+      setErros(['Vídeo grande demais (máximo 300 MB). Grave em 1080p, com até 2 minutos.']);
+      return;
+    }
     try {
       if ((FOTOS_DO_PACOTE_V2 as readonly string[]).includes(tipo) && itemId) {
         const largura = await larguraDaFoto(arquivo);
@@ -182,14 +197,16 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
         idCliente: novoIdCliente(),
         itemId,
         tipo,
-        nome: `${tipo.toLowerCase()}.jpg`,
-        tipoConteudo: 'image/jpeg',
-        arquivo: await comprimirFoto(arquivo),
+        nome: video ? arquivo.name || 'video.mp4' : `${tipo.toLowerCase()}.jpg`,
+        tipoConteudo: video ? arquivo.type || 'video/mp4' : 'image/jpeg',
+        arquivo: video ? arquivo : await comprimirFoto(arquivo),
       });
       // A Defeito tirada desmarca o "Sem defeito" (o servidor faz o mesmo ao registrar).
       if (tipo === 'PROD_DEFEITO' && itemId) setSemDefeito((atual) => new Set([...atual].filter((id) => id !== itemId)));
     } catch {
-      setErros([`Não foi possível ler esta foto. Tire a foto ${ROTULO_EVIDENCIA[tipo]} de novo pela câmera.`]);
+      setErros([
+        video ? 'Não foi possível ler este vídeo. Grave o Vídeo de Prova de novo.' : `Não foi possível ler esta foto. Tire a foto ${ROTULO_EVIDENCIA[tipo]} de novo pela câmera.`,
+      ]);
     }
   }
 
@@ -390,7 +407,7 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
             {aviso}
           </p>
         )}
-        <ListaErros erros={erros} id={ID_ERROS} />
+        {!itemDoPainel && <ListaErros erros={erros} id={ID_ERROS} />}
 
         {modo === 'guardar' && (
           <section aria-labelledby="titulo-guardar-retirada" className="flex flex-col gap-3">
@@ -523,6 +540,7 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
               fotos={tiradasDo(item.id).length}
               exigidas={fotosExigidasDoItem({ semDefeito: semDefeitoValendo(item.id) }).length}
               semDefeito={semDefeitoValendo(item.id)}
+              video={temVideo(item.id) ? 'enviado' : exigeVideo ? 'falta' : 'opcional'}
               editavel={aberta}
               mostrarDecisao={modo === 'guardar'}
               ocupado={ocupado}
@@ -565,6 +583,8 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
           aoEscolher={(tipo, a) => void escolherFoto(tipo, itemDoPainel.id, a)}
           aoTentarDeNovo={(id) => void tentarDeNovo(id)}
           aoFechar={() => setPainel(null)}
+          video={{ estado: slot('VIDEO_PROVA', itemDoPainel.id), exigido: exigeVideo, aoEscolher: (a) => void escolherFoto('VIDEO_PROVA', itemDoPainel.id, a) }}
+          erros={erros}
         />
       )}
 

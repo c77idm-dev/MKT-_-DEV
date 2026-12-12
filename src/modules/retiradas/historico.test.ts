@@ -33,6 +33,11 @@ describe('detalheDaLinhaDoTempoRetirada (E35)', () => {
     expect(detalheDaLinhaDoTempoRetirada(ev('retirada_full_enviada_para_analise', { itens: 2, unidades: 3, fotos: 25 }, 'ABERTA', 'AGUARDANDO_ANALISE'), nome)).toBe(
       '2 itens · 25 fotos · Aberta → Aguardando análise do Gestor',
     );
+    // (extra, 11/12) Com o Vídeo de Prova por item.
+    expect(detalheDaLinhaDoTempoRetirada(ev('retirada_full_enviada_para_analise', { itens: 2, fotos: 25, videos: 2 }, 'ABERTA', 'AGUARDANDO_ANALISE'), nome)).toBe(
+      '2 itens · 25 fotos · 2 vídeos · Aberta → Aguardando análise do Gestor',
+    );
+    expect(detalheDaLinhaDoTempoRetirada(ev('retirada_full_enviada_para_analise', { itens: 1, fotos: 13, videos: 1 }, null, null), nome)).toBe('1 item · 13 fotos · 1 vídeo');
     expect(
       detalheDaLinhaDoTempoRetirada(
         ev(

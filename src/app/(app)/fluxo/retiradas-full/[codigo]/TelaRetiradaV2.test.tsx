@@ -4,14 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EvidenciaServidor } from '@/components/conferencia/estadoSlot';
 import type { RegistroEnvio } from '@/components/midia/filaEnvios';
 import { FOTOS_DO_PACOTE_V2, type TipoEvidencia } from '@/modules/midia/dominio';
+import type { VideoObrigatorio } from '@/modules/configuracoes/dominio';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
 
-const apoio = vi.hoisted(() => ({ envios: [] as unknown[], push: vi.fn(), refresh: vi.fn() }));
+const apoio = vi.hoisted(() => ({ envios: [] as unknown[], push: vi.fn(), refresh: vi.fn(), adicionar: vi.fn(async () => undefined) }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: apoio.push, refresh: apoio.refresh }) }));
 vi.mock('@/components/conferencia/LeitorCodigo', () => ({ LeitorCodigo: () => null }));
 vi.mock('@/components/midia/useFilaEnvios', () => ({
-  useFilaEnvios: () => ({ envios: apoio.envios, concluidos: [], adicionar: vi.fn(), tentarDeNovo: vi.fn(), descartar: vi.fn(async () => undefined) }),
+  useFilaEnvios: () => ({ envios: apoio.envios, concluidos: [], adicionar: apoio.adicionar, tentarDeNovo: vi.fn(), descartar: vi.fn(async () => undefined) }),
 }));
 
 import { TelaRetiradaV2, type AcoesRetiradaV2, type ModoRetiradaV2, type RetiradaOperadorV2 } from './TelaRetiradaV2';
@@ -41,6 +42,8 @@ function foto(tipo: TipoEvidencia, itemId: string | null, situacao: EvidenciaSer
   return { id: `e${n}`, tipo, itemId, situacao, erro: null, url: null };
 }
 const todas = (itemId: string, menos: TipoEvidencia[] = []) => FOTOS_DO_PACOTE_V2.filter((t) => !menos.includes(t)).map((t) => foto(t, itemId));
+/** (extra, 11/12) As 12 e o Vídeo de Prova do item. */
+const tudo = (itemId: string) => [...todas(itemId), foto('VIDEO_PROVA', itemId)];
 
 function acoesDe(parcial: Partial<AcoesRetiradaV2> = {}): AcoesRetiradaV2 {
   const ok = async () => ({ ok: true as const, itens: [item()], semDefeito: [] });
@@ -59,11 +62,21 @@ function acoesDe(parcial: Partial<AcoesRetiradaV2> = {}): AcoesRetiradaV2 {
   };
 }
 
-function tela(p: { modo?: ModoRetiradaV2; retirada?: Partial<RetiradaOperadorV2>; itens?: ItemRetiradaVista[]; evidencias?: EvidenciaServidor[]; acoes?: AcoesRetiradaV2 } = {}) {
+function tela(
+  p: {
+    modo?: ModoRetiradaV2;
+    retirada?: Partial<RetiradaOperadorV2>;
+    itens?: ItemRetiradaVista[];
+    evidencias?: EvidenciaServidor[];
+    acoes?: AcoesRetiradaV2;
+    videoObrigatorio?: VideoObrigatorio;
+  } = {},
+) {
   const acoes = p.acoes ?? acoesDe();
   render(
     <TelaRetiradaV2
       modo={p.modo ?? 'aberta'}
+      videoObrigatorio={p.videoObrigatorio ?? 'SEMPRE'}
       retirada={{ ...RETIRADA, ...p.retirada }}
       itensIniciais={p.itens ?? [item()]}
       semDefeitoInicial={[]}
@@ -84,6 +97,7 @@ afterEach(() => {
   apoio.envios = [];
   apoio.push.mockClear();
   apoio.refresh.mockClear();
+  apoio.adicionar.mockClear();
 });
 
 describe('TelaRetiradaV2: Aberta (E35, §9.1)', () => {
@@ -100,7 +114,7 @@ describe('TelaRetiradaV2: Aberta (E35, §9.1)', () => {
   });
 
   it('com tudo pronto, envia e volta para onde a ação manda', async () => {
-    const acoes = tela({ evidencias: [foto('FOTO_1_ETIQUETA', null), ...todas('i1')] });
+    const acoes = tela({ evidencias: [foto('FOTO_1_ETIQUETA', null), ...tudo('i1')] });
     const enviar = screen.getByRole('button', { name: /Enviar para o Gestor analisar/ });
     expect(enviar).toHaveProperty('disabled', false);
     await act(async () => fireEvent.click(enviar));
@@ -109,7 +123,7 @@ describe('TelaRetiradaV2: Aberta (E35, §9.1)', () => {
   });
 
   it('foto processando trava o envio com o aviso; foto na fila sem sinal diz "N fotos ainda na fila (sem sinal)"', () => {
-    tela({ evidencias: [foto('FOTO_1_ETIQUETA', null, 'PROCESSANDO'), ...todas('i1')] });
+    tela({ evidencias: [foto('FOTO_1_ETIQUETA', null, 'PROCESSANDO'), ...tudo('i1')] });
     expect(screen.getByText('Aguarde: 1 foto sendo processada.')).toBeTruthy();
     cleanup();
     apoio.envios = [envio({ idCliente: 'a', tentativas: 2 }), envio({ idCliente: 'b', itemId: 'i1', tipo: 'PROD_FRENTE', tentativas: 1 })];
@@ -132,6 +146,50 @@ describe('TelaRetiradaV2: Aberta (E35, §9.1)', () => {
   it('a correção pedida pelo Gestor aparece em destaque', () => {
     tela({ retirada: { correcaoPedidaMotivo: 'A foto do código está tremida' } });
     expect(screen.getByRole('note').textContent).toContain('O Gestor pediu correção: A foto do código está tremida');
+  });
+});
+
+describe('TelaRetiradaV2: Vídeo de Prova por item ((extra, 11/12))', () => {
+  it('"Sempre": o cartão diz que falta o vídeo, o "Enviar" trava com o item e o painel diz "Obrigatório nesta retirada."', () => {
+    tela({ evidencias: [foto('FOTO_1_ETIQUETA', null), ...todas('i1')] });
+    expect(screen.getByTestId('item-i1').textContent).toContain('Vídeo de Prova: falta');
+    expect(screen.getByRole('button', { name: /Enviar para o Gestor analisar/ })).toHaveProperty('disabled', true);
+    expect(screen.getByText('Falta: Item 1 (SKU SKU1): falta o Vídeo de Prova.')).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId('item-i1')).getByRole('button', { name: /Fotografar/ }));
+    const video = within(screen.getByRole('dialog')).getByRole('region', { name: 'Vídeo de Prova' });
+    expect(video.textContent).toContain('Obrigatório nesta retirada.');
+    expect(video.textContent).toContain('Um vídeo contínuo, sem cortes, mostrando o teste de funcionamento ou o defeito. Grave em 1080p, com até 2 minutos.');
+  });
+
+  it('"Sempre" com o vídeo: o cartão mostra enviado e o "Enviar" libera; o vídeo ainda convertendo não trava (como na devolução)', () => {
+    tela({ evidencias: [foto('FOTO_1_ETIQUETA', null), ...todas('i1'), foto('VIDEO_PROVA', 'i1', 'PROCESSANDO')] });
+    expect(screen.getByTestId('item-i1').textContent).toContain('Vídeo de Prova: enviado');
+    expect(screen.getByRole('button', { name: /Enviar para o Gestor analisar/ })).toHaveProperty('disabled', false);
+  });
+
+  it('"Só quando houver problema": opcional, envia sem o vídeo', () => {
+    tela({ videoObrigatorio: 'SO_PROBLEMA', evidencias: [foto('FOTO_1_ETIQUETA', null), ...todas('i1')] });
+    expect(screen.getByTestId('item-i1').textContent).toContain('Vídeo de Prova: opcional');
+    expect(screen.getByRole('button', { name: /Enviar para o Gestor analisar/ })).toHaveProperty('disabled', false);
+    fireEvent.click(within(screen.getByTestId('item-i1')).getByRole('button', { name: /Fotografar/ }));
+    expect(within(screen.getByRole('dialog')).getByRole('region', { name: 'Vídeo de Prova' }).textContent).toContain('Opcional nesta retirada.');
+  });
+
+  it('o vídeo escolhido vai para a fila do item como está (sem virar JPEG); acima de 300 MB é recusado na hora, com o aviso no painel', async () => {
+    // O jsdom não rola: a tela leva o foco e a rolagem até a caixa de erros.
+    Element.prototype.scrollIntoView = vi.fn();
+    tela();
+    fireEvent.click(within(screen.getByTestId('item-i1')).getByRole('button', { name: /Fotografar/ }));
+    const regiao = within(screen.getByRole('dialog')).getByRole('region', { name: 'Vídeo de Prova' });
+    const arquivo = new File(['abc'], 'prova.mp4', { type: 'video/mp4' });
+    await act(async () => fireEvent.change(within(regiao).getByLabelText('Escolher arquivo de vídeo'), { target: { files: [arquivo] } }));
+    expect(apoio.adicionar).toHaveBeenCalledTimes(1);
+    expect(apoio.adicionar).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'i1', tipo: 'VIDEO_PROVA', nome: 'prova.mp4', tipoConteudo: 'video/mp4', arquivo }));
+    const grande = new File(['x'], 'grande.mp4', { type: 'video/mp4' });
+    Object.defineProperty(grande, 'size', { value: 301 * 1024 * 1024 });
+    await act(async () => fireEvent.change(within(regiao).getByLabelText('Escolher arquivo de vídeo'), { target: { files: [grande] } }));
+    expect(apoio.adicionar).toHaveBeenCalledTimes(1);
+    expect(within(screen.getByRole('dialog')).getByText('Vídeo grande demais (máximo 300 MB). Grave em 1080p, com até 2 minutos.')).toBeTruthy();
   });
 });
 

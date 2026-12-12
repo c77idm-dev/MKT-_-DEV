@@ -11,18 +11,36 @@ import { usuarioAtual } from '@/modules/auth/servidor';
 import { ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import type { TomSelo } from '@/modules/devolucoes/selos';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
+import { ROTULO_SITUACAO_PROCESSAMENTO } from '@/modules/midia/dominio';
 import { FLUXO_RETIRADA_E35 } from '@/modules/retiradas/dominio';
 import { confirmarDecisaoRetiradaAcao, decidirRetiradaAcao, pedirCorrecaoRetiradaAcao } from '../../../analise/acoes-retirada';
 
 /**
  * (extra, E35) A análise do Gestor da retirada do fluxo 2, no detalhe da retirada e no painel de `/fluxo/analise?codigo=RF-…`
- * (plano §5 e §9.2): a foto da etiqueta, as 12 fotos de cada item, "Sem defeito", a decisão por item ("Todos para o Estoque
+ * (plano §5 e §9.2): a foto da etiqueta, as 12 fotos e (extra, 11/12) o Vídeo de Prova de cada item, "Sem defeito", a decisão por item ("Todos para o Estoque
  * Bom/Problema", "Ajustar por item", observação), "Pedir correção" e "Manter a decisão". Botões só para `analisar_devolucoes`;
  * o Fiscal vê sem botões. Só aparece depois do primeiro envio ao Gestor.
  */
 export type PropsSecaoAnaliseRetirada = { retiradaId: string; codigo: string };
 
 const TOM_DA_DECISAO: Record<ResumoDecisao, TomSelo> = { BOM: 'bom', PROBLEMA: 'erro', MISTA: 'atencao' };
+
+/** (extra, 11/12) O Vídeo de Prova do item: o player quando pronto; senão, a situação (ou "Sem vídeo"). */
+function VideoDoItem({ i }: { i: ItemAnaliseRetirada }) {
+  const v = i.video;
+  return (
+    <div className="flex flex-col gap-1.5" data-testid={`video-analise-${i.id}`}>
+      <h4 className="text-[13px] font-semibold">{v.rotulo}</h4>
+      {v.url ? (
+        <video controls preload="metadata" src={v.url} aria-label={`${v.rotulo} do ${i.rotulo}`} className="aspect-video w-full rounded-lg bg-black sm:max-w-md" />
+      ) : (
+        <p className="rounded-lg border border-dashed border-borda-forte bg-fundo px-3 py-2 text-[13px] text-texto-2">
+          {v.situacao ? ROTULO_SITUACAO_PROCESSAMENTO[v.situacao] : 'Sem vídeo'}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function Item({ i }: { i: ItemAnaliseRetirada }) {
   return (
@@ -49,6 +67,7 @@ function Item({ i }: { i: ItemAnaliseRetirada }) {
         {i.observacao && <span className="text-[13px] [overflow-wrap:anywhere]">Obs. do Operador: {i.observacao}</span>}
       </div>
       <GaleriaAnalise fotos={i.fotos} guardado={null} rotulo={`Fotos do ${i.rotulo}`} exigidas={i.fotosExigidas} />
+      <VideoDoItem i={i} />
     </li>
   );
 }

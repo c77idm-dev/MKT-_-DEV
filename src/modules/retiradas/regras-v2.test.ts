@@ -6,12 +6,16 @@ import {
   fotosExigidasDoItem,
   pendenciasDoEnvioRetirada,
   validarDecisaoRetirada,
+  videoExigidoNaRetirada,
   type EntradaDecisaoRetirada,
 } from './regras-v2';
 
 const todas = (): { tipo: TipoEvidencia }[] => FOTOS_DO_PACOTE_V2.map((tipo) => ({ tipo }));
 const sem = (...tipos: TipoEvidencia[]) => todas().filter((f) => !tipos.includes(f.tipo));
 const item = (id: string, rotulo: string, fotos: { tipo: TipoEvidencia }[], semDefeito = false) => ({ id, rotulo, semDefeito, fotos });
+/** Os casos só de fotos: o vídeo fica opcional (configuração "só problema", sem problema do lado do Operador). */
+const semVideo = { videoObrigatorio: 'SO_PROBLEMA' } as const;
+const comVideo = (fotos: { tipo: TipoEvidencia }[]) => [...fotos, { tipo: 'VIDEO_PROVA' as const }];
 
 describe('(extra, E35) fotos exigidas de cada item', () => {
   it('as 12; "Sem defeito" dispensa só o Defeito', () => {
@@ -28,26 +32,26 @@ describe('(extra, E35) fotos exigidas de cada item', () => {
 
 describe('(extra, E35) pendências do "Enviar para o Gestor analisar"', () => {
   it('tudo completo: nada pendente', () => {
-    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1 (SKU 123)', todas())], chegadasEtiquetaAmarela: 0 })).toEqual([]);
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1 (SKU 123)', todas())], chegadasEtiquetaAmarela: 0, ...semVideo })).toEqual([]);
   });
 
   it('sem a foto da etiqueta da retirada', () => {
-    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: false, itens: [item('a', 'Item 1', todas())], chegadasEtiquetaAmarela: 0 })).toEqual([
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: false, itens: [item('a', 'Item 1', todas())], chegadasEtiquetaAmarela: 0, ...semVideo })).toEqual([
       'Etiqueta da retirada',
     ]);
   });
 
   it('item com 11: diz qual item e quantas faltam; falta do Defeito lembra o "Sem defeito"', () => {
-    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1 (SKU 123)', sem('PROD_TOPO'))], chegadasEtiquetaAmarela: 0 })).toEqual([
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1 (SKU 123)', sem('PROD_TOPO'))], chegadasEtiquetaAmarela: 0, ...semVideo })).toEqual([
       'Item 1 (SKU 123): falta 1 foto',
     ]);
-    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1', sem('PROD_DEFEITO'))], chegadasEtiquetaAmarela: 0 })).toEqual([
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1', sem('PROD_DEFEITO'))], chegadasEtiquetaAmarela: 0, ...semVideo })).toEqual([
       'Item 1: falta 1 foto (a do Defeito pode ser dispensada com "Sem defeito")',
     ]);
   });
 
   it('"Sem defeito" dispensa o Defeito daquele item', () => {
-    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1', sem('PROD_DEFEITO'), true)], chegadasEtiquetaAmarela: 0 })).toEqual([]);
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1', sem('PROD_DEFEITO'), true)], chegadasEtiquetaAmarela: 0, ...semVideo })).toEqual([]);
   });
 
   it('dois itens: o rótulo de cada falta, na ordem dos itens', () => {
@@ -55,14 +59,50 @@ describe('(extra, E35) pendências do "Enviar para o Gestor analisar"', () => {
       fotoEtiqueta: false,
       itens: [item('a', 'Item 1 (SKU 123)', sem('PROD_TOPO', 'ETIQ_2', 'CODIGO_BARRAS')), item('b', 'Item 2 (sem cadastro)', [])],
       chegadasEtiquetaAmarela: 0,
+      ...semVideo,
     });
     expect(r).toEqual(['Etiqueta da retirada', 'Item 1 (SKU 123): faltam 3 fotos', 'Item 2 (sem cadastro): faltam 12 fotos (a do Defeito pode ser dispensada com "Sem defeito")']);
   });
 
   it('sem item: pede o produto; sem item e com chegadas da etiqueta amarela: nenhuma pendência de foto de item (D19)', () => {
-    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [], chegadasEtiquetaAmarela: 0 })).toEqual(['Bipe pelo menos 1 produto']);
-    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [], chegadasEtiquetaAmarela: 1 })).toEqual([]);
-    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: false, itens: [], chegadasEtiquetaAmarela: 2 })).toEqual(['Etiqueta da retirada']);
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [], chegadasEtiquetaAmarela: 0, ...semVideo })).toEqual(['Bipe pelo menos 1 produto']);
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [], chegadasEtiquetaAmarela: 1, ...semVideo })).toEqual([]);
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: false, itens: [], chegadasEtiquetaAmarela: 2, ...semVideo })).toEqual(['Etiqueta da retirada']);
+  });
+});
+
+describe('(extra, 11/12) Vídeo de Prova por item da retirada', () => {
+  it('"Sempre": exigido; "Só problema": opcional (o Operador da retirada não marca ausente nem problema)', () => {
+    expect(videoExigidoNaRetirada('SEMPRE')).toBe(true);
+    expect(videoExigidoNaRetirada('SO_PROBLEMA')).toBe(false);
+  });
+
+  it('"Sempre": cada item sem o vídeo entra na lista do que falta, depois das fotos dele', () => {
+    const r = pendenciasDoEnvioRetirada({
+      fotoEtiqueta: true,
+      itens: [item('a', 'Item 1 (SKU 123)', comVideo(todas())), item('b', 'Item 2 (SKU 456)', sem('PROD_TOPO')), item('c', 'Item 3', todas())],
+      chegadasEtiquetaAmarela: 0,
+      videoObrigatorio: 'SEMPRE',
+    });
+    expect(r).toEqual(['Item 2 (SKU 456): falta 1 foto', 'Item 2 (SKU 456): falta o Vídeo de Prova', 'Item 3: falta o Vídeo de Prova']);
+  });
+
+  it('"Sempre" com o vídeo de todos os itens: nada pendente; o vídeo não conta nas 12', () => {
+    expect(
+      pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1', comVideo(todas()))], chegadasEtiquetaAmarela: 0, videoObrigatorio: 'SEMPRE' }),
+    ).toEqual([]);
+    expect(contagemFotosDoItem(comVideo(sem('PROD_TOPO')))).toBe(11);
+    expect(
+      pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1', comVideo(sem('PROD_TOPO')))], chegadasEtiquetaAmarela: 0, videoObrigatorio: 'SEMPRE' }),
+    ).toEqual(['Item 1: falta 1 foto']);
+  });
+
+  it('"Só problema": sem vídeo não falta nada', () => {
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [item('a', 'Item 1', todas())], chegadasEtiquetaAmarela: 0, videoObrigatorio: 'SO_PROBLEMA' })).toEqual([]);
+  });
+
+  it('só chegadas da etiqueta amarela (sem item): nenhum vídeo pedido, mesmo com "Sempre"', () => {
+    expect(pendenciasDoEnvioRetirada({ fotoEtiqueta: true, itens: [], chegadasEtiquetaAmarela: 1, videoObrigatorio: 'SEMPRE' })).toEqual([]);
   });
 });
 

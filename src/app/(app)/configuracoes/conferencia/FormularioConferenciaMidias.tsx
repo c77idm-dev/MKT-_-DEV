@@ -28,6 +28,11 @@ export function FormularioConferenciaMidias({ acao, videoObrigatorio, mesesReten
             {ROTULO_VIDEO_OBRIGATORIO[v]}
           </label>
         ))}
+        {/* (extra, 11/12) A Retirada do Full do processo novo também tem o Vídeo de Prova, um por item. */}
+        <p className="text-xs text-texto-2">
+          Na Retirada do Full, cada item tem o seu Vídeo de Prova: com &quot;Sempre&quot;, é obrigatório em todo item; com a outra opção, fica opcional
+          (na retirada o Operador não marca unidade ausente nem problema). (extra)
+        </p>
       </fieldset>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="mesesRetencaoMidia" className={ROTULO}>

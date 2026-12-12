@@ -1,10 +1,15 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
+import { SlotEvidencia } from '@/components/conferencia/SlotEvidencia';
 import type { EstadoSlot } from '@/components/conferencia/estadoSlot';
 import { GradeFotos12 } from '@/components/conferencia/v2/GradeFotos12';
 import { BOTAO_PRIMARIO } from '@/components/estilos';
-import { LIMITE_FOTOS_V2, type FotoDoPacoteV2 } from '@/modules/midia/dominio';
+import { ListaErros } from '@/components/ListaErros';
+import { DESCRICAO_EVIDENCIA, LIMITE_FOTOS_V2, ROTULO_EVIDENCIA, type FotoDoPacoteV2 } from '@/modules/midia/dominio';
+
+/** Id da caixa de erros do painel (a tela leva o foco até ela quando o painel está aberto). */
+export const ID_ERROS_PAINEL = 'erros-painel-fotos-item';
 
 type Props = {
   /** Como a lista chama o item, ex.: "Item 2 (SKU 123)". */
@@ -21,11 +26,19 @@ type Props = {
   aoEscolher: (tipo: FotoDoPacoteV2, arquivo: File) => void;
   aoTentarDeNovo: (idCliente: string) => void;
   aoFechar: () => void;
+  /**
+   * (extra, 11/12) O Vídeo de Prova do item: a vaga, se a configuração o exige nesta retirada ("Obrigatório" ou "Opcional") e
+   * o que fazer com o vídeo escolhido.
+   */
+  video: { estado: EstadoSlot; exigido: boolean; aoEscolher: (arquivo: File) => void };
+  /** (extra, 11/12) Os erros enquanto o painel está aberto (ex.: vídeo grande demais): o painel cobre a tela. */
+  erros?: string[];
 };
 
 /**
  * (extra, E35, §9.1) O painel das 12 fotos de um item da retirada: tela cheia no celular, uma coluna, a `GradeFotos12` da
  * devolução (4 colunas em 390 px), o "Sem defeito" e o rodapé preso "Voltar aos itens". Esc também volta.
+ * (extra, 11/12) Embaixo das fotos, o quadro "Vídeo de Prova" do item, igual ao da devolução no fluxo novo.
  */
 export function PainelFotosItem({
   rotulo,
@@ -39,6 +52,8 @@ export function PainelFotosItem({
   aoEscolher,
   aoTentarDeNovo,
   aoFechar,
+  video,
+  erros = [],
 }: Props) {
   const id = useId();
   const tituloRef = useRef<HTMLHeadingElement>(null);
@@ -101,6 +116,7 @@ export function PainelFotosItem({
             <li>Código: o código de barras do produto.</li>
           </ul>
           {aviso && <p className="rounded-lg bg-destaque-suave px-3 py-2 text-sm font-medium text-destaque">{aviso}</p>}
+          <ListaErros erros={erros} id={ID_ERROS_PAINEL} />
           <GradeFotos12
             largaNoPc
             estadoDe={estadoDe}
@@ -124,6 +140,24 @@ export function PainelFotosItem({
             }
           />
           <p className="text-[13px] text-texto-2">Foto ruim? Toque nela para tirar de novo.</p>
+          <section aria-labelledby={`${id}-video`} className="flex flex-col gap-3">
+            <h3 id={`${id}-video`} className="text-lg font-bold">
+              Vídeo de Prova
+            </h3>
+            <p className="text-[15px] text-texto-2">
+              {video.exigido ? 'Obrigatório nesta retirada.' : 'Opcional nesta retirada.'} Um vídeo contínuo, sem cortes, mostrando o teste de
+              funcionamento ou o defeito. Grave em 1080p, com até 2 minutos.
+            </p>
+            <SlotEvidencia
+              video
+              titulo={ROTULO_EVIDENCIA.VIDEO_PROVA}
+              descricao={DESCRICAO_EVIDENCIA.VIDEO_PROVA}
+              estado={video.estado}
+              opcional={!video.exigido}
+              aoEscolher={video.aoEscolher}
+              aoTentarDeNovo={aoTentarDeNovo}
+            />
+          </section>
         </div>
       </div>
       {/* (revisão) A barra fica acima do indicador do iPhone: a margem segura vai no de fora, o espaço interno no de dentro. */}
