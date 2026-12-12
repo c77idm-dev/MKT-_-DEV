@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from '@playwright/test';
 import { devolucoes, retiradasFull } from '../../src/db/schema';
 import { criarDevolucaoTeste } from '../helpers/fabricas';
-import { abrirMenuAcoes, abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirMenuAcoes, abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail, abrirRetiradaNaEmpresa } from './apoio';
 import { USUARIOS_E2E } from './dados';
 
 async function criarComRastreio(rastreio: string): Promise<string> {
@@ -125,6 +125,10 @@ test('código desconhecido: "De onde veio este pacote?"; "É retirada do Full" a
   await semRolagemLateral(page);
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await full.click();
+  // (extra, 11/12) "De qual empresa é esta sacola?": a retirada nasce na empresa dita, nunca na do topo.
+  await expect(page.getByRole('heading', { name: 'De qual empresa é esta sacola?' })).toBeVisible();
+  await semRolagemLateral(page);
+  await abrirRetiradaNaEmpresa(page);
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const rf = page.url().split('/').pop()!;
   const salva = await comBanco(async (db) => {

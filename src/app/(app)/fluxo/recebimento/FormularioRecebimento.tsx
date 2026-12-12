@@ -11,6 +11,7 @@ import { CANAIS, ROTULO_CANAL, type Canal } from '@/modules/devolucoes/dominio';
 import { BotaoConferir } from '../conferencia/BotaoConferir';
 import { trocarEmpresaAcao } from '../../empresa/acoes';
 import { criarRetiradaAcao, type EstadoNovaRetirada } from '../retiradas-full/acoes';
+import { EmpresaDaRetirada } from '../retiradas-full/nova/EmpresaDaRetirada';
 import { registrarChegadaAcao, type EstadoRecebimento } from './acoes';
 import { CampoEmpresaDaTela, DeQualEmpresa, ProvedorEmpresaDoRecebimento, TITULO_DE_QUAL_EMPRESA, useEmpresasDoRecebimento } from './EmpresaDoRecebimento';
 import { EscolhaDoPedido, instrucaoDaEscolha, TITULO_ESCOLHA } from './EscolhaDoPedido';
@@ -44,48 +45,25 @@ function useConteudoOrigem({ rotulo, dica }: { rotulo: string; dica: string }) {
 
 /**
  * Melhoria 3 e (E29) "É retirada do Full" (antes "Do armazém do ML (Full)"; nome trocado a pedido do Nathan em 11/12/2026): o pacote é uma retirada do Full (mercadoria da empresa voltando do
- * armazém do ML). Abre a retirada com o código lido como etiqueta, sem criar devolução. (extra, revisão da E29) O estado
- * da ação vem do DeOndeVeio: enquanto ela é enviada, os outros botões da pergunta ficam travados.
+ * armazém do ML), sem criar devolução. (extra, 11/12) O toque não abre mais a retirada: abre "De qual empresa é esta sacola?"
+ * (etiqueta amarela ou código da sacola), e a retirada nasce no "Abrir retirada na X".
  */
-function BotaoRetiradaFull({
-  rastreio,
-  estado,
-  acao,
-  desabilitado,
-  empresaId,
-}: {
-  rastreio: string;
-  estado: EstadoNovaRetirada;
-  acao: (dados: FormData) => void;
-  desabilitado: boolean;
-  /** (extra, E34) A resposta do "De qual empresa?" (a retirada nasce nela). */
-  empresaId: string | null;
-}) {
+function BotaoRetiradaFull({ aoEscolher, desabilitado }: { aoEscolher: () => void; desabilitado: boolean }) {
   const cedoDemais = useTravaToqueDuplo();
-  const erroRef = useRef<HTMLParagraphElement>(null);
   const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: 'É retirada do Full', dica: "remetente MELI e 'Ret. ID' na etiqueta" });
-  useEffect(() => {
-    if (estado.erro) erroRef.current?.focus();
-  }, [estado]);
   return (
-    <form
-      action={acao}
-      onSubmit={(evento) => {
-        if (cedoDemais()) evento.preventDefault();
+    <button
+      type="button"
+      disabled={desabilitado}
+      aria-labelledby={rotulo}
+      aria-describedby={dica}
+      onClick={() => {
+        if (!cedoDemais()) aoEscolher();
       }}
-      className="flex flex-col gap-2"
+      className={BOTAO_ORIGEM}
     >
-      <input type="hidden" name="codigoEtiqueta" value={rastreio} />
-      {empresaId && <input type="hidden" name="empresaId" value={empresaId} />}
-      <button type="submit" disabled={desabilitado} aria-labelledby={rotulo} aria-describedby={dica} className={BOTAO_ORIGEM}>
-        {conteudo}
-      </button>
-      {estado.erro && (
-        <p ref={erroRef} tabIndex={-1} role="alert" className={ALERTA_ERRO}>
-          {estado.erro}
-        </p>
-      )}
-    </form>
+      {conteudo}
+    </button>
   );
 }
 
@@ -220,6 +198,9 @@ function DeOndeVeio({
   const [empresaId, setEmpresaId] = useState(ativaId);
   // (extra, E31) "Devolução de cliente" abre a escolha do marketplace no lugar dos dois botões.
   const [escolhendo, setEscolhendo] = useState(false);
+  // (extra, 11/12) "É retirada do Full" abre "De qual empresa é esta sacola?" no lugar dos dois botões.
+  const [retirada, setRetirada] = useState(false);
+  const { empresas } = useEmpresasDoRecebimento();
   // (extra, E32) O marketplace escolhido ('' = "Não sei"): abre "Quais produtos vieram?".
   const [canalEscolhido, setCanalEscolhido] = useState<Canal | '' | null>(null);
   // (extra, E32) O pai fecha a câmera dele enquanto os produtos estão abertos.
@@ -246,14 +227,27 @@ function DeOndeVeio({
           Nenhuma devolução com o código <span className="break-all font-mono">{rastreio}</span>.
         </p>
       </div>
-      {canalEscolhido === null && !escolhendo && empresaId && <DeQualEmpresa valor={empresaId} aoMudar={setEmpresaId} desabilitado={ocupado} />}
-      {canalEscolhido !== null ? (
+      {canalEscolhido === null && !escolhendo && !retirada && empresaId && <DeQualEmpresa valor={empresaId} aoMudar={setEmpresaId} desabilitado={ocupado} />}
+      {retirada ? (
+        <div className="flex flex-col gap-3">
+          <EmpresaDaRetirada
+            etiqueta={rastreio}
+            empresas={empresas.map((e) => ({ id: e.id, nome: e.nome, codigoSacola: e.codigoSacola ?? null }))}
+            acao={acaoFull}
+            estado={estadoFull}
+            pendente={pendenteFull}
+          />
+          <button type="button" disabled={ocupado} onClick={() => setRetirada(false)} className={`${BOTAO_SECUNDARIO} min-h-11 w-full`}>
+            Não é retirada do Full
+          </button>
+        </div>
+      ) : canalEscolhido !== null ? (
         <ProdutosDoPacote rastreio={rastreio} canal={canalEscolhido} acao={acao} pendente={ocupado} aoVoltar={() => setCanalEscolhido(null)} empresaId={empresaId} />
       ) : escolhendo ? (
         <EscolhaDoMarketplace aoEscolher={setCanalEscolhido} pendente={ocupado} aoVoltar={() => setEscolhendo(false)} />
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
-          <BotaoRetiradaFull rastreio={rastreio} estado={estadoFull} acao={acaoFull} desabilitado={ocupado} empresaId={empresaId} />
+          <BotaoRetiradaFull aoEscolher={() => setRetirada(true)} desabilitado={ocupado} />
           <BotaoDevolucaoDeCliente aoEscolher={() => setEscolhendo(true)} desabilitado={ocupado} />
         </div>
       )}
@@ -606,7 +600,10 @@ function temPonteiroFino(): boolean {
  * grandes embaixo. Começa pelo botão grande "Chegou um pacote", que abre o campo (digitação ou leitor USB, que "digita"
  * e manda Enter) e, no celular, a câmera. Com a câmera aberta, o vídeo ocupa a tela e o painel com o campo fica embaixo.
  */
-export function FormularioRecebimento({ empresaId = null, empresas = [] }: { empresaId?: string | null; empresas?: { id: string; nome: string }[] } = {}) {
+export function FormularioRecebimento({
+  empresaId = null,
+  empresas = [],
+}: { empresaId?: string | null; empresas?: { id: string; nome: string; codigoSacola?: string | null }[] } = {}) {
   return (
     <ProvedorEmpresaDoRecebimento value={{ ativaId: empresaId, empresas }}>
       <Recebimento />

@@ -21,6 +21,8 @@ export type EmpresaCadastro = {
   cnpj: string | null;
   contaBitbrain: string | null;
   contaNome: string | null;
+  /** (extra, 11/12) O código escrito na sacola do Full (null = sem código). */
+  codigoSacola: string | null;
   aClassificar: boolean;
   ativa: boolean;
   /** Operadores ativos vinculados. */
@@ -36,7 +38,7 @@ export async function listarEmpresasCadastro(db: DbOuTx, ator: UsuarioSessao): P
   const visiveis = await empresasDoUsuario(db, ator);
   if (visiveis.length === 0) return [];
   const linhas = await db
-    .select({ id: empresas.id, cnpj: empresas.cnpj, contaNome: contasBitbrain.nome })
+    .select({ id: empresas.id, cnpj: empresas.cnpj, contaNome: contasBitbrain.nome, codigoSacola: empresas.codigoSacola })
     .from(empresas)
     .leftJoin(contasBitbrain, eq(contasBitbrain.empresa, empresas.contaBitbrain));
   const operadores = await db
@@ -53,6 +55,7 @@ export async function listarEmpresasCadastro(db: DbOuTx, ator: UsuarioSessao): P
     cnpj: extra.get(e.id)?.cnpj ?? null,
     contaBitbrain: e.contaBitbrain,
     contaNome: extra.get(e.id)?.contaNome ?? null,
+    codigoSacola: extra.get(e.id)?.codigoSacola ?? null,
     aClassificar: e.aClassificar,
     ativa: e.ativa,
     operadores: porEmpresa.get(e.id) ?? 0,
@@ -80,14 +83,26 @@ async function exigirConta(db: DbOuTx, conta: string | null, empresaId: string |
   if (outra) throw new ErroCadastroEmpresa(`Esta conta do Mercado Livre já é da empresa ${outra.nome}.`);
 }
 
+/** (extra, 11/12) O código da sacola é de uma empresa só: a mensagem diz de qual (o índice único do banco confere de novo). */
+async function exigirCodigoSacolaLivre(db: DbOuTx, codigo: string | null, empresaId: string | null): Promise<void> {
+  if (!codigo) return;
+  const [outra] = await db
+    .select({ nome: empresas.nome })
+    .from(empresas)
+    .where(and(eq(empresas.codigoSacola, codigo), empresaId ? ne(empresas.id, empresaId) : undefined));
+  if (outra) throw new ErroCadastroEmpresa(`O código da sacola ${codigo} já é da empresa ${outra.nome}.`);
+}
+
 function traduzirUnicidade(erro: unknown): never {
-  if (ehViolacaoDeUnicidade(erro)) throw new ErroCadastroEmpresa('Já existe uma empresa com esse nome (ou essa conta do ML já tem empresa).');
+  if (ehViolacaoDeUnicidade(erro)) {
+    throw new ErroCadastroEmpresa('Já existe uma empresa com esse nome (ou essa conta do ML, ou esse código da sacola, já é de outra empresa).');
+  }
   throw erro;
 }
 
 export async function criarEmpresa(
   db: DbOuTx,
-  entrada: { nome: string; cnpj?: string | null; contaBitbrain?: string | null },
+  entrada: { nome: string; cnpj?: string | null; contaBitbrain?: string | null; codigoSacola?: string | null },
   ator: UsuarioSessao,
   agora: Date = new Date(),
 ): Promise<{ id: string }> {
@@ -96,9 +111,10 @@ export async function criarEmpresa(
   if (!dados) throw new ErroCadastroEmpresa(erros.join(' '));
   return db.transaction(async (tx) => {
     await exigirConta(tx, dados.contaBitbrain, null);
+    await exigirCodigoSacolaLivre(tx, dados.codigoSacola, null);
     const [criada] = await tx
       .insert(empresas)
-      .values({ nome: dados.nome, cnpj: dados.cnpj, contaBitbrain: dados.contaBitbrain, criadaPor: ator.id, criadaEm: agora })
+      .values({ nome: dados.nome, cnpj: dados.cnpj, contaBitbrain: dados.contaBitbrain, codigoSacola: dados.codigoSacola, criadaPor: ator.id, criadaEm: agora })
       .returning({ id: empresas.id })
       .catch(traduzirUnicidade);
     await registrarEvento(tx, { entidade: 'empresa', entidadeId: criada.id, acao: 'empresa_criada', usuarioId: ator.id, em: agora, dados: { depois: dados } });
@@ -114,11 +130,14 @@ async function travarEmpresa(tx: DbOuTx, id: string) {
   return e;
 }
 
-/** Renomear, informar o CNPJ e ligar (ou desligar, com vazio) a conta do ML. Sem mudança, nada é gravado. */
+/**
+ * Renomear, informar o CNPJ e ligar (ou desligar, com vazio) a conta do ML. (extra, 11/12) Também o código da sacola (vazio
+ * tira; sem o campo, fica o de hoje). Sem mudança, nada é gravado.
+ */
 export async function alterarEmpresa(
   db: DbOuTx,
   id: string,
-  entrada: { nome: string; cnpj?: string | null; contaBitbrain?: string | null },
+  entrada: { nome: string; cnpj?: string | null; contaBitbrain?: string | null; codigoSacola?: string | null },
   ator: UsuarioSessao,
   agora: Date = new Date(),
 ): Promise<{ mudou: boolean }> {
@@ -127,12 +146,21 @@ export async function alterarEmpresa(
   if (!dados) throw new ErroCadastroEmpresa(erros.join(' '));
   return db.transaction(async (tx) => {
     const e = await travarEmpresa(tx, id);
-    const antes: DadosEmpresa = { nome: e.nome, cnpj: e.cnpj, contaBitbrain: e.contaBitbrain };
-    if (antes.nome === dados.nome && antes.cnpj === dados.cnpj && antes.contaBitbrain === dados.contaBitbrain) return { mudou: false };
+    const antes: DadosEmpresa = { nome: e.nome, cnpj: e.cnpj, contaBitbrain: e.contaBitbrain, codigoSacola: e.codigoSacola };
+    if (entrada.codigoSacola === undefined) dados.codigoSacola = antes.codigoSacola;
+    if (
+      antes.nome === dados.nome &&
+      antes.cnpj === dados.cnpj &&
+      antes.contaBitbrain === dados.contaBitbrain &&
+      antes.codigoSacola === dados.codigoSacola
+    ) {
+      return { mudou: false };
+    }
     if (dados.contaBitbrain !== antes.contaBitbrain) await exigirConta(tx, dados.contaBitbrain, e.id);
+    if (dados.codigoSacola !== antes.codigoSacola) await exigirCodigoSacolaLivre(tx, dados.codigoSacola, e.id);
     await tx
       .update(empresas)
-      .set({ nome: dados.nome, cnpj: dados.cnpj, contaBitbrain: dados.contaBitbrain })
+      .set({ nome: dados.nome, cnpj: dados.cnpj, contaBitbrain: dados.contaBitbrain, codigoSacola: dados.codigoSacola })
       .where(eq(empresas.id, e.id))
       .catch(traduzirUnicidade);
     await registrarEvento(tx, { entidade: 'empresa', entidadeId: e.id, acao: 'empresa_alterada_cadastro', usuarioId: ator.id, em: agora, dados: { antes, depois: dados } });

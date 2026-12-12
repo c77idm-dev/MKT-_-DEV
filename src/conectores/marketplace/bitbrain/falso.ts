@@ -29,6 +29,19 @@ export const RECLAMACOES_FALSAS_POR_EMPRESA: Record<string, string[]> = {
   'loja-falsa-2': ['5500000002'],
 };
 
+/**
+ * (extra, 11/12) Pedidos falsos que só a conta dona abre, como no ML (200 na dona; 403 `order_not_belongs_to_caller` nas outras):
+ * o 6º dígito do pedido (a posição do item, 0 ou 1 nos cenários) vale 7 para a loja-falsa-1 e 8 para a loja-falsa-2. O resto
+ * do pedido é o do cenário (`20000<i>0<c><seq>`), lido com a posição 0. Os outros pedidos continuam abrindo em qualquer conta.
+ */
+const DONA_DO_PEDIDO_FALSO: Record<string, string> = { '7': 'loja-falsa-1', '8': 'loja-falsa-2' };
+const PEDIDO_COM_DONA = /^\/orders\/20000([78])0([1-9]\d{8})$/;
+
+/** O pedido falso (do cenário 1: um fone, MLF-FONE-01) que só a conta `empresa` abre. `seq`: 8 dígitos, único no teste. */
+export function pedidoFalsoSoDaConta(empresa: 'loja-falsa-1' | 'loja-falsa-2', seq: string): string {
+  return `20000${empresa === 'loja-falsa-1' ? '7' : '8'}01${seq}`;
+}
+
 function respostaJson(corpo: unknown, status = 200): Response {
   return new Response(JSON.stringify(corpo), { status, headers: { 'content-type': 'application/json' } });
 }
@@ -185,6 +198,17 @@ export const fetchBitbrainFalso: typeof fetch = async (entrada, init) => {
     return respostaJson({ erro: 'caminho não permitido' }, 403);
   }
   if (alvo.pathname === '/post-purchase/v1/claims/search') return buscaFalsa(empresa, alvo);
+  const comDona = PEDIDO_COM_DONA.exec(alvo.pathname);
+  if (comDona) {
+    if (DONA_DO_PEDIDO_FALSO[comDona[1]] !== empresa) {
+      return respostaJson({ message: 'The order does not belong to the caller', error: 'order_not_belongs_to_caller', status: 403 }, 403);
+    }
+    const pedido = alvo.pathname.slice('/orders/'.length);
+    const r = await fetchFalsoML(`${API_ML}/orders/200000${pedido.slice(6)}`, { headers: { authorization: `Bearer ${PREFIXO_TOKEN_FALSO}BITBRAIN` } });
+    if (!r.ok) return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json' } });
+    const corpo = (await r.json()) as Record<string, unknown>;
+    return respostaJson(semDadosPessoais('/orders/1', { ...corpo, id: Number(pedido) }));
+  }
   const resposta = await fetchFalsoML(`${API_ML}${alvo.pathname}${alvo.search}`, {
     headers: { authorization: `Bearer ${PREFIXO_TOKEN_FALSO}BITBRAIN`, ...(alvo.pathname.startsWith('/shipments/') ? { 'x-format-new': 'true' } : {}) },
   });

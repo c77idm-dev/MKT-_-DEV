@@ -28,6 +28,7 @@ import { obterRetirada } from '@/modules/retiradas/consultas';
 import { detalheDoEventoRetirada, ROTULOS_SO_DA_RETIRADA } from '@/modules/retiradas/historico';
 import { ehCodigoRetirada, FLUXO_RETIRADA_E35, ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
 import { processoDaRetirada } from '@/modules/retiradas/retiradas';
+import { nomeComSacola } from '@/modules/retiradas/empresa-da-sacola';
 import { rotuloDoItemRetirada } from '@/components/retiradas/rotuloItem';
 import {
   apagarRetiradaAcao,
@@ -184,6 +185,10 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       </div>
       <p className="break-all text-sm text-texto-2">
         Retirada do Full · Etiqueta <span className="font-mono">{r.codigoEtiqueta}</span>
+      </p>
+      {/* (extra, 11/12) A empresa da retirada com o código da sacola dela ("GENERAL · sacola IDMS"). */}
+      <p data-testid="empresa-no-cabecalho" className="text-sm font-semibold [overflow-wrap:anywhere]">
+        Empresa: {r.empresaNome ? nomeComSacola(r.empresaNome, r.codigoSacola) : 'A classificar'}
       </p>
       {ok && <MensagemSucesso texto={ok} />}
       {outraEmpresa && <AvisoOutraEmpresa empresa={outraEmpresa} voltar={`/fluxo/retiradas-full/${r.codigo}`} oQue="Esta retirada" />}

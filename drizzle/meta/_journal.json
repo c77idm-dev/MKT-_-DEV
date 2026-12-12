@@ -239,6 +239,13 @@
       "when": 1797000690286,
       "tag": "0033_produtos_ean_sem_zeros",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797023052287,
+      "tag": "0034_empresas_codigo_sacola",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbOuTx } from '@/db/client';
-import { eventosHistorico, evidencias, itensRetiradaFull, produtos, retiradasFull, usuarios } from '@/db/schema';
+import { empresas, eventosHistorico, evidencias, itensRetiradaFull, produtos, retiradasFull, usuarios } from '@/db/schema';
 import { retiradaVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
@@ -23,6 +23,9 @@ export type RetiradaLista = {
   recebidaPorNome: string | null;
   /** Soma das quantidades. */
   totalItens: number;
+  /** (extra, 11/12) A empresa dona e o código da sacola dela ("GENERAL · sacola IDMS"); null = o balde (sem empresa). */
+  empresaNome: string | null;
+  codigoSacola: string | null;
 };
 
 const TOTAL_ITENS = sql<number>`coalesce((select sum(i."quantidade") from "itens_retirada_full" i where i."retirada_id" = "retiradas_full"."id"), 0)::int`;
@@ -36,6 +39,8 @@ const COLUNAS_LISTA = {
   concluidaEm: retiradasFull.concluidaEm,
   recebidaPorNome: usuarios.nome,
   totalItens: TOTAL_ITENS,
+  empresaNome: empresas.nome,
+  codigoSacola: empresas.codigoSacola,
 };
 
 /**
@@ -56,6 +61,7 @@ export async function listarRetiradas(
     .select(COLUNAS_LISTA)
     .from(retiradasFull)
     .leftJoin(usuarios, eq(usuarios.id, retiradasFull.recebidaPor))
+    .leftJoin(empresas, eq(empresas.id, retiradasFull.empresaId))
     .where(onde)
     .orderBy(desc(retiradasFull.numero))
     .limit(porPagina)
@@ -165,6 +171,7 @@ export async function obterRetirada(
     .select({ ...COLUNAS_LISTA, apagadaEm: retiradasFull.apagadaEm, apagadaPorNome: apagador.nome, empresaId: retiradasFull.empresaId })
     .from(retiradasFull)
     .leftJoin(usuarios, eq(usuarios.id, retiradasFull.recebidaPor))
+    .leftJoin(empresas, eq(empresas.id, retiradasFull.empresaId))
     .leftJoin(apagador, eq(apagador.id, retiradasFull.apagadaPor))
     .where(and(eq(retiradasFull.codigo, codigo), opcoes.incluirApagada ? undefined : retiradaVisivel));
   if (!r) return null;

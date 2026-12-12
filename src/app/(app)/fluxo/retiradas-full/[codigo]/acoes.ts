@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import type { RespostaAcao } from '@/components/conferencia/tipos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
+import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { destinoDepoisDaRetiradaV2 } from '@/modules/bancada/dominio';
@@ -16,6 +17,7 @@ import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/fi
 import { listarItensRetirada, type ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from '@/modules/retiradas/correcoes';
 import { ehCodigoRetirada } from '@/modules/retiradas/dominio';
+import { mensagemPedidoDeOutraEmpresa } from '@/modules/retiradas/empresa-da-sacola';
 import { mudarEmpresaDaRetirada } from '@/modules/retiradas/mudar-empresa';
 import { enviarRetiradaParaAnalise, ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
 import { ErroRetirada } from '@/modules/retiradas/erros';
@@ -78,11 +80,21 @@ export type ResultadoEtiquetaAmarela =
   /** `criada` (extra, 08/12): a devolução nasceu agora, pelo pedido do ML, junto com a chegada. */
   | { tipo: 'chegada'; codigos: string[]; mensagem: string; criada?: boolean }
   | { tipo: 'aviso'; titulo: string; mensagem: string; codigos: string[] }
+  /**
+   * (extra, 11/12) O pedido é de outra empresa que a pessoa acessa: a retirada foi aberta na empresa errada. `podeMudar`: quem
+   * vê o atalho para o "Mudar de empresa" do Corrigir (o Gestor).
+   */
+  | { tipo: 'outra_empresa_ml'; mensagem: string; dona: string; podeMudar: boolean }
   | { tipo: 'erro'; mensagem: string };
 
 const MENSAGEM_MUDOU = 'A situação desta devolução mudou agora. Procure o pedido de novo.';
 
-async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoEtiquetaAmarelaML, criada = false): Promise<ResultadoEtiquetaAmarela> {
+async function respostaDaEtiqueta(
+  db: ReturnType<typeof obterDb>,
+  r: ResultadoEtiquetaAmarelaML,
+  usuario: UsuarioSessao,
+  criada = false,
+): Promise<ResultadoEtiquetaAmarela> {
   switch (r.tipo) {
     case 'escolher': {
       const fichas = await fichasDasDevolucoes(db, r.ids);
@@ -138,6 +150,13 @@ async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoEt
         tipo: 'erro',
         mensagem: `O pedido ${r.pedido} não é da conta ${r.empresa} no Mercado Livre. Confira o número na etiqueta amarela e a empresa da retirada.`,
       };
+    case 'pedido_de_outra_empresa':
+      return {
+        tipo: 'outra_empresa_ml',
+        mensagem: mensagemPedidoDeOutraEmpresa(r.pedido, r.dona.nome, r.empresa),
+        dona: r.dona.nome,
+        podeMudar: pode(usuario.perfil, 'administrar'),
+      };
     case 'ml_indisponivel':
       return { tipo: 'erro', mensagem: 'O Mercado Livre não respondeu agora. Tente de novo em 1 minuto.' };
   }
@@ -157,12 +176,13 @@ async function exigirRetiradaDaPessoa(retiradaId: string, usuario: UsuarioSessao
 }
 
 async function naEtiqueta(
+  usuario: UsuarioSessao,
   fazer: (db: ReturnType<typeof obterDb>) => Promise<ResultadoEtiquetaAmarelaML>,
   criada = false,
 ): Promise<ResultadoEtiquetaAmarela> {
   const db = obterDb();
   try {
-    return await respostaDaEtiqueta(db, await fazer(db), criada);
+    return await respostaDaEtiqueta(db, await fazer(db), usuario, criada);
   } catch (erro) {
     if (erro instanceof ErroRetirada || erro instanceof ErroDevolucao) return { tipo: 'erro', mensagem: erro.message };
     throw erro;
@@ -172,7 +192,7 @@ async function naEtiqueta(
 /** (extra, E27) "Etiqueta amarela": procura o número do pedido impresso na etiqueta. Nada é registrado. */
 export async function procurarEtiquetaAmarelaAcao(retiradaId: string, numero: string): Promise<ResultadoEtiquetaAmarela> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return naEtiqueta(async (db) => {
+  return naEtiqueta(usuario, async (db) => {
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     return procurarPelaEtiquetaAmarela(db, String(retiradaId), String(numero ?? ''), usuario);
   });
@@ -181,7 +201,7 @@ export async function procurarEtiquetaAmarelaAcao(retiradaId: string, numero: st
 /** (extra, E27) "Dar chegada nesta devolução": a chegada da devolução tocada, pela retirada. */
 export async function darChegadaEtiquetaAmarelaAcao(retiradaId: string, devolucaoId: string, codigoLido: string): Promise<ResultadoEtiquetaAmarela> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return naEtiqueta(async (db) => {
+  return naEtiqueta(usuario, async (db) => {
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     return darChegadaPelaEtiquetaAmarela(db, String(retiradaId), { devolucaoId: String(devolucaoId), codigoLido: String(codigoLido ?? '') }, usuario);
   });
@@ -193,7 +213,7 @@ export async function darChegadaEtiquetaAmarelaAcao(retiradaId: string, devoluca
  */
 export async function criarPeloPedidoMLEtiquetaAmarelaAcao(retiradaId: string, numero: string): Promise<ResultadoEtiquetaAmarela> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return naEtiqueta(async (db) => {
+  return naEtiqueta(usuario, async (db) => {
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     return criarPeloPedidoMLEDarChegada(db, String(retiradaId), String(numero ?? ''), usuario);
   }, true);
