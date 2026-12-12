@@ -172,6 +172,8 @@ async function gravarReclamacao(tx: DbOuTx, dados: DadosDevolucaoML, devolucaoId
     triagemCondicao: x.triagemCondicao,
     triagemEtapa: x.triagemEtapa,
     dinheiro: x.dinheiro,
+    // (extra, 11/12) Null = não lidas nesta vez: o conflito mantém as de antes.
+    mensagensComprador: dados.mensagensComprador ?? null,
     ...(conta ? { conta } : {}),
   };
   await tx
@@ -193,6 +195,7 @@ async function gravarReclamacao(tx: DbOuTx, dados: DadosDevolucaoML, devolucaoId
         triagemCondicao: sql`coalesce(excluded."triagem_condicao", ${reclamacoesMl.triagemCondicao})`,
         triagemEtapa: sql`coalesce(excluded."triagem_etapa", ${reclamacoesMl.triagemEtapa})`,
         dinheiro: sql`coalesce(excluded."dinheiro", ${reclamacoesMl.dinheiro})`,
+        mensagensComprador: sql`coalesce(excluded."mensagens_comprador", ${reclamacoesMl.mensagensComprador})`,
       },
     });
   // Ficha da venda (E27): só os pedidos das devoluções do sistema (o low_cost e a reclamação sem devolução ficam de fora).

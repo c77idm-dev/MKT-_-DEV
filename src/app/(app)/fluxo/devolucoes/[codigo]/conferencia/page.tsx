@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { ConversaDevolucao } from '@/components/chat/ConversaDevolucao';
 import { AssistenteConferencia } from '@/components/conferencia/AssistenteConferencia';
+import { QuadroMotivoCliente } from '@/components/conferencia/QuadroMotivoCliente';
 import { TelaOperadorV2, type ModoOperadorV2 } from '@/components/conferencia/v2/TelaOperadorV2';
 import { RegistrarServiceWorker } from '@/components/pwa/RegistrarServiceWorker';
 import { obterDb } from '@/db';
@@ -11,6 +12,7 @@ import { exigirPermissao } from '@/modules/auth/servidor';
 import { obterConferenciaComAcesso, type DadosConferencia } from '@/modules/conferencia/leitura';
 import { FLUXO_E34, guardaVencida } from '@/modules/devolucoes/dominio';
 import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
+import { motivoDoCliente } from '@/modules/mercado-livre/motivo-cliente';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
 import { SecaoHistorico } from '../secoes/SecaoHistorico';
 import {
@@ -51,7 +53,8 @@ export default async function PaginaConferencia({ params, searchParams }: Props)
   const { codigo } = await params;
   const dados = await obterConferenciaComAcesso(obterDb(), usuario, codigo);
   if (!dados) notFound();
-  const links = await linksDasEvidencias(dados.evidencias);
+  // (extra, 11/12) O quadro "Motivo do cliente" no topo, nos dois fluxos: o Operador testa o que o cliente reclamou.
+  const [links, motivo] = await Promise.all([linksDasEvidencias(dados.evidencias), motivoDoCliente(obterDb(), dados.id)]);
   const evidencias = dados.evidencias.map((e) => ({ id: e.id, tipo: e.tipo, itemId: e.itemId, situacao: e.situacao, erro: e.erro, url: links.get(e.id) ?? null }));
 
   if (dados.fluxoVersao === FLUXO_E34) {
@@ -92,6 +95,8 @@ export default async function PaginaConferencia({ params, searchParams }: Props)
           itens={dados.itens}
           evidencias={evidencias}
           videoObrigatorio={dados.videoObrigatorio}
+          // Na conferência e na edição enquanto o Gestor não decidiu; no "Guardar no estoque" o teste já passou.
+          quadroMotivo={modo === 'guardar' ? undefined : <QuadroMotivoCliente motivo={motivo} className="lg:col-span-2" />}
           acoes={{
             salvarItem: salvarItemV2Acao,
             registrarEan: registrarEanAcao,
@@ -122,6 +127,7 @@ export default async function PaginaConferencia({ params, searchParams }: Props)
         itens={dados.itens}
         evidencias={evidencias}
         videoObrigatorio={dados.videoObrigatorio}
+        quadroMotivo={<QuadroMotivoCliente motivo={motivo} />}
         passoInicial={Number.isFinite(passo) ? passo : 0}
         acoes={{ salvarItem: salvarItemAcao, registrarEan: registrarEanAcao, concluir: concluirAcao, desistir: desistirAcao, removerFotoAvaria: removerFotoAvariaAcao }}
       />

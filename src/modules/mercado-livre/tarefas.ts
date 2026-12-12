@@ -9,6 +9,7 @@ import { obterConectorML } from './conector';
 import { ErroContaReconectar, marcarSincronizacao, obterContaML, renovarContasAVencer } from './contas';
 import { contasParaVarrer, marcarContaIndisponivel, marcarSincronizacaoBitbrain } from './contas-bitbrain';
 import { contaDaReclamacao, fetchDoML } from './fabrica-conector';
+import { lerMensagensComprador } from './mensagens-comprador';
 import { garantirTextoMotivo } from './motivos';
 import { chaveTarefaReclamacao, marcarNotificacoesProcessadas } from './notificacoes';
 import { aplicarReclamacao, type ResultadoAplicacao } from './sincronizar';
@@ -53,7 +54,9 @@ export async function sincronizarReclamacao(
   }
   // Antes da transação: a consulta do texto do motivo não segura a trava nem derruba a sincronização se falhar.
   await garantirTextoMotivo(db, conector, dados.motivoId, agora);
-  const resultado = await aplicarReclamacao(db, dados, agora, fila, contaUsada);
+  // (extra, 11/12) "O que o cliente disse": também antes da transação, e só com devolução (é para a conferência). Falha → null.
+  const mensagensComprador = dados.devolucao ? await lerMensagensComprador(conector, reclamacaoId) : null;
+  const resultado = await aplicarReclamacao(db, { ...dados, mensagensComprador }, agora, fila, contaUsada);
   await marcarNotificacoesProcessadas(db, reclamacaoId, agora);
   return resultado;
 }

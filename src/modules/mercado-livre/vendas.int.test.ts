@@ -162,6 +162,8 @@ describe('vendas_ml pelos conectores de verdade sobre os falsos (E27)', () => {
       /^\/shipments\/\d+$/,
       /^\/post-purchase\/v1\/claims\/\d+\/affects-reputation$/,
       /^\/post-purchase\/v1\/claims\/reasons\/[A-Z0-9]+$/,
+      // (extra, 11/12) As mensagens do comprador ("O que o cliente disse"), lidas à parte.
+      /^\/post-purchase\/v1\/claims\/\d+\/messages$/,
     ];
     expect(chamadas.filter((c) => !formatos.some((f) => f.test(c)))).toEqual([]);
     expect(chamadas.filter((c) => c.startsWith('/orders/'))).toEqual([`/orders/${ids.pedidos[0]}`]);

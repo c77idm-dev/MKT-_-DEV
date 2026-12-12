@@ -442,6 +442,17 @@ const ROTAS: Rota[] = [
     },
   },
   {
+    // (extra, 11/12) As mensagens da reclamação, iguais em todos os cenários: comprador, loja e mediador, uma com anexo.
+    metodo: 'GET',
+    padrao: /^\/post-purchase\/v1\/claims\/(\d+)\/messages$/,
+    responder: (m) => {
+      const ids = idsDaReclamacaoFalsa(m[1]);
+      const c = ids && cenario(ids.cenario);
+      if (!c) return naoEncontrado();
+      return respostaJson(docBruto('mensagens-reclamacao.json'));
+    },
+  },
+  {
     metodo: 'GET',
     padrao: /^\/post-purchase\/v1\/claims\/reasons\/([A-Z0-9]+)$/,
     responder: (m) => {
