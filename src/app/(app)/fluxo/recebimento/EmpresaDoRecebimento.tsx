@@ -4,7 +4,11 @@ import { createContext, useContext, useId } from 'react';
 import { ROTULO } from '@/components/estilos';
 
 /** (extra, E34) A empresa da tela do Recebimento: a ativa (a aba da Bancada) e as que a pessoa pode escolher para um pacote. */
-export type EmpresasDoRecebimento = { ativaId: string | null; empresas: { id: string; nome: string }[] };
+export type EmpresasDoRecebimento = {
+  ativaId: string | null;
+  /** `codigoSacola` (extra, 11/12): o código escrito na sacola do Full, para o "De qual empresa é esta sacola?". */
+  empresas: { id: string; nome: string; codigoSacola?: string | null }[];
+};
 
 const Contexto = createContext<EmpresasDoRecebimento>({ ativaId: null, empresas: [] });
 

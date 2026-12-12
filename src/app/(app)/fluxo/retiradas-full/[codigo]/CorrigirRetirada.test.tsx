@@ -6,7 +6,7 @@ import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import type { Perfil } from '@/modules/auth/perfis';
 import type { SituacaoRetirada } from '@/modules/retiradas/dominio';
 import type { EstadoCorrigirRetirada } from './acoes';
-import { CorrigirRetirada } from './CorrigirRetirada';
+import { CorrigirRetirada, type DadosMudarEmpresaRetirada } from './CorrigirRetirada';
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = () => undefined;
@@ -20,13 +20,16 @@ afterEach(() => {
 
 const ITEM_BOM: ItemRetiradaVista = { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone', eanLido: '789', quantidade: 2, semCadastro: false, destino: 'BOM', motivo: null, observacao: null };
 
-function montar(situacao: SituacaoRetirada, perfil: Perfil = 'GESTOR', itens: ItemRetiradaVista[] = [], fluxoVersao?: number) {
+function montar(situacao: SituacaoRetirada, perfil: Perfil = 'GESTOR', itens: ItemRetiradaVista[] = [], fluxoVersao?: number, empresas?: DadosMudarEmpresaRetirada) {
   const acoes = {
     reabrir: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
     apagar: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
     trocarDestino: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
+    mudarEmpresa: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
   };
-  const tela = render(<CorrigirRetirada codigo="RF-000007" situacao={situacao} perfil={perfil} itens={itens} acoes={acoes} fluxoVersao={fluxoVersao} />);
+  const tela = render(
+    <CorrigirRetirada codigo="RF-000007" situacao={situacao} perfil={perfil} itens={itens} acoes={acoes} fluxoVersao={fluxoVersao} empresas={empresas} />,
+  );
   return { acoes, ...tela };
 }
 
@@ -115,5 +118,41 @@ describe('(E35) CorrigirRetirada no fluxo 2', () => {
     unmount();
     montar('CONFERIDA');
     expect(screen.getByText('Volta para Aberta, para corrigir os itens e as quantidades. Depois, conclua a retirada de novo.')).toBeTruthy();
+  });
+});
+
+describe('CorrigirRetirada: mudar de empresa (extra, 11/12)', () => {
+  const EMPRESAS: DadosMudarEmpresaRetirada = { atual: 'IDMSHOP', opcoes: [{ id: 'e2', nome: 'GENERAL' }] };
+
+  it('mostra a empresa de hoje, pede a nova e o motivo; o botão diz para qual empresa e envia', async () => {
+    const { acoes } = montar('AGUARDANDO_GUARDAR', 'GESTOR', [], 2, EMPRESAS);
+    const form = screen.getByRole('form', { name: 'Mudar de empresa (extra)' });
+    expect(form.textContent).toContain('Hoje: IDMSHOP');
+    const botao = screen.getByRole('button', { name: 'Mudar de empresa' }) as HTMLButtonElement;
+    expect(botao.disabled).toBe(true);
+    expect((screen.getByLabelText('Motivo') as HTMLTextAreaElement).required).toBe(true);
+    fireEvent.change(screen.getByLabelText('Nova empresa'), { target: { value: 'e2' } });
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'Códigos da sacola trocados' } });
+    fireEvent.submit(form);
+    await vi.waitFor(() => expect(acoes.mudarEmpresa).toHaveBeenCalledTimes(1));
+    const dados = acoes.mudarEmpresa.mock.calls[0] as unknown as [EstadoCorrigirRetirada, FormData];
+    expect(dados[1].get('empresaId')).toBe('e2');
+    expect(dados[1].get('motivo')).toBe('Códigos da sacola trocados');
+  });
+
+  it('aparece em qualquer situação; na Conferida avisa da planilha Volta ao armazém', () => {
+    const { unmount } = montar('ABERTA', 'GESTOR', [], 2, EMPRESAS);
+    expect(screen.getByRole('form', { name: 'Mudar de empresa (extra)' })).toBeTruthy();
+    unmount();
+    montar('CONFERIDA', 'GESTOR', [], 1, EMPRESAS);
+    expect(screen.getByText(/os itens passam para a planilha Volta ao armazém da nova empresa/)).toBeTruthy();
+  });
+
+  it('sem outra empresa para escolher, ou para quem não é Gestor, não aparece', () => {
+    const { unmount } = montar('AGUARDANDO_GUARDAR', 'GESTOR', [], 2, { atual: 'IDMSHOP', opcoes: [] });
+    expect(screen.queryByRole('form', { name: 'Mudar de empresa (extra)' })).toBeNull();
+    unmount();
+    montar('AGUARDANDO_GUARDAR', 'FISCAL', [], 2, EMPRESAS);
+    expect(screen.queryByText('Mudar de empresa (extra)')).toBeNull();
   });
 });

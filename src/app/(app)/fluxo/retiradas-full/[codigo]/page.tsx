@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AbrirPorAncora } from '@/components/AbrirPorAncora';
+import { AvisoOutraEmpresa } from '@/components/empresas/AvisoOutraEmpresa';
 import { HistoricoRecolhido } from '@/components/HistoricoRecolhido';
 import type { EvidenciaServidor } from '@/components/conferencia/estadoSlot';
 import { ALERTA_ATENCAO, CARTAO, LINK_VOLTAR, ROTULO } from '@/components/estilos';
@@ -18,15 +19,17 @@ import { mostraOperacao, pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { listarEventos, rotuloDaAcao } from '@/modules/historico/eventos';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
 import { guardaVencida, ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import { FOTOS_DO_PACOTE_V2, ROTULO_EVIDENCIA } from '@/modules/midia/dominio';
 import { obterRetirada } from '@/modules/retiradas/consultas';
-import { detalheDoEventoRetirada } from '@/modules/retiradas/historico';
+import { detalheDoEventoRetirada, ROTULOS_SO_DA_RETIRADA } from '@/modules/retiradas/historico';
 import { ehCodigoRetirada, FLUXO_RETIRADA_E35, ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
 import { processoDaRetirada } from '@/modules/retiradas/retiradas';
+import { nomeComSacola } from '@/modules/retiradas/empresa-da-sacola';
 import { rotuloDoItemRetirada } from '@/components/retiradas/rotuloItem';
 import {
   apagarRetiradaAcao,
@@ -37,6 +40,7 @@ import {
   enviarParaAnaliseAcao,
   guardarAcao,
   juntarAcao,
+  mudarEmpresaRetiradaAcao,
   criarPeloPedidoMLEtiquetaAmarelaAcao,
   darChegadaEtiquetaAmarelaAcao,
   procurarEtiquetaAmarelaAcao,
@@ -62,6 +66,8 @@ const MENSAGEM_OK: Record<string, string> = {
   // (extra, E35) No fluxo novo a retirada reaberta volta ao Operador, que envia de novo para o Gestor analisar.
   reaberta_v2: 'Retirada reaberta. O Operador corrige os itens e as fotos e envia de novo para o Gestor analisar.',
   destino_trocado: 'Destino do item trocado. A mudança ficou no histórico. (extra)',
+  // (extra, 11/12) "Mudar de empresa", como o da devolução.
+  empresa_alterada: 'Empresa da retirada alterada. A mudança ficou no histórico. (extra)',
 };
 
 /** Na retirada as evidências são fotos (da etiqueta ou do item): o histórico fala de foto. */
@@ -170,6 +176,15 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   const ok = valorDaChave(MENSAGEM_OK, v2 && chaveOk === 'reaberta' ? 'reaberta_v2' : chaveOk);
   const modo = v2 && mostraOperar && !apagada ? modoDoOperador(r.situacao) : null;
   const voltaParaBancada = mostraOperar && (v2 ? modo !== null : aberta);
+  // (extra, 11/12; E34 R9-8, como na devolução) Aberta com outra empresa ativa (que a pessoa acessa): avisa de quem é e oferece
+  // a troca. O Gestor também ganha as empresas do "Mudar de empresa" (ativas, fora do balde e diferentes da atual).
+  const { permitidas, ativa } = await empresasEAtiva(usuario);
+  const daRetirada = permitidas.find((e) => e.id === r.empresaId) ?? null;
+  const outraEmpresa = daRetirada && ativa && daRetirada.id !== ativa.id ? daRetirada : null;
+  const empresasParaMudar = {
+    atual: daRetirada?.nome ?? null,
+    opcoes: permitidas.filter((e) => e.ativa && !e.aClassificar && e.id !== r.empresaId).map((e) => ({ id: e.id, nome: e.nome })),
+  };
 
   const cabecalho = (
     <div className="flex flex-col gap-1">
@@ -186,7 +201,12 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       <p className="break-all text-sm text-texto-2">
         Retirada do Full · Etiqueta <span className="font-mono">{r.codigoEtiqueta}</span>
       </p>
+      {/* (extra, 11/12) A empresa da retirada com o código da sacola dela ("GENERAL · sacola IDMS"). */}
+      <p data-testid="empresa-no-cabecalho" className="text-sm font-semibold [overflow-wrap:anywhere]">
+        Empresa: {r.empresaNome ? nomeComSacola(r.empresaNome, r.codigoSacola) : 'A classificar'}
+      </p>
       {ok && <MensagemSucesso texto={ok} />}
+      {outraEmpresa && <AvisoOutraEmpresa empresa={outraEmpresa} voltar={`/fluxo/retiradas-full/${r.codigo}`} oQue="Esta retirada" />}
       {r.apagadaEm && (
         <div className={`${ALERTA_ATENCAO} flex flex-col`}>
           <p>
@@ -212,10 +232,12 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       fluxoVersao={processo.fluxoVersao}
       perfil={usuario.perfil}
       itens={r.itens}
+      empresas={empresasParaMudar}
       acoes={{
         reabrir: reabrirRetiradaAcao.bind(null, r.id, r.codigo),
         apagar: apagarRetiradaAcao.bind(null, r.id, r.codigo),
         trocarDestino: trocarDestinoRetiradaAcao.bind(null, r.id, r.codigo),
+        mudarEmpresa: mudarEmpresaRetiradaAcao.bind(null, r.id, r.codigo),
       }}
       />
     </>
@@ -475,7 +497,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
         <ol className="flex flex-col gap-3">
           {eventos.map((e) => (
             <li key={e.id} className="flex flex-col text-sm">
-              <span className="font-semibold">{ROTULO_FOTO[e.acao] ?? rotuloDaAcao(e.acao)}</span>
+              <span className="font-semibold">{ROTULO_FOTO[e.acao] ?? ROTULOS_SO_DA_RETIRADA[e.acao] ?? rotuloDaAcao(e.acao)}</span>
               {(() => {
                 const detalhe = detalheDoEventoRetirada(e.acao, e.dados, (id) => r.itens.find((i) => i.id === id)?.descricao ?? null);
                 return detalhe ? <span className="break-words text-sm">{detalhe}</span> : null;

@@ -12,7 +12,7 @@ import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { FLUXO_DAS_RETIRADAS, FLUXO_RETIRADA_E35 } from '../../src/modules/retiradas/dominio';
 import { hojeEmBrasilia } from '../../src/modules/volta-armazem/dominio';
 import { criarProdutoTeste } from '../helpers/fabricas';
-import { abrirHistorico, abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral } from './apoio';
+import { abrirHistorico, abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, abrirRetiradaNaEmpresa } from './apoio';
 import { esperarEnviada, fotoDeTeste, ROTULOS_DAS_12_FOTOS, tirarFotoV2, videoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -69,6 +69,7 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
   await expect(botaoFull).toBeVisible();
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await botaoFull.click();
+  await abrirRetiradaNaEmpresa(page);
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const codigo = page.url().split('/').pop()!;
   const criada = await retiradaNoBanco(codigo);

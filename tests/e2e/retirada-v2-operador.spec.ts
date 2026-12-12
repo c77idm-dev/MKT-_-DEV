@@ -11,7 +11,7 @@ import { configuracoes, evidencias, eventosHistorico, itensRetiradaFull, retirad
 import { FLUXO_DAS_RETIRADAS, FLUXO_RETIRADA_E35 } from '../../src/modules/retiradas/dominio';
 import { criarProdutoTeste } from '../helpers/fabricas';
 import { criarRetiradaV2, type OpcoesRetiradaV2 } from '../helpers/fabricas-retiradas';
-import { abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, usuarioPorEmail, abrirRetiradaNaEmpresa } from './apoio';
 import { esperarEnviada, fotoDeTeste, ROTULOS_DAS_12_FOTOS, tirarFotoV2, videoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -77,6 +77,7 @@ test('jornada com a chave: bipar, etiqueta e 12 fotos por item (com 11 não envi
   await expect(botaoFull).toBeVisible();
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await botaoFull.click();
+  await abrirRetiradaNaEmpresa(page);
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const codigo = page.url().split('/').pop()!;
   expect((await linha(codigo)).fluxo).toBe(FLUXO_RETIRADA_E35);

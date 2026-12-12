@@ -158,10 +158,58 @@ function FormularioReabrirRetirada({ acao, situacao, fluxoVersao }: { acao: Acao
   );
 }
 
+/** (extra, 11/12) O que o "Mudar de empresa" mostra: a empresa de hoje e as que recebem registro (ativas, fora do balde). */
+export type DadosMudarEmpresaRetirada = {
+  atual: string | null;
+  opcoes: { id: string; nome: string }[];
+};
+
+/**
+ * (extra, 11/12) "Mudar de empresa", como o da devolução (`FormularioMudarEmpresa`): a retirada, os itens, as fotos e a
+ * conversa passam para a empresa escolhida. Pede o motivo (vai para o histórico). Sem outra empresa para escolher, não aparece.
+ */
+export function FormularioMudarEmpresaRetirada({ acao, dados, situacao }: { acao: Acao; dados: DadosMudarEmpresaRetirada; situacao: SituacaoRetirada }) {
+  const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, 'erros-mudar-empresa');
+  const [escolhida, setEscolhida] = useState('');
+  if (dados.opcoes.length === 0) return null;
+  const nome = dados.opcoes.find((o) => o.id === escolhida)?.nome;
+  return (
+    <form onSubmit={aoEnviar} aria-labelledby="titulo-mudar-empresa" className="flex flex-col gap-2">
+      <h3 id="titulo-mudar-empresa" className="text-base font-bold">
+        Mudar de empresa (extra)
+      </h3>
+      <p className="text-sm text-texto-2">
+        Hoje: <strong>{dados.atual ?? 'A classificar'}</strong>. Os itens, as fotos e a conversa da retirada vão junto
+        {situacao === 'CONFERIDA' ? ', e os itens passam para a planilha Volta ao armazém da nova empresa' : ''}. As devoluções que chegaram pela etiqueta
+        amarela nesta retirada não mudam.
+      </p>
+      <label htmlFor="mudar-empresa-destino" className={ROTULO}>
+        Nova empresa
+      </label>
+      <select id="mudar-empresa-destino" name="empresaId" required value={escolhida} onChange={(e) => setEscolhida(e.target.value)} className={CAMPO}>
+        <option value="">Escolha…</option>
+        {dados.opcoes.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.nome}
+          </option>
+        ))}
+      </select>
+      <label htmlFor="mudar-empresa-motivo" className={ROTULO}>
+        Motivo
+      </label>
+      <textarea id="mudar-empresa-motivo" name="motivo" required minLength={3} maxLength={500} rows={2} className={CAMPO} />
+      <ListaErros erros={estado.erros} id="erros-mudar-empresa" />
+      <button type="submit" disabled={pendente || !escolhida} className={BOTAO_SECUNDARIO}>
+        {pendente ? 'Mudando…' : nome ? `Mudar para ${nome}` : 'Mudar de empresa'}
+      </button>
+    </form>
+  );
+}
+
 /**
  * Corrigir (Gestor) (extra, emenda E29, itens 7 e 8) na Retirada do Full: "Reabrir" (a Conferida e, (extra, E35) no fluxo 2,
- * também Aguardando análise e Aguardando guardar) e "Apagar", com o passo de confirmação da E24. Só o Gestor; as ações do
- * servidor exigem `administrar`.
+ * também Aguardando análise e Aguardando guardar), (extra, 11/12) "Mudar de empresa" (em qualquer situação) e "Apagar", com o
+ * passo de confirmação da E24. Só o Gestor; as ações do servidor exigem `administrar`.
  */
 export function CorrigirRetirada({
   codigo,
@@ -169,6 +217,7 @@ export function CorrigirRetirada({
   perfil,
   itens,
   acoes,
+  empresas,
   fluxoVersao = 1,
 }: {
   codigo: string;
@@ -178,7 +227,9 @@ export function CorrigirRetirada({
   perfil: Perfil;
   /** (extra, E30) Os itens, para trocar o destino. */
   itens: ItemRetiradaVista[];
-  acoes: { reabrir: Acao; apagar: Acao; trocarDestino: Acao };
+  /** (extra, 11/12) `mudarEmpresa` com `empresas`: o "Mudar de empresa". */
+  acoes: { reabrir: Acao; apagar: Acao; trocarDestino: Acao; mudarEmpresa?: Acao };
+  empresas?: DadosMudarEmpresaRetirada;
 }) {
   if (!pode(perfil, 'administrar')) return null;
   return (
@@ -202,6 +253,7 @@ export function CorrigirRetirada({
         <p className="text-sm text-texto-2">Cada correção fica no histórico, com quem, quando e o valor de antes e de depois.</p>
         {situacao === 'CONFERIDA' && itens.length > 0 && <SecaoTrocarDestino acao={acoes.trocarDestino} itens={itens} />}
         {situacao !== 'ABERTA' && <FormularioReabrirRetirada acao={acoes.reabrir} situacao={situacao} fluxoVersao={fluxoVersao} />}
+        {acoes.mudarEmpresa && empresas && <FormularioMudarEmpresaRetirada acao={acoes.mudarEmpresa} dados={empresas} situacao={situacao} />}
         <FormularioConfirmado
           acao={acoes.apagar}
           id="apagar-retirada"

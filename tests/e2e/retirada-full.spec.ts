@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { criarRetirada } from '../../src/modules/retiradas/retiradas';
 import { criarProdutoTeste, empresaPadraoTeste } from '../helpers/fabricas';
-import { abrirHistorico, abrirMenuAcoes, abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirHistorico, abrirMenuAcoes, abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail, abrirRetiradaNaEmpresa } from './apoio';
 import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -41,6 +41,7 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
   await semRolagemLateral(page);
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await botaoFull.click();
+  await abrirRetiradaNaEmpresa(page);
 
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const codigo = page.url().split('/').pop()!;

@@ -3,6 +3,28 @@ import { ROTULO_DESTINO, ROTULO_MOTIVO, type DestinoItem, type MotivoItem } from
 import { ehTipoEvidencia, ROTULO_EVIDENCIA } from '@/modules/midia/dominio';
 import { ROTULO_SITUACAO_RETIRADA, SITUACOES_RETIRADA, type SituacaoRetirada } from './dominio';
 
+/**
+ * (extra, 11/12) O rótulo dos eventos que, na retirada, não podem usar o rótulo geral: o `empresa_alterada` é o mesmo da
+ * devolução, cujo rótulo fala de "devolução". Usado pela linha do tempo e pelo histórico do fluxo antigo.
+ */
+export const ROTULOS_SO_DA_RETIRADA: Record<string, string> = {
+  empresa_alterada: 'Empresa da retirada alterada (Gestor)',
+};
+
+function nomeDaEmpresa(v: unknown): string | null {
+  if (!v || typeof v !== 'object') return null;
+  const nome = (v as { nome?: unknown }).nome;
+  return typeof nome === 'string' && nome.trim() !== '' ? nome.trim() : null;
+}
+
+/** (extra, 11/12) "Empresa mudada de IDMSHOP para GENERAL — motivo" (sem empresa antes: o balde "A classificar"). */
+function textoDaEmpresaAlterada(dados: Record<string, unknown>): string {
+  const de = nomeDaEmpresa(dados.antes) ?? 'A classificar';
+  const para = nomeDaEmpresa(dados.depois) ?? 'outra empresa';
+  const motivo = textoLivre(dados.motivo);
+  return `Empresa mudada de ${de} para ${para}${motivo ? ` — ${motivo}` : ''}`;
+}
+
 type EstadoDestino = { destino?: DestinoItem | null; motivo?: MotivoItem | null; observacao?: string | null };
 
 function texto(e: EstadoDestino | undefined): string {
@@ -17,6 +39,7 @@ function texto(e: EstadoDestino | undefined): string {
  */
 export function detalheDoEventoRetirada(acao: string, dados: Record<string, unknown> | null, nomeDoItem: (itemId: string) => string | null): string | null {
   if (!dados) return null;
+  if (acao === 'empresa_alterada') return textoDaEmpresaAlterada(dados);
   const nome = typeof dados.itemId === 'string' ? nomeDoItem(dados.itemId) : null;
   const com = (texto: string) => (nome ? `${nome}: ${texto}` : texto);
   // (extra, bipar pelo SKU) O produto bipado pelo SKU diz como foi lido; pelo EAN (ou evento antigo, sem o campo) não diz nada.
@@ -167,7 +190,8 @@ export function detalheDaLinhaDoTempoRetirada(
   if (ehSituacaoRetirada(e.para) && e.de !== e.para) {
     partes.push(`${ehSituacaoRetirada(e.de) ? `${ROTULO_SITUACAO_RETIRADA[e.de]} → ` : ''}${ROTULO_SITUACAO_RETIRADA[e.para]}`);
   }
-  const motivo = textoLivre(d.motivo);
+  // (extra, 11/12) No `empresa_alterada` o motivo já vem no texto da mudança.
+  const motivo = e.acao === 'empresa_alterada' ? null : textoLivre(d.motivo);
   if (motivo) partes.push(`Motivo: ${motivo}`);
   const observacao = e.acao === 'retirada_full_analise_decidida' || e.acao === 'retirada_full_analise_decisao_alterada' ? textoLivre(d.observacao) : null;
   if (observacao) partes.push(`Obs.: "${observacao}"`);

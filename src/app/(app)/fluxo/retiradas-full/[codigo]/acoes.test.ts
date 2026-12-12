@@ -17,7 +17,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
-vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => ({ id: 'u1', perfil: 'OPERADOR' })) }));
+const usuarioDaVez = vi.hoisted(() => ({ perfil: 'OPERADOR' }));
+vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => ({ id: 'u1', perfil: usuarioDaVez.perfil })) }));
 vi.mock('@/modules/retiradas/retiradas', () => ({
   procurarPelaEtiquetaAmarela: mocks.procurar,
   darChegadaPelaEtiquetaAmarela: mocks.darChegada,
@@ -154,6 +155,19 @@ describe('etiqueta amarela pelo pedido do ML (extra, 08/12)', () => {
     });
     mocks.procurar.mockResolvedValueOnce({ tipo: 'ml_indisponivel', pedido: PEDIDO_ML });
     expect(await procurarEtiquetaAmarelaAcao('r1', PEDIDO_ML)).toEqual({ tipo: 'erro', mensagem: 'O Mercado Livre não respondeu agora. Tente de novo em 1 minuto.' });
+  });
+
+  it('(extra, 11/12) procurar: o pedido é de outra empresa que a pessoa acessa; só o Gestor ganha o atalho do "Mudar de empresa"', async () => {
+    const dona = { id: 'g', nome: 'GENERAL', codigoSacola: 'IDMS' };
+    const mensagem = `O pedido ${PEDIDO_ML} é da empresa GENERAL, não da IDMSHOP. Peça ao Gestor para mudar a empresa desta retirada (Corrigir › Mudar de empresa).`;
+    mocks.procurar.mockResolvedValue({ tipo: 'pedido_de_outra_empresa', pedido: PEDIDO_ML, empresa: 'IDMSHOP', dona });
+    expect(await procurarEtiquetaAmarelaAcao('r1', PEDIDO_ML)).toEqual({ tipo: 'outra_empresa_ml', mensagem, dona: 'GENERAL', podeMudar: false });
+    usuarioDaVez.perfil = 'GESTOR';
+    try {
+      expect(await procurarEtiquetaAmarelaAcao('r1', PEDIDO_ML)).toEqual({ tipo: 'outra_empresa_ml', mensagem, dona: 'GENERAL', podeMudar: true });
+    } finally {
+      usuarioDaVez.perfil = 'OPERADOR';
+    }
   });
 
   it('"Criar a devolução e dar chegada": só a retirada e o número vão ao serviço; a chegada vem marcada como criada', async () => {

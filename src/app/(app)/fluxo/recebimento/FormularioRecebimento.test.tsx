@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   pontoFino: true,
 }));
 vi.mock('./acoes', () => ({ registrarChegadaAcao: mocks.registrar, descricaoDoEanAcao: mocks.descricaoDoEan }));
-vi.mock('../retiradas-full/acoes', () => ({ criarRetiradaAcao: mocks.criarRetirada }));
+vi.mock('../retiradas-full/acoes', () => ({ criarRetiradaAcao: mocks.criarRetirada, procurarEmpresaPeloPedidoAcao: vi.fn() }));
 vi.mock('../conferencia/acoes', () => ({ abrirConferenciaAcao: mocks.abrirConferencia }));
 vi.mock('../../empresa/acoes', () => ({ trocarEmpresaAcao: vi.fn() }));
 vi.mock('@/components/leitor/useLeitorCamera', () => ({
@@ -82,6 +82,17 @@ async function lerPeloCampo(codigo: string) {
 /** Espera a trava do toque duplo (0,7 s) dos botões que acabaram de aparecer. */
 function passarTrava() {
   act(() => vi.advanceTimersByTime(TRAVA_TOQUE_DUPLO_MS));
+}
+
+/** (extra, 11/12) Uma empresa só: o "De qual empresa é esta sacola?" já vem com ela, e a retirada nasce no "Abrir retirada na X". */
+const UMA = { id: '33333333-3333-4333-8333-333333333333', nome: 'Empresa Única', codigoSacola: null };
+
+/** (extra, 11/12) "É retirada do Full" abre a escolha da empresa; "Abrir retirada na X" cria (cada botão vale 0,7 s depois de aparecer). */
+async function abrirRetiradaNa(nome: string) {
+  passarTrava();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'É retirada do Full' })));
+  passarTrava();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: `Abrir retirada na ${nome}` })));
 }
 
 const SEM_PRODUTOS = 'Registrar sem informar produtos (o Gestor liga depois)';
@@ -239,18 +250,36 @@ describe('"De onde veio este pacote?" (código desconhecido, E29)', () => {
     expect(screen.queryByText('Rastreio não encontrado')).toBeNull();
   });
 
-  it('"É retirada do Full" abre a retirada com o código lido', async () => {
+  it('"É retirada do Full" pergunta a empresa e abre a retirada com o código lido e a empresa dita (extra, 11/12)', async () => {
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
-    render(<FormularioRecebimento />);
+    render(<FormularioRecebimento empresaId={UMA.id} empresas={[UMA]} />);
     await lerPeloCampo('48609944489');
     const full = screen.getByRole('button', { name: 'É retirada do Full' });
     await act(async () => fireEvent.click(full));
-    expect(mocks.criarRetirada).not.toHaveBeenCalled(); // toque duplo
+    expect(screen.queryByTestId('empresa-da-retirada')).toBeNull(); // toque duplo
     passarTrava();
     await act(async () => fireEvent.click(full));
+    expect(screen.getByRole('heading', { name: 'De qual empresa é esta sacola?' })).toBeTruthy();
+    expect(screen.getByTestId('empresa-da-retirada-escolhida').textContent).toContain('Empresa Única');
+    const abrir = screen.getByRole('button', { name: 'Abrir retirada na Empresa Única' });
+    await act(async () => fireEvent.click(abrir));
+    expect(mocks.criarRetirada).not.toHaveBeenCalled(); // toque duplo no botão novo
+    passarTrava();
+    await act(async () => fireEvent.click(abrir));
     expect(mocks.criarRetirada).toHaveBeenCalledTimes(1);
-    expect(campos(mocks.criarRetirada.mock.calls[0][1] as FormData)).toEqual({ codigoEtiqueta: '48609944489' });
+    expect(campos(mocks.criarRetirada.mock.calls[0][1] as FormData)).toEqual({ codigoEtiqueta: '48609944489', empresaId: UMA.id });
     expect(mocks.registrar).toHaveBeenCalledTimes(1);
+  });
+
+  it('(extra, 11/12) "Não é retirada do Full" volta aos dois botões', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
+    render(<FormularioRecebimento empresaId={UMA.id} empresas={[UMA]} />);
+    await lerPeloCampo('48609944489');
+    passarTrava();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'É retirada do Full' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Não é retirada do Full' }));
+    expect(screen.getByRole('button', { name: 'Devolução de cliente' })).toBeTruthy();
+    expect(screen.queryByTestId('empresa-da-retirada')).toBeNull();
   });
 
   it('(E31) "Devolução de cliente" não registra nada: abre a escolha do marketplace (toque duplo travado), com o Voltar', async () => {
@@ -413,15 +442,17 @@ describe('(extra, revisão da E29) "De onde veio este pacote?"', () => {
     // seguintes do React (os outros testes do arquivo).
     let resolver!: (valor: { erro: string | null }) => void;
     mocks.criarRetirada.mockImplementation(() => new Promise((r) => (resolver = r)));
-    render(<FormularioRecebimento />);
+    render(<FormularioRecebimento empresaId={UMA.id} empresas={[UMA]} />);
     await lerPeloCampo('48609944489');
-    passarTrava();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'É retirada do Full' })));
+    await abrirRetiradaNa(UMA.nome);
     expect(mocks.criarRetirada).toHaveBeenCalledTimes(1);
-    expect((screen.getByRole('button', { name: 'Devolução de cliente' }) as HTMLButtonElement).disabled).toBe(true);
+    // (extra, 11/12) Enquanto a retirada é criada, a volta aos dois botões e o "Ler outro código" ficam travados.
+    expect((screen.getByRole('button', { name: 'Não é retirada do Full' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Ler outro código (extra)' }) as HTMLButtonElement).disabled).toBe(true);
-    // Com erro, a retirada libera de novo a outra escolha.
+    // Com erro, a retirada libera de novo a outra escolha (e a mensagem aparece).
     await act(async () => resolver({ erro: 'Código da etiqueta longo demais.' }));
+    expect(screen.getByRole('alert').textContent).toBe('Código da etiqueta longo demais.');
+    fireEvent.click(screen.getByRole('button', { name: 'Não é retirada do Full' }));
     expect((screen.getByRole('button', { name: 'Devolução de cliente' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -606,11 +637,11 @@ describe('(extra, revisão da E29) "Registrar chegada" enquanto a Retirada do Fu
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
     let resolver!: (valor: { erro: string | null }) => void;
     mocks.criarRetirada.mockImplementation(() => new Promise((r) => (resolver = r)));
-    render(<FormularioRecebimento />);
+    render(<FormularioRecebimento empresaId={UMA.id} empresas={[UMA]} />);
     await lerPeloCampo('48609944489');
     passarTrava();
     expect((screen.getByRole('button', { name: 'Registrar chegada' }) as HTMLButtonElement).disabled).toBe(false);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'É retirada do Full' })));
+    await abrirRetiradaNa(UMA.nome);
     expect((screen.getByRole('button', { name: 'Registrar chegada' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText('Código de Rastreamento') as HTMLInputElement).readOnly).toBe(true);
     await act(async () => resolver({ erro: 'Código da etiqueta longo demais.' }));
@@ -738,15 +769,33 @@ describe('(E34) empresa no Recebimento', () => {
     expect(campos(mocks.registrar.mock.calls[0][1] as FormData)).toMatchObject({ rastreio: 'BR1', empresaId: EMPRESAS[0].id });
   });
 
-  it('"De qual empresa?" vem antes do marketplace, com a ativa marcada; a retirada nasce na escolhida', async () => {
+  it('"De qual empresa?" vem antes do marketplace, com a ativa marcada', async () => {
     mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
     render(<FormularioRecebimento empresaId={EMPRESAS[0].id} empresas={EMPRESAS} />);
     await lerPeloCampo('48609944489');
     const pergunta = screen.getByRole('group', { name: 'De qual empresa?' });
     expect((within(pergunta).getByRole('radio', { name: 'Empresa A' }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(within(pergunta).getByRole('radio', { name: 'Empresa B' }));
+  });
+
+  it('(extra, 11/12) a retirada não usa a ativa nem o "De qual empresa?": nasce na empresa do código da sacola', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: '48609944489' }];
+    const comSacola = [
+      { ...EMPRESAS[0], codigoSacola: 'JK' },
+      { ...EMPRESAS[1], codigoSacola: 'IDMS' },
+    ];
+    render(<FormularioRecebimento empresaId={EMPRESAS[0].id} empresas={comSacola} />);
+    await lerPeloCampo('48609944489');
     passarTrava();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'É retirada do Full' })));
+    expect(screen.queryByRole('group', { name: 'De qual empresa?' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Abrir retirada/ })).toBeNull(); // nada escolhido ainda
+    passarTrava();
+    fireEvent.click(screen.getByRole('button', { name: 'Sem etiqueta amarela' }));
+    passarTrava();
+    fireEvent.click(screen.getByRole('button', { name: 'IDMS' }));
+    expect(screen.getByTestId('empresa-da-retirada-escolhida').textContent).toContain('Empresa B');
+    passarTrava();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Abrir retirada na Empresa B' })));
     expect(campos(mocks.criarRetirada.mock.calls[0][1] as FormData)).toEqual({ codigoEtiqueta: '48609944489', empresaId: EMPRESAS[1].id });
   });
 

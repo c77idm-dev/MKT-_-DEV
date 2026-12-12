@@ -41,7 +41,9 @@ import {
 import { contarChegadasEtiquetaAmarela } from './consultas';
 import { ErroRetirada } from './erros';
 import { finalizarRetirada } from './guardar';
-import { dadosDaDevolucaoDoPedido, lerPedidoNoML, type LeituraPedidoML } from './pedido-ml';
+import type { EmpresaDaRetiradaNova } from './empresa-da-sacola';
+import { donaDoPedidoEntreAsOutras } from './empresa-pelo-pedido';
+import { dadosDaDevolucaoDoPedido, lerPedidoNoML, pedidoInteiroDoCodigo, type LeituraPedidoML } from './pedido-ml';
 import { exigirTransicaoRetirada } from './transicoes';
 
 /** (extra, E35, R2) Cada caminho recusa o fluxo que não é o dele, com a mensagem pronta para a tela. */
@@ -140,15 +142,33 @@ export type ResultadoEtiquetaAmarelaML =
   | ResultadoRecebimento
   | { tipo: 'pedido_no_ml'; codigoLido: string; venda: VendaML }
   | { tipo: 'pedido_fora_da_conta'; pedido: string; empresa: string }
+  /**
+   * (extra, 11/12) O pedido não é da conta da empresa da retirada, mas é de outra empresa que a pessoa acessa: a retirada foi
+   * aberta na empresa errada (o Gestor muda a empresa dela no Corrigir).
+   */
+  | { tipo: 'pedido_de_outra_empresa'; pedido: string; empresa: string; dona: EmpresaDaRetiradaNova }
   | { tipo: 'ml_indisponivel'; pedido: string };
 
-/** (extra, 08/12) A leitura no ML que não achou a venda, como resposta; sem conta do ML, a "não encontrada" de antes. */
-function semVendaNoML(leitura: Exclude<LeituraPedidoML, { tipo: 'achado' }>, codigo: string): ResultadoEtiquetaAmarelaML {
+/**
+ * (extra, 08/12) A leitura no ML que não achou a venda, como resposta; sem conta do ML, a "não encontrada" de antes.
+ * (extra, 11/12) O pedido que não é da conta da empresa da retirada é procurado nas outras empresas que a pessoa acessa: a
+ * resposta diz de quem é.
+ */
+async function semVendaNoML(
+  db: DbOuTx,
+  usuario: UsuarioSessao,
+  empresaId: string,
+  leitura: Exclude<LeituraPedidoML, { tipo: 'achado' }>,
+  codigo: string,
+): Promise<ResultadoEtiquetaAmarelaML> {
   switch (leitura.tipo) {
     case 'sem_conta':
       return { tipo: 'nao_encontrada', rastreio: codigo };
-    case 'fora_da_conta':
+    case 'fora_da_conta': {
+      const dona = await donaDoPedidoEntreAsOutras(db, usuario, pedidoInteiroDoCodigo(codigo), empresaId);
+      if (dona) return { tipo: 'pedido_de_outra_empresa', pedido: pedidoInteiroDoCodigo(codigo), empresa: leitura.empresa, dona };
       return { tipo: 'pedido_fora_da_conta', pedido: codigo, empresa: leitura.empresa };
+    }
     case 'indisponivel':
       return { tipo: 'ml_indisponivel', pedido: codigo };
   }
@@ -168,7 +188,7 @@ export async function procurarPelaEtiquetaAmarela(db: DbOuTx, retiradaId: string
   const r = await procurarPeloPedidoML(db, numeroBruto, usuario, empresaId ? { ativaId: empresaId } : undefined);
   if (r.tipo !== 'nao_encontrada' || !empresaId) return r;
   const leitura = await lerPedidoNoML(db, empresaId, r.rastreio);
-  return leitura.tipo === 'achado' ? { tipo: 'pedido_no_ml', codigoLido: r.rastreio, venda: leitura.venda } : semVendaNoML(leitura, r.rastreio);
+  return leitura.tipo === 'achado' ? { tipo: 'pedido_no_ml', codigoLido: r.rastreio, venda: leitura.venda } : semVendaNoML(db, usuario, empresaId, leitura, r.rastreio);
 }
 
 /**
@@ -198,7 +218,7 @@ export async function criarPeloPedidoMLEDarChegada(
   const { empresaId } = await travarAberta(db, retiradaId, usuario, false);
   if (!empresaId) return { tipo: 'nao_encontrada', rastreio: codigo };
   const leitura = await lerPedidoNoML(db, empresaId, codigo);
-  if (leitura.tipo !== 'achado') return semVendaNoML(leitura, codigo);
+  if (leitura.tipo !== 'achado') return semVendaNoML(db, usuario, empresaId, leitura, codigo);
   const { venda } = leitura;
   const dados = dadosDaDevolucaoDoPedido(venda);
   return db.transaction(async (tx): Promise<ResultadoEtiquetaAmarelaML> => {
