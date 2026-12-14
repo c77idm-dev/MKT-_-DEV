@@ -199,6 +199,19 @@ export const esquemaMensagemReclamacao = z.looseObject({
   message_moderation: z.unknown().optional(),
 });
 
+/**
+ * (extra, 14/12) Caminho 16, o chat do pós-venda: o ML devolve `{ paging, messages: [...] }`; aceita também `data` ou a lista
+ * solta. Cada mensagem é lida à parte (mensagensDoChatPosVenda).
+ */
+/** (extra, 14/12) Só o `pack_id` do pedido (o chat do pós-venda é por pacote; sem pacote, o id do próprio pedido). */
+export const esquemaPacoteDoPedido = z.looseObject({ pack_id: idOuNulo.optional().catch(null) });
+
+export const esquemaChatPosVenda = z.union([
+  z.array(z.unknown()),
+  z.looseObject({ messages: z.array(z.unknown()) }).transform((v) => v.messages),
+  z.looseObject({ data: z.array(z.unknown()) }).transform((v) => v.data),
+]);
+
 export const esquemaMotivos = z.array(z.looseObject({ id: z.string() }));
 export const esquemaArquivoEnviado = z.looseObject({ file_name: z.string().min(1) });
 export const esquemaNotaVenda = z.looseObject({ id });

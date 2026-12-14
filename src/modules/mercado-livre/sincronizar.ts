@@ -174,6 +174,11 @@ async function gravarReclamacao(tx: DbOuTx, dados: DadosDevolucaoML, devolucaoId
     dinheiro: x.dinheiro,
     // (extra, 11/12) Null = não lidas nesta vez: o conflito mantém as de antes.
     mensagensComprador: dados.mensagensComprador ?? null,
+    // (extra, 14/12) Lidas (com a mediação do ML): a releitura das reclamações não as lê de novo.
+    ...(dados.mensagensComprador != null ? { mensagensLidasEm: agora } : {}),
+    // (extra, 14/12) O chat do pós-venda (caminho 16): null = não lido nesta vez, o conflito mantém o de antes.
+    chatPosVenda: dados.chatPosVenda ?? null,
+    ...(dados.chatPosVenda != null ? { chatPosVendaLidoEm: agora } : {}),
     // (extra, 14/12) O pedido da reclamação (item da Retirada do Full). Lida por um conector que diz o pedido, a reclamação fica
     // marcada como lida (a busca das antigas não a relê); null não apaga o pedido já conhecido.
     pedidoId: dados.pedidoId ?? null,
@@ -200,6 +205,9 @@ async function gravarReclamacao(tx: DbOuTx, dados: DadosDevolucaoML, devolucaoId
         triagemEtapa: sql`coalesce(excluded."triagem_etapa", ${reclamacoesMl.triagemEtapa})`,
         dinheiro: sql`coalesce(excluded."dinheiro", ${reclamacoesMl.dinheiro})`,
         mensagensComprador: sql`coalesce(excluded."mensagens_comprador", ${reclamacoesMl.mensagensComprador})`,
+        mensagensLidasEm: sql`coalesce(excluded."mensagens_lidas_em", ${reclamacoesMl.mensagensLidasEm})`,
+        chatPosVenda: sql`coalesce(excluded."chat_pos_venda", ${reclamacoesMl.chatPosVenda})`,
+        chatPosVendaLidoEm: sql`coalesce(excluded."chat_pos_venda_lido_em", ${reclamacoesMl.chatPosVendaLidoEm})`,
         pedidoId: sql`coalesce(excluded."pedido_id", ${reclamacoesMl.pedidoId})`,
         pedidoLidoEm: sql`coalesce(excluded."pedido_lido_em", ${reclamacoesMl.pedidoLidoEm})`,
       },

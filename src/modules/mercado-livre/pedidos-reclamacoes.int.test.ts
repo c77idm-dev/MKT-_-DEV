@@ -48,7 +48,11 @@ async function reclamacao(claimId: string) {
 }
 
 /** Uma reclamação antiga (gravada antes da coluna): sem pedido e sem leitura. */
-async function antiga(claimId: string, p: { conta?: string | null; pedidoId?: string | null; lida?: boolean; atualizada?: Date; motivoId?: string; mensagem?: string; devolucaoId?: string } = {}) {
+/** `mensagensLidas: false`: (extra, 14/12) as mensagens ainda sem a leitura nova (com a mediação); por padrão já lidas. */
+async function antiga(
+  claimId: string,
+  p: { conta?: string | null; pedidoId?: string | null; lida?: boolean; atualizada?: Date; motivoId?: string; mensagem?: string; devolucaoId?: string; mensagensLidas?: boolean } = {},
+) {
   await db.insert(reclamacoesMl).values({
     claimId,
     conta: p.conta === undefined ? CONTA : p.conta,
@@ -59,6 +63,7 @@ async function antiga(claimId: string, p: { conta?: string | null; pedidoId?: st
     motivoId: p.motivoId ?? null,
     devolucaoId: p.devolucaoId ?? null,
     mensagensComprador: p.mensagem ? [{ texto: p.mensagem, enviadaEm: '2026-12-01T10:00:00.000Z' }] : null,
+    mensagensLidasEm: p.mensagensLidas === false ? null : AGORA,
   });
 }
 
@@ -89,7 +94,7 @@ describe('ml.pedidos-reclamacoes: a busca das reclamações antigas', () => {
     conector.pedidosDasReclamacoes.set('A2', null);
 
     const r = await procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera });
-    expect(r).toEqual({ lidas: 2, comPedido: 1, semPedido: 1, parada: 'fim' });
+    expect(r).toEqual({ lidas: 2, comPedido: 1, semPedido: 1, mensagens: 0, parada: 'fim' });
     expect(conector.consultasPedido.sort()).toEqual(['A1', 'A2']);
     expect(await reclamacao('A1')).toMatchObject({ pedidoId: P1, pedidoLidoEm: AGORA });
     expect(await reclamacao('A2')).toMatchObject({ pedidoId: null, pedidoLidoEm: AGORA });
@@ -97,7 +102,7 @@ describe('ml.pedidos-reclamacoes: a busca das reclamações antigas', () => {
 
     // De novo: nada a ler.
     const again = await procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera });
-    expect(again).toEqual({ lidas: 0, comPedido: 0, semPedido: 0, parada: 'fim' });
+    expect(again).toEqual({ lidas: 0, comPedido: 0, semPedido: 0, mensagens: 0, parada: 'fim' });
     expect(conector.consultasPedido).toHaveLength(2);
   });
 
@@ -129,7 +134,7 @@ describe('ml.pedidos-reclamacoes: a busca das reclamações antigas', () => {
     conector.falhasNoPedido.delete('FALHA');
     conector.pedidosDasReclamacoes.set('FALHA', null);
     const r = await procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera });
-    expect(r).toEqual({ lidas: 2, comPedido: 1, semPedido: 1, parada: 'fim' });
+    expect(r).toEqual({ lidas: 2, comPedido: 1, semPedido: 1, mensagens: 0, parada: 'fim' });
     expect(conector.consultasPedido.slice(3)).toEqual(['FALHA', 'VELHA']);
     expect(await reclamacao('VELHA')).toMatchObject({ pedidoId: P2 });
   });
@@ -178,6 +183,89 @@ describe('ml.pedidos-reclamacoes: a busca das reclamações antigas', () => {
   });
 });
 
+describe('(extra, 14/12) ml.pedidos-reclamacoes: as mensagens com a mediação do ML e o texto do motivo', () => {
+  const MEDIACAO = 'Olá! O comprador nos informou que a máquina do kit não funciona.';
+
+  it('relê as mensagens não lidas (também as do formato antigo), com o papel; a já lida não é pedida de novo', async () => {
+    await antiga('NUNCA', { pedidoId: P1, lida: true, mensagensLidas: false });
+    await antiga('ANTIGA', { pedidoId: P2, lida: true, mensagensLidas: false, mensagem: 'só do comprador' });
+    await antiga('JA-LIDA', { pedidoId: P2, lida: true, mensagem: 'já lida' });
+    const conector = new ConectorMLMemoria();
+    conector.mensagens.set('NUNCA', [{ texto: MEDIACAO, enviadaEm: '2026-12-01T12:00:00.000Z', papel: 'mediador' }]);
+    conector.mensagens.set('ANTIGA', [
+      { texto: 'só do comprador', enviadaEm: '2026-12-01T10:00:00.000Z', papel: 'comprador' },
+      { texto: 'Mediação.', enviadaEm: '2026-12-01T11:00:00.000Z', papel: 'mediador' },
+    ]);
+
+    const r = await procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera });
+    expect(r).toEqual({ lidas: 0, comPedido: 0, semPedido: 0, mensagens: 2, parada: 'fim' });
+    expect(conector.consultasPedido).toEqual([]);
+    expect(conector.consultasMensagens.sort()).toEqual(['ANTIGA', 'NUNCA']);
+    expect(await reclamacao('NUNCA')).toMatchObject({ mensagensLidasEm: AGORA, mensagensComprador: [{ texto: MEDIACAO, papel: 'mediador' }] });
+    expect((await reclamacao('ANTIGA')).mensagensComprador).toHaveLength(2);
+    expect(await reclamacao('JA-LIDA')).toMatchObject({ mensagensComprador: [{ texto: 'já lida' }] });
+
+    expect(await procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera })).toMatchObject({ mensagens: 0 });
+    expect(conector.consultasMensagens).toHaveLength(2);
+  });
+
+  it('pedido e mensagens que faltam na mesma reclamação: as duas leituras', async () => {
+    await antiga('A1', { mensagensLidas: false });
+    const conector = new ConectorMLMemoria();
+    conector.pedidosDasReclamacoes.set('A1', P1);
+    expect(await procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera })).toEqual({ lidas: 1, comPedido: 1, semPedido: 0, mensagens: 1, parada: 'fim' });
+    expect(await reclamacao('A1')).toMatchObject({ pedidoId: P1, pedidoLidoEm: AGORA, mensagensLidasEm: AGORA, mensagensComprador: [] });
+  });
+
+  it('404 marca como lida sem apagar o que estava gravado; a rota sem o caminho 15 deixa as mensagens e segue com os pedidos', async () => {
+    await antiga('SUMIU', { pedidoId: P1, lida: true, mensagensLidas: false, mensagem: 'guardada', atualizada: new Date('2026-12-10T00:00:00Z') });
+    await antiga('SEM-ROTA', { pedidoId: P2, lida: true, mensagensLidas: false, atualizada: new Date('2026-12-09T00:00:00Z') });
+    await antiga('SO-PEDIDO', { mensagensLidas: false, atualizada: new Date('2026-12-08T00:00:00Z') });
+    const conector = new ConectorMLMemoria();
+    conector.falhasNasMensagensDe.set('SUMIU', new ErroML(404, '{"message":"not_found"}', '/post-purchase/v1/claims/SUMIU/messages'));
+    conector.falhasNasMensagensDe.set('SEM-ROTA', new ErroBitbrain(403, 'caminho', CONTA, '/post-purchase/v1/claims/SEM-ROTA/messages'));
+    conector.pedidosDasReclamacoes.set('SO-PEDIDO', P1);
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const r = await procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera });
+    expect(r).toEqual({ lidas: 1, comPedido: 1, semPedido: 0, mensagens: 1, parada: 'fim' });
+    expect(await reclamacao('SUMIU')).toMatchObject({ mensagensLidasEm: AGORA, mensagensComprador: [{ texto: 'guardada' }] });
+    expect(await reclamacao('SEM-ROTA')).toMatchObject({ mensagensLidasEm: null });
+    // Depois do 403 do caminho, a conta não pede mais mensagens neste lote; o pedido que faltava foi lido.
+    expect(conector.consultasMensagens).toEqual(['SUMIU', 'SEM-ROTA']);
+    expect(await reclamacao('SO-PEDIDO')).toMatchObject({ pedidoId: P1, mensagensLidasEm: null });
+    erro.mockRestore();
+  });
+
+  it('5xx nas mensagens lança (a tarefa tenta de novo) e guarda o que já leu', async () => {
+    await antiga('OK', { pedidoId: P1, lida: true, mensagensLidas: false, atualizada: new Date('2026-12-10T00:00:00Z') });
+    await antiga('FORA', { pedidoId: P2, lida: true, mensagensLidas: false, atualizada: new Date('2026-12-09T00:00:00Z') });
+    const conector = new ConectorMLMemoria();
+    conector.falhasNasMensagensDe.set('FORA', new ErroML(503, 'fora do ar', '/post-purchase/v1/claims/FORA/messages'));
+    await expect(procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera })).rejects.toBeInstanceOf(ErroML);
+    expect(await reclamacao('OK')).toMatchObject({ mensagensLidasEm: AGORA });
+    expect(await reclamacao('FORA')).toMatchObject({ mensagensLidasEm: null });
+  });
+
+  it('o texto do motivo fora do cache (esvaziado na 0038) é pedido uma vez por código', async () => {
+    await antiga('M1', { pedidoId: P1, lida: true, mensagensLidas: false, motivoId: 'PDD9949' });
+    await antiga('M2', { pedidoId: P2, lida: true, mensagensLidas: false, motivoId: 'PDD9949' });
+    const conector = new ConectorMLMemoria();
+    conector.motivos.set('PDD9949', 'Chegou bem — Mas o produto não funciona');
+    await procurarPedidosDasReclamacoes(db, CONTA, { agora: AGORA, conector, ...semEspera });
+    expect(conector.consultasMotivo).toEqual(['PDD9949']);
+    const [m] = await db.select().from(motivosReclamacaoMl).where(eq(motivosReclamacaoMl.id, 'PDD9949'));
+    expect(m.nome).toBe('Chegou bem — Mas o produto não funciona');
+  });
+
+  it('a varredura pede a tarefa também quando só faltam as mensagens; a tela continua dizendo só da busca dos pedidos', async () => {
+    await antiga('A1', { pedidoId: P1, lida: true, mensagensLidas: false });
+    const fila = new FilaMemoria();
+    expect(await pedirPedidosQueFaltam(db, fila, AGORA)).toEqual({ pedidas: 1 });
+    expect(await buscaDosPedidosEmAndamento(db, CONTA)).toBe(false);
+  });
+});
+
 describe('motivosDosPedidos: a reclamação pelo pedido, só da empresa', () => {
   it('a mais recente da conta da empresa, com o motivo e as mensagens; a de outra conta não aparece', async () => {
     await db.insert(motivosReclamacaoMl).values({ id: 'PDD9949', nome: 'O produto chegou com defeito', consultadoEm: AGORA });
@@ -190,7 +278,9 @@ describe('motivosDosPedidos: a reclamação pelo pedido, só da empresa', () => 
     expect(achados.get(P1)).toEqual({
       motivoReclamacao: 'O produto chegou com defeito',
       motivoAnotado: null,
-      mensagens: [{ texto: 'Não liga.', enviadaEm: '2026-12-01T10:00:00.000Z' }],
+      // A linha gravada antes do papel conta como do comprador.
+      mensagens: [{ texto: 'Não liga.', enviadaEm: '2026-12-01T10:00:00.000Z', papel: 'comprador' }],
+      chatPosVenda: [],
     });
     expect((await motivosDosPedidos(db, [P2], { conta: OUTRA, empresaId: null })).get(P2)?.mensagens[0].texto).toBe('de outra empresa');
   });

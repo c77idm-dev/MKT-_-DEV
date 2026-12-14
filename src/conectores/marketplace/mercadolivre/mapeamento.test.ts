@@ -302,6 +302,18 @@ describe('textoMotivoReclamacao (suposição A15: GET /post-purchase/v1/claims/r
     for (const ruim of [null, [], 'x', 42, { detail: 7 }]) expect(textoMotivoReclamacao(ruim)).toBeNull();
   });
 
+  it('(extra, 14/12) junta detalhe, descrição e nome quando dizem coisas diferentes, sem repetir', () => {
+    expect(textoMotivoReclamacao({ id: 'PDD9949', detail: 'Chegou bem', description: 'Mas o produto não funciona' })).toBe(
+      'Chegou bem — Mas o produto não funciona',
+    );
+    expect(textoMotivoReclamacao({ id: 'X', detail: 'Chegou bem', name: 'Chegou bem, mas não funciona' })).toBe('Chegou bem, mas não funciona');
+    expect(textoMotivoReclamacao({ id: 'X', detail: 'Produto com defeito', description: 'produto  com DEFEITO' })).toBe('Produto com defeito');
+    expect(textoMotivoReclamacao({ id: 'X', detail: 'Chegou bem', description: 'Não funciona', name: 'product_not_working' })).toBe(
+      'Chegou bem — Não funciona',
+    );
+    expect(textoMotivoReclamacao({ id: 'X', detail: 'a'.repeat(400), description: 'b'.repeat(400) })).toHaveLength(500);
+  });
+
   it('corta o texto em 500 caracteres (o mesmo limite do motivo manual e da planilha)', () => {
     expect(textoMotivoReclamacao({ detail: `  ${'a'.repeat(600)}  ` })).toBe('a'.repeat(500));
   });

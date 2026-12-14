@@ -136,6 +136,12 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
   readonly pedidosDasReclamacoes = new Map<string, string | null>();
   readonly consultasPedido: string[] = [];
   readonly falhasNoPedido = new Map<string, unknown>();
+  /** (extra, 14/12) O chat do pós-venda por pedido (sem entrada: []), as consultas feitas e a falha a lançar nelas. */
+  readonly chats = new Map<string, MensagemCompradorML[]>();
+  readonly consultasChat: string[] = [];
+  falhaNoChat: unknown = null;
+  /** (extra, 14/12) Falha das mensagens só de uma reclamação (a de `falhaNasMensagens` vale para todas). */
+  readonly falhasNasMensagensDe = new Map<string, unknown>();
 
   guardar(dados: DadosDevolucaoML): this {
     this.reclamacoes.set(dados.reclamacaoId, dados);
@@ -157,7 +163,15 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
   async obterMensagensComprador(reclamacaoId: string): Promise<MensagemCompradorML[]> {
     this.consultasMensagens.push(reclamacaoId);
     if (this.falhaNasMensagens) throw this.falhaNasMensagens;
+    const falha = this.falhasNasMensagensDe.get(reclamacaoId);
+    if (falha !== undefined) throw falha;
     return this.mensagens.get(reclamacaoId) ?? [];
+  }
+
+  async obterChatPosVenda(pedidoId: string): Promise<MensagemCompradorML[]> {
+    this.consultasChat.push(pedidoId);
+    if (this.falhaNoChat) throw this.falhaNoChat;
+    return this.chats.get(pedidoId) ?? [];
   }
 
   async obterPedidoDaReclamacao(reclamacaoId: string): Promise<string | null> {

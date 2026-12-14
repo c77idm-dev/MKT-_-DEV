@@ -125,7 +125,7 @@ describe('motivosDosItensDaRetirada', () => {
       { claimId: 'C3', conta: CONTA, sincronizadaEm: AGORA },
     ]);
     const motivos = await motivosDosItensDaRetirada(db, operador, r.id);
-    expect(motivos[com]).toEqual({ tipo: 'achado', pedido: P1, motivo: { motivoReclamacao: 'PDD9949', motivoAnotado: null, mensagens: [{ texto: 'Não liga.', enviadaEm: null }] } });
+    expect(motivos[com]).toEqual({ tipo: 'achado', pedido: P1, motivo: { motivoReclamacao: 'PDD9949', motivoAnotado: null, mensagens: [{ texto: 'Não liga.', enviadaEm: null, papel: 'comprador' }], chatPosVenda: [] } });
     expect(motivos[sem]).toEqual({ tipo: 'nao_achado', pedido: P2, buscando: true });
 
     await db.update(reclamacoesMl).set({ pedidoLidoEm: AGORA }).where(eq(reclamacoesMl.claimId, 'C3'));

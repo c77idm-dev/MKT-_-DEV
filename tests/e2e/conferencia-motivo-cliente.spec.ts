@@ -1,7 +1,7 @@
 /**
  * (extra, 11/12) O quadro "Motivo do cliente" no topo da conferência, no fluxo antigo (`npx playwright test`) e no novo
  * (`npm run test:e2e:v2`): o motivo da reclamação do ML, o anotado na devolução quando é outro, e "O que o cliente disse"
- * (as mensagens do comprador). Sem nada: "O cliente não informou o motivo.". No celular, o quadro não empurra o começo da
+ * (as mensagens do comprador e, extra de 14/12, da mediação do ML, mais o chat do pós-venda). Sem nada: "O cliente não informou o motivo.". No celular, o quadro não empurra o começo da
  * conferência para fora da primeira tela.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -67,10 +67,34 @@ test('motivo do ML, o anotado na devolução e o que o cliente disse (gravados n
   // Curtas: já abertas, em ordem, com a data curta.
   const lista = q.getByRole('list', { name: 'Mensagens do cliente na reclamação do ML' });
   await expect(lista).toBeVisible();
-  await expect(lista.getByRole('listitem')).toHaveText(['09/12Não carrega de jeito nenhum.', '10/12Testei com outro cabo e também não.']);
+  // A mensagem gravada antes do papel (14/12) conta como do cliente.
+  await expect(lista.getByRole('listitem')).toHaveText(['Cliente09/12Não carrega de jeito nenhum.', 'Cliente10/12Testei com outro cabo e também não.']);
   // Recolhível.
   await q.getByText('O que o cliente disse (2 mensagens)').click();
   await expect(lista).toBeHidden();
+  await comecoNaPrimeiraTela(page);
+  await semRolagemLateral(page);
+});
+
+test('(extra, 14/12) caso real: só a mediação do ML escreveu na reclamação; o texto dela aparece com "Mediação do ML"', async ({ page }) => {
+  const d = await prepararConferencia({ emConferenciaCom: 'operador', daChave: true });
+  const queixa = 'Olá! O comprador nos informou que a máquina do kit não funciona. Vamos analisar o caso.';
+  await comBanco(async (db) => {
+    await db.insert(reclamacoesMl).values({
+      claimId: codigoUnico('9'),
+      devolucaoId: d.id,
+      sincronizadaEm: new Date(),
+      mensagensComprador: [{ texto: queixa, enviadaEm: '2026-12-01T12:00:00.000Z', papel: 'mediador' }],
+      mensagensLidasEm: new Date(),
+    });
+  });
+  await abrirConferencia(page, d.codigo);
+  const q = quadro(page);
+  await expect(q).not.toContainText('O cliente não informou o motivo.');
+  await expect(q).toContainText('O que o cliente e a mediação do ML disseram (1 mensagem)');
+  const lista = q.getByRole('list', { name: 'Mensagens do cliente e da mediação na reclamação do ML' });
+  await expect(lista).toBeVisible();
+  await expect(lista.getByRole('listitem')).toHaveText([`Mediação do ML01/12${queixa}`]);
   await comecoNaPrimeiraTela(page);
   await semRolagemLateral(page);
 });
@@ -95,21 +119,35 @@ test.describe('com o ML falso (aviso → worker → conferência)', () => {
     await expect(q).toContainText('Comprador se arrependeu');
     // O motivo do ML já é o "Motivo do cliente" da devolução: não aparece duas vezes.
     await expect(q).not.toContainText('Anotado na devolução');
-    const lista = q.getByRole('list', { name: 'Mensagens do cliente na reclamação do ML' });
+    // (extra, 14/12) O comprador e a mediação do ML, cada um com o rótulo; nem a resposta da loja, nem o anexo.
+    // Três mensagens: o grupo vem recolhido; tocar abre.
+    await q.getByText('O que o cliente e a mediação do ML disseram (3 mensagens)').click();
+    const lista = q.getByRole('list', { name: 'Mensagens do cliente e da mediação na reclamação do ML' });
     await expect(lista.getByRole('listitem')).toHaveText([
-      '17/11O fone liga, mas o lado esquerdo não sai som nenhum.',
-      '18/11Já tentei carregar de novo e continua sem som do lado esquerdo.',
+      'Cliente17/11O fone liga, mas o lado esquerdo não sai som nenhum.',
+      'Mediação do ML17/11Mensagem do Mercado Livre para as duas partes.',
+      'Cliente18/11Já tentei carregar de novo e continua sem som do lado esquerdo.',
     ]);
-    // Só o comprador: nem a resposta da loja, nem o mediador, nem o anexo.
     await expect(q).not.toContainText('Pode devolver pela etiqueta');
-    await expect(q).not.toContainText('Mensagem do Mercado Livre');
     await expect(q).not.toContainText('foto-fone');
+    // (extra, 14/12) O chat do pós-venda do pedido, em grupo separado: só o cliente, sem a loja e sem a barrada pela moderação.
+    // Com as mensagens da reclamação, o chat vem recolhido; tocar abre.
+    await q.getByText('Chat do pós-venda (2 mensagens)').click();
+    const chat = q.getByRole('list', { name: 'Mensagens do cliente no chat do pós-venda' });
+    await expect(chat.getByRole('listitem')).toHaveCount(2);
+    await expect(chat).toContainText('a máquina chegou mas não liga');
+    await expect(q).not.toContainText('Pode mandar uma foto');
+    await expect(q).not.toContainText('barrada pela moderação');
+    // Fechados de novo, o começo da conferência volta à primeira tela.
+    await q.getByText('Chat do pós-venda (2 mensagens)').click();
+    await q.getByText('O que o cliente e a mediação do ML disseram (3 mensagens)').click();
+    await expect(lista).toBeHidden();
     await comecoNaPrimeiraTela(page);
     await semRolagemLateral(page);
 
     // No detalhe da devolução, perto do "Motivo do cliente", recolhido.
     await page.goto(`/fluxo/devolucoes/${codigo}`);
-    const resumo = page.getByText('Ver as 2 mensagens do cliente na reclamação');
+    const resumo = page.getByText('Ver as 3 mensagens do cliente e da mediação na reclamação');
     await expect(resumo).toBeVisible();
     await resumo.click();
     await expect(page.getByText('O fone liga, mas o lado esquerdo não sai som nenhum.')).toBeVisible();

@@ -14,28 +14,59 @@ function dataCurta(iso: string | null): string | null {
   return Number.isNaN(data.getTime()) ? null : formatarDiaMes(data);
 }
 
+/** (extra, 14/12) Quem escreveu: o comprador ou a mediação do ML. A mensagem gravada antes do papel é do comprador. */
+export const ROTULO_PAPEL = { comprador: 'Cliente', mediador: 'Mediação do ML' } as const;
+
+function quantas(n: number): string {
+  return `${n} ${n === 1 ? 'mensagem' : 'mensagens'}`;
+}
+
+/** O título padrão do grupo das mensagens da reclamação: com a mediação do ML, diz isso. */
+export function resumoDaReclamacao(mensagens: MensagemCompradorML[]): string {
+  const comMediacao = mensagens.some((m) => m.papel === 'mediador');
+  return `${comMediacao ? 'O que o cliente e a mediação do ML disseram' : 'O que o cliente disse'} (${quantas(mensagens.length)})`;
+}
+
 /**
- * (extra, 11/12) "O que o cliente disse": as mensagens do comprador na reclamação do ML, em ordem, com a data curta. Só o
- * texto (sem nome, telefone, endereço nem anexos). Recolhível; aberto quando é curto. Sem mensagens, nada.
+ * (extra, 11/12) "O que o cliente disse": as mensagens da reclamação do ML, em ordem, com a data curta e (extra, 14/12) quem
+ * escreveu: "Cliente" ou "Mediação do ML" (a primeira da mediação repete a queixa do cliente). Só o texto (sem nome,
+ * telefone, endereço nem anexos). Recolhível; aberto quando é curto. Sem mensagens, nada. O mesmo grupo mostra o chat do
+ * pós-venda (outro `resumo` e outro `rotuloLista`).
  */
-export function MensagensDoCliente({ mensagens, abrir, resumo }: { mensagens: MensagemCompradorML[]; abrir?: boolean; resumo?: string }) {
+export function MensagensDoCliente({
+  mensagens,
+  abrir,
+  resumo,
+  rotuloLista,
+}: {
+  mensagens: MensagemCompradorML[];
+  abrir?: boolean;
+  resumo?: string;
+  rotuloLista?: string;
+}) {
   if (mensagens.length === 0) return null;
   const curtas = mensagens.length <= LIMITE_ABERTO_MENSAGENS && mensagens.reduce((n, m) => n + m.texto.length, 0) <= LIMITE_ABERTO_CARACTERES;
+  const comMediacao = mensagens.some((m) => m.papel === 'mediador');
   return (
     <details open={abrir ?? curtas} className="group">
       <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-texto">
         <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">
           ›
         </span>
-        {resumo ?? `O que o cliente disse (${mensagens.length} ${mensagens.length === 1 ? 'mensagem' : 'mensagens'})`}
+        {resumo ?? resumoDaReclamacao(mensagens)}
       </summary>
-      <ol className="flex max-h-64 flex-col gap-2 overflow-y-auto pb-1" aria-label="Mensagens do cliente na reclamação do ML">
+      <ol
+        className="flex max-h-64 flex-col gap-2 overflow-y-auto pb-1"
+        aria-label={rotuloLista ?? (comMediacao ? 'Mensagens do cliente e da mediação na reclamação do ML' : 'Mensagens do cliente na reclamação do ML')}
+      >
         {mensagens.map((m, i) => {
           const data = dataCurta(m.enviadaEm);
+          const mediacao = m.papel === 'mediador';
           return (
-            <li key={i} className="rounded-lg bg-superficie px-3 py-2">
+            <li key={i} className={`rounded-lg px-3 py-2 ${mediacao ? 'bg-info-suave' : 'bg-superficie'}`}>
+              <span className={`mr-2 text-xs font-bold ${mediacao ? 'text-info' : 'text-texto'}`}>{mediacao ? ROTULO_PAPEL.mediador : ROTULO_PAPEL.comprador}</span>
               {data && <span className="mr-2 font-mono text-xs text-texto-2">{data}</span>}
-              <span className="whitespace-pre-line break-words">{m.texto}</span>
+              <span className="block whitespace-pre-line break-words">{m.texto}</span>
             </li>
           );
         })}
@@ -44,10 +75,23 @@ export function MensagensDoCliente({ mensagens, abrir, resumo }: { mensagens: Me
   );
 }
 
+/** (extra, 14/12) O chat do pós-venda do pedido (só o que o cliente escreveu), no mesmo quadro, em grupo separado. */
+export function ChatPosVendaDoCliente({ mensagens, abrir }: { mensagens: MensagemCompradorML[]; abrir?: boolean }) {
+  return (
+    <MensagensDoCliente
+      mensagens={mensagens}
+      abrir={abrir}
+      resumo={`Chat do pós-venda (${quantas(mensagens.length)})`}
+      rotuloLista="Mensagens do cliente no chat do pós-venda"
+    />
+  );
+}
+
 /**
  * (extra, 11/12) Quadro "Motivo do cliente" no topo da conferência (fluxo antigo e novo): o defeito que o cliente relatou,
  * para o Operador testar o que ele reclamou. O motivo da reclamação do ML em destaque; o "Motivo do cliente" anotado na
- * devolução só quando diz outra coisa; embaixo, recolhível, o que o cliente escreveu. Compacto, para caber no celular.
+ * devolução só quando diz outra coisa; embaixo, recolhível, o que o cliente (e a mediação do ML) escreveu na reclamação e, em
+ * grupo separado (extra, 14/12), o que ele escreveu no chat do pós-venda. Compacto, para caber no celular.
  */
 export function QuadroMotivoCliente({
   motivo,
@@ -63,7 +107,8 @@ export function QuadroMotivoCliente({
   nivel?: 2 | 4;
 }) {
   const { motivoReclamacao, motivoAnotado, mensagens } = motivo;
-  const vazio = !motivoReclamacao && !motivoAnotado && mensagens.length === 0;
+  const chatPosVenda = motivo.chatPosVenda ?? [];
+  const vazio = !motivoReclamacao && !motivoAnotado && mensagens.length === 0 && chatPosVenda.length === 0;
   const Titulo = nivel === 4 ? 'h4' : 'h2';
   return (
     <section
@@ -82,6 +127,8 @@ export function QuadroMotivoCliente({
         </p>
       )}
       <MensagensDoCliente mensagens={mensagens} />
+      {/* Com as mensagens da reclamação, o chat vem recolhido: o quadro não empurra a conferência para fora da primeira tela. */}
+      <ChatPosVendaDoCliente mensagens={chatPosVenda} abrir={mensagens.length > 0 ? false : undefined} />
     </section>
   );
 }

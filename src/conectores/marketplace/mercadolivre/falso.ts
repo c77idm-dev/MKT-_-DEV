@@ -63,6 +63,8 @@ function lerJson(...partes: string[]): unknown {
 
 const doc = (nome: string) => lerJson('tests', 'fixtures', 'ml', 'doc', nome) as Record<string, unknown>;
 const docBruto = (nome: string) => lerJson('tests', 'fixtures', 'ml', 'doc', nome);
+/** O vendedor dos exemplos da documentação (pedido.json, mensagens-pos-venda.json): o chat troca pelo vendedor do caminho. */
+const SELLER_DO_DOC = 123456789;
 const arquivo = () => lerJson('tests', 'fixtures', 'ml-falso', 'cenarios.json') as ArquivoCenarios;
 const cenario = (n: number): CenarioFalso | null => arquivo().cenarios[String(n)] ?? null;
 
@@ -450,6 +452,23 @@ const ROTAS: Rota[] = [
       const c = ids && cenario(ids.cenario);
       if (!c) return naoEncontrado();
       return respostaJson(docBruto('mensagens-reclamacao.json'));
+    },
+  },
+  {
+    // (extra, 14/12) O chat do pós-venda do pacote (caminho 16 do Bitbrain), igual para todo pacote: comprador e loja, uma
+    // com anexo e uma barrada pela moderação. O ML marca como lidas sem mark_as_read=false: aqui isso é um erro (400).
+    metodo: 'GET',
+    padrao: /^\/messages\/packs\/(\d+)\/sellers\/(\d+)$/,
+    responder: (m, url) => {
+      if (url.searchParams.get('mark_as_read') !== 'false' || url.searchParams.get('tag') !== 'post_sale') {
+        return respostaJson({ message: 'mark_as_read=false e tag=post_sale são obrigatórios no ML falso', error: 'bad_request', status: 400 }, 400);
+      }
+      const corpo = docBruto('mensagens-pos-venda.json') as { messages: { from: { user_id: number }; to: { user_id: number } }[] };
+      const daLoja = (id: number) => (id === SELLER_DO_DOC ? Number(m[2]) : id);
+      return respostaJson({
+        ...corpo,
+        messages: corpo.messages.map((msg) => ({ ...msg, from: { user_id: daLoja(msg.from.user_id) }, to: { user_id: daLoja(msg.to.user_id) } })),
+      });
     },
   },
   {

@@ -11,11 +11,14 @@ import { caminhoPermitido, EMPRESA_FALSA_SEM_CATALOGO, EMPRESAS_FALSAS, fetchBit
 import { API_ML, criarClienteML, ErroML } from './cliente';
 import { ConectorML } from './conector';
 import { fetchFalsoML, idReclamacaoFalsa, PREFIXO_TOKEN_FALSO, vendedorFalso } from './falso';
-import { ErroFormatoML, MAX_MENSAGENS_COMPRADOR, MAX_TEXTO_MENSAGEM, mensagensDoComprador } from './mapeamento';
+import type { MensagemCompradorML } from './tipos';
+import { ErroFormatoML, MAX_MENSAGENS_COMPRADOR, MAX_TEXTO_MENSAGEM, mensagensDaReclamacao } from './mapeamento';
 
-const DO_COMPRADOR = [
-  { texto: 'O fone liga, mas o lado esquerdo não sai som nenhum.', enviadaEm: '2026-11-17T13:05:00.000Z' },
-  { texto: 'Já tentei carregar de novo e continua sem som do lado esquerdo.', enviadaEm: '2026-11-18T12:30:00.000Z' },
+/** (extra, 14/12) O comprador e a mediação do ML, com o papel; a loja (respondent) fica de fora. */
+const DO_COMPRADOR: MensagemCompradorML[] = [
+  { texto: 'O fone liga, mas o lado esquerdo não sai som nenhum.', enviadaEm: '2026-11-17T13:05:00.000Z', papel: 'comprador' },
+  { texto: 'Mensagem do Mercado Livre para as duas partes.', enviadaEm: '2026-11-17T16:00:00.000Z', papel: 'mediador' },
+  { texto: 'Já tentei carregar de novo e continua sem som do lado esquerdo.', enviadaEm: '2026-11-18T12:30:00.000Z', papel: 'comprador' },
 ];
 
 afterEach(() => {
@@ -23,9 +26,9 @@ afterEach(() => {
   reiniciarAvisoRotaSemMensagens();
 });
 
-describe('mensagensDoComprador (mapeamento puro)', () => {
-  it('fica só com as do comprador (complainant), só o texto e a data, em ordem: sem loja, mediador, anexos nem nome', () => {
-    const lidas = mensagensDoComprador(mensagensDoc);
+describe('mensagensDaReclamacao (mapeamento puro)', () => {
+  it('fica com as do comprador (complainant) e da mediação do ML, só o texto, a data e o papel, em ordem: sem loja, anexos nem nome', () => {
+    const lidas = mensagensDaReclamacao(mensagensDoc);
     expect(lidas).toEqual(DO_COMPRADOR);
     expect(JSON.stringify(lidas)).not.toMatch(/attachments|foto-fone|987654321|respondent/);
   });
@@ -36,17 +39,17 @@ describe('mensagensDoComprador (mapeamento puro)', () => {
       { sender_role: 'complainant', message: 'primeira', message_date: '2026-11-17T10:00:00Z' },
     ];
     const esperado = [
-      { texto: 'primeira', enviadaEm: '2026-11-17T10:00:00.000Z' },
-      { texto: 'segunda', enviadaEm: '2026-11-18T10:00:00.000Z' },
+      { texto: 'primeira', enviadaEm: '2026-11-17T10:00:00.000Z', papel: 'comprador' },
+      { texto: 'segunda', enviadaEm: '2026-11-18T10:00:00.000Z', papel: 'comprador' },
     ];
-    expect(mensagensDoComprador(lista)).toEqual(esperado);
-    expect(mensagensDoComprador({ data: lista, paging: {} })).toEqual(esperado);
-    expect(mensagensDoComprador({ messages: lista })).toEqual(esperado);
+    expect(mensagensDaReclamacao(lista)).toEqual(esperado);
+    expect(mensagensDaReclamacao({ data: lista, paging: {} })).toEqual(esperado);
+    expect(mensagensDaReclamacao({ messages: lista })).toEqual(esperado);
   });
 
   it('formato estranho: a mensagem estranha é pulada; sem data válida, a ordem da resposta', () => {
     expect(
-      mensagensDoComprador([
+      mensagensDaReclamacao([
         null,
         'texto solto',
         42,
@@ -60,14 +63,14 @@ describe('mensagensDoComprador (mapeamento puro)', () => {
         { sender_role: 'complainant', message: 'a', date_created: '2026-11-17T10:00:00Z' },
       ]),
     ).toEqual([
-      { texto: 'b', enviadaEm: null },
-      { texto: 'a', enviadaEm: '2026-11-17T10:00:00.000Z' },
+      { texto: 'b', enviadaEm: null, papel: 'comprador' },
+      { texto: 'a', enviadaEm: '2026-11-17T10:00:00.000Z', papel: 'comprador' },
     ]);
-    expect(mensagensDoComprador([])).toEqual([]);
+    expect(mensagensDaReclamacao([])).toEqual([]);
   });
 
   it('a lista fora do formato lança ErroFormatoML (quem chama decide)', () => {
-    for (const ruim of [null, 'x', 42, { erro: 'x' }, { data: 'x' }]) expect(() => mensagensDoComprador(ruim)).toThrow(ErroFormatoML);
+    for (const ruim of [null, 'x', 42, { erro: 'x' }, { data: 'x' }]) expect(() => mensagensDaReclamacao(ruim)).toThrow(ErroFormatoML);
   });
 
   it('limita: as 10 mais recentes, cada uma em 2000 caracteres', () => {
@@ -76,10 +79,38 @@ describe('mensagensDoComprador (mapeamento puro)', () => {
       message: i === 14 ? 'x'.repeat(5000) : `m${i}`,
       date_created: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
     }));
-    const lidas = mensagensDoComprador(muitas);
+    const lidas = mensagensDaReclamacao(muitas);
     expect(lidas).toHaveLength(MAX_MENSAGENS_COMPRADOR);
     expect(lidas[0].texto).toBe('m5');
     expect(lidas.at(-1)?.texto).toBe('x'.repeat(MAX_TEXTO_MENSAGEM));
+  });
+
+  it('o caso real (RF-000013, 14/12): só mediação e loja, nenhuma do comprador; fica o texto da mediação', () => {
+    const lidas = mensagensDaReclamacao([
+      {
+        sender_role: 'mediator',
+        receiver_role: 'respondent',
+        message: 'Olá! O comprador diz que a máquina do kit não funciona, mesmo depois de conferir a tomada, o cabo e a lubrificação.',
+        date_created: '2026-11-03T10:00:00.000-03:00',
+      },
+      { sender_role: 'respondent', receiver_role: 'mediator', message: 'Vamos analisar o produto.', date_created: '2026-11-04T10:00:00.000-03:00' },
+      { sender_role: 'mediator', receiver_role: 'respondent', message: 'Aguardamos a devolução.', date_created: '2026-12-11T10:00:00.000-03:00' },
+    ]);
+    expect(lidas.map((m) => [m.papel, m.texto.slice(0, 30)])).toEqual([
+      ['mediador', 'Olá! O comprador diz que a máq'],
+      ['mediador', 'Aguardamos a devolução.'],
+    ]);
+  });
+
+  it('muitas mensagens: a primeira da mediação (a que repete a queixa) nunca sai, além das 10 mais recentes', () => {
+    const muitas = [
+      { sender_role: 'mediator', message: 'abertura', date_created: '2026-11-01T00:00:00Z' },
+      ...Array.from({ length: 12 }, (_, i) => ({ sender_role: 'complainant', message: `c${i}`, date_created: new Date(Date.UTC(2026, 10, 2 + i)).toISOString() })),
+    ];
+    const lidas = mensagensDaReclamacao(muitas);
+    expect(lidas).toHaveLength(MAX_MENSAGENS_COMPRADOR + 1);
+    expect(lidas[0]).toMatchObject({ texto: 'abertura', papel: 'mediador' });
+    expect(lidas[1].texto).toBe('c2');
   });
 });
 

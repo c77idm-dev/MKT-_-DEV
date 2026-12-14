@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { ErroBitbrain } from '@/conectores/marketplace/bitbrain/cliente';
 import { ehRecusaDefinitiva, logErroML } from '@/conectores/marketplace/mercadolivre/erros';
 import { ErroFormatoML } from '@/conectores/marketplace/mercadolivre/mapeamento';
-import type { ConectorMercadoLivre } from '@/conectores/marketplace/mercadolivre/tipos';
+import type { ConectorMercadoLivre, MensagemCompradorML } from '@/conectores/marketplace/mercadolivre/tipos';
 import type { DbOuTx } from '@/db/client';
 import { reclamacoesMl } from '@/db/schema';
 import type { Fila } from '@/modules/fila/fila';
@@ -11,6 +11,8 @@ import { configML } from './config';
 import { obterConectorML } from './conector';
 import { ErroContaReconectar, obterContaML } from './contas';
 import { contasParaVarrer, marcarContaIndisponivel } from './contas-bitbrain';
+import { rotaSemMensagens } from './mensagens-comprador';
+import { garantirTextoMotivo, motivoEmCache } from './motivos';
 
 /**
  * (extra, 14/12; emenda E37) A busca do pedido das reclamações antigas. O item da Retirada do Full guarda o pedido da etiqueta
@@ -33,6 +35,12 @@ import { contasParaVarrer, marcarContaIndisponivel } from './contas-bitbrain';
  *
  * Tempo: ~2.445 reclamações a 60 por minuto ≈ 41 min de leituras. Cada rodada da varredura pede até 540 por conta (9 min),
  * uma conta por vez: com as contas grandes, cerca de 1 hora no total.
+ *
+ * (extra, 14/12, depois do deploy) A mesma tarefa relê também as **mensagens** da reclamação (`mensagens_lidas_em` nulo: nunca
+ * lidas, porque a rota do Bitbrain só liberou o caminho 15 em 12/12 09:39 UTC e a reclamação fechada não é sincronizada de
+ * novo, ou lidas no formato antigo, só do comprador, sem a mediação do ML) e garante o texto do motivo no cache (esvaziado na
+ * 0038). Uma chamada por leitura que falta, no mesmo ritmo. A rota sem o caminho 15 (403) deixa as mensagens da conta para a
+ * próxima rodada (os pedidos seguem); 404 ou formato marcam como lidas sem mexer no que já está gravado. Tempo: ~2.445 leituras de mensagens (+ alguns motivos) ≈ 41 min de chamadas, cerca de 1 h a 1 h 15 no total.
  */
 export const LOTE_PEDIDOS = 540;
 /** Abaixo da expiração da tarefa (15 min, CONFIG_TAREFAS), com folga para uma leitura que espera o 429. */
@@ -45,7 +53,10 @@ function daConta(conta: string | null): SQL {
   return conta === null ? isNull(reclamacoesMl.conta) : eq(reclamacoesMl.conta, conta);
 }
 
+/** O pedido ainda não lido: a tela diz "a busca ainda está terminando". */
 const aLer = (conta: string | null) => and(daConta(conta), isNull(reclamacoesMl.pedidoLidoEm));
+/** (extra, 14/12) O que a tarefa ainda tem a ler: o pedido ou as mensagens (com a mediação). */
+const aReler = (conta: string | null) => and(daConta(conta), or(isNull(reclamacoesMl.pedidoLidoEm), isNull(reclamacoesMl.mensagensLidasEm)));
 
 /** As contas que a busca pode ler agora: as da varredura (bitbrain) ou a conta única ATIVA (api: `null`). */
 async function contasDaBusca(db: DbOuTx): Promise<(string | null)[]> {
@@ -53,8 +64,8 @@ async function contasDaBusca(db: DbOuTx): Promise<(string | null)[]> {
   return (await obterContaML(db))?.situacao === 'ATIVA' ? [null] : [];
 }
 
-async function temReclamacaoALer(db: DbOuTx, conta: string | null): Promise<boolean> {
-  const [linha] = await db.select({ um: sql<number>`1` }).from(reclamacoesMl).where(aLer(conta)).limit(1);
+async function temReclamacaoALer(db: DbOuTx, conta: string | null, filtro: (conta: string | null) => SQL | undefined = aLer): Promise<boolean> {
+  const [linha] = await db.select({ um: sql<number>`1` }).from(reclamacoesMl).where(filtro(conta)).limit(1);
   return Boolean(linha);
 }
 
@@ -80,7 +91,7 @@ async function pedirConta(fila: Fila, conta: string | null, origem: 'varredura' 
 export async function pedirPedidosQueFaltam(db: DbOuTx, fila: Fila, agora: Date): Promise<{ pedidas: number }> {
   let pedidas = 0;
   for (const conta of await contasDaBusca(db)) {
-    if (!(await temReclamacaoALer(db, conta))) continue;
+    if (!(await temReclamacaoALer(db, conta, aReler))) continue;
     await pedirConta(fila, conta, 'varredura', agora);
     pedidas += 1;
   }
@@ -97,7 +108,14 @@ export async function adiantarBuscaDosPedidos(db: DbOuTx, fila: Fila, conta: str
   return true;
 }
 
-export type ResultadoBuscaPedidos = { lidas: number; comPedido: number; semPedido: number; parada: 'fim' | 'lote' | 'prazo' | 'sem_conector' | 'conta' };
+/** `lidas`, `comPedido` e `semPedido`: os pedidos; `mensagens`: as reclamações com as mensagens lidas (extra, 14/12). */
+export type ResultadoBuscaPedidos = {
+  lidas: number;
+  comPedido: number;
+  semPedido: number;
+  mensagens: number;
+  parada: 'fim' | 'lote' | 'prazo' | 'sem_conector' | 'conta';
+};
 
 type OpcoesBusca = {
   agora: Date;
@@ -111,8 +129,41 @@ type OpcoesBusca = {
   conector?: ConectorMercadoLivre;
 };
 
-/** O aviso da rota sem o caminho vai ao log uma vez por processo. */
+/** O aviso da rota sem o caminho vai ao log uma vez por processo (um por caminho). */
 let avisouRota = false;
+let avisouRotaMensagens = false;
+
+async function gravarMensagens(db: DbOuTx, claimId: string, mensagens: MensagemCompradorML[] | null, agora: Date): Promise<void> {
+  await db
+    .update(reclamacoesMl)
+    .set({ ...(mensagens ? { mensagensComprador: mensagens } : {}), mensagensLidasEm: agora })
+    .where(eq(reclamacoesMl.claimId, claimId));
+}
+
+/** O que fazer com o erro de uma leitura: parar a conta, marcar a reclamação como lida sem o dado, ou lançar (tentar de novo). */
+type Decisao = 'parar' | 'lida' | 'lancar';
+
+async function decidir(db: DbOuTx, conta: string | null, erro: unknown, contexto: string, claimId: string, caminhoMensagens: boolean): Promise<Decisao> {
+  if (erro instanceof ErroContaReconectar) return 'parar';
+  if (erro instanceof ErroBitbrain && erro.motivo === 'empresa' && conta) {
+    logErroML(contexto, erro, { reclamacaoId: claimId });
+    await marcarContaIndisponivel(db, conta);
+    return 'parar';
+  }
+  // A rota recusou o caminho: nada a fazer até o Bitbrain liberar.
+  if (erro instanceof ErroBitbrain && erro.motivo === 'caminho') {
+    const jaAvisou = caminhoMensagens ? avisouRotaMensagens : avisouRota;
+    if (!jaAvisou) {
+      if (caminhoMensagens) avisouRotaMensagens = true;
+      else avisouRota = true;
+      logErroML(contexto, erro, { reclamacaoId: claimId });
+    }
+    return 'parar';
+  }
+  if (!ehRecusaDefinitiva(erro) && !(erro instanceof ErroFormatoML)) return 'lancar';
+  logErroML(contexto, erro, { reclamacaoId: claimId });
+  return 'lida';
+}
 
 async function gravarLida(db: DbOuTx, claimId: string, pedido: string | null, agora: Date): Promise<void> {
   await db
@@ -128,7 +179,7 @@ async function gravarLida(db: DbOuTx, claimId: string, pedido: string | null, ag
 export async function procurarPedidosDasReclamacoes(db: DbOuTx, conta: string | null, o: OpcoesBusca): Promise<ResultadoBuscaPedidos> {
   const relogio = o.relogio ?? Date.now;
   const inicio = relogio();
-  const resultado: ResultadoBuscaPedidos = { lidas: 0, comPedido: 0, semPedido: 0, parada: 'fim' };
+  const resultado: ResultadoBuscaPedidos = { lidas: 0, comPedido: 0, semPedido: 0, mensagens: 0, parada: 'fim' };
   if (configML().modo === 'bitbrain' && conta === null && !o.conector) return { ...resultado, parada: 'sem_conector' };
   let conector: ConectorMercadoLivre | null;
   try {
@@ -140,41 +191,65 @@ export async function procurarPedidosDasReclamacoes(db: DbOuTx, conta: string | 
   if (!conector) return { ...resultado, parada: 'sem_conector' };
   const lote = o.lote ?? LOTE_PEDIDOS;
   const linhas = await db
-    .select({ claimId: reclamacoesMl.claimId })
+    .select({
+      claimId: reclamacoesMl.claimId,
+      pedidoLidoEm: reclamacoesMl.pedidoLidoEm,
+      mensagensLidasEm: reclamacoesMl.mensagensLidasEm,
+      motivoId: reclamacoesMl.motivoId,
+    })
     .from(reclamacoesMl)
-    .where(aLer(conta))
+    .where(aReler(conta))
     .orderBy(sql`${reclamacoesMl.atualizadaNoMlEm} desc nulls last`, desc(reclamacoesMl.sincronizadaEm), asc(reclamacoesMl.claimId))
     .limit(lote);
   const ritmo = criarRitmo(o.intervaloMs ?? INTERVALO_CHAMADAS_MS, o.esperar);
-  for (const { claimId } of linhas) {
+  const parar = () => ({ ...resultado, parada: 'conta' as const });
+  // A rota sem o caminho 15 não trava os pedidos: as mensagens ficam para depois, os pedidos seguem.
+  let semCaminhoMensagens = false;
+  // Um código de motivo por lote: se a consulta falhou, não pede de novo a cada reclamação.
+  const motivosTentados = new Set<string>();
+  for (const linha of linhas) {
+    const { claimId } = linha;
     if (relogio() - inicio >= (o.prazoMs ?? PRAZO_LOTE_MS)) return { ...resultado, parada: 'prazo' };
-    await ritmo();
-    let pedido: string | null;
-    try {
-      pedido = await conector.obterPedidoDaReclamacao(claimId);
-    } catch (erro) {
-      if (erro instanceof ErroContaReconectar) return { ...resultado, parada: 'conta' };
-      if (erro instanceof ErroBitbrain && erro.motivo === 'empresa' && conta) {
-        logErroML('pedido da reclamação', erro, { reclamacaoId: claimId });
-        await marcarContaIndisponivel(db, conta);
-        return { ...resultado, parada: 'conta' };
+    if (!linha.pedidoLidoEm) {
+      await ritmo();
+      let pedido: string | null;
+      try {
+        pedido = await conector.obterPedidoDaReclamacao(claimId);
+      } catch (erro) {
+        const decisao = await decidir(db, conta, erro, 'pedido da reclamação', claimId, false);
+        if (decisao === 'parar') return parar();
+        if (decisao === 'lancar') throw erro;
+        pedido = null;
       }
-      // A rota recusou o caminho: nada a fazer até o Bitbrain liberar (o caminho da reclamação já é usado pela sincronização).
-      if (erro instanceof ErroBitbrain && erro.motivo === 'caminho') {
-        if (!avisouRota) {
-          avisouRota = true;
-          logErroML('pedido da reclamação', erro, { reclamacaoId: claimId });
-        }
-        return { ...resultado, parada: 'conta' };
-      }
-      if (!ehRecusaDefinitiva(erro) && !(erro instanceof ErroFormatoML)) throw erro;
-      logErroML('pedido da reclamação', erro, { reclamacaoId: claimId });
-      pedido = null;
+      await gravarLida(db, claimId, pedido, o.agora);
+      resultado.lidas += 1;
+      if (pedido) resultado.comPedido += 1;
+      else resultado.semPedido += 1;
     }
-    await gravarLida(db, claimId, pedido, o.agora);
-    resultado.lidas += 1;
-    if (pedido) resultado.comPedido += 1;
-    else resultado.semPedido += 1;
+    if (!linha.mensagensLidasEm && !semCaminhoMensagens) {
+      await ritmo();
+      let mensagens: MensagemCompradorML[] | null;
+      try {
+        mensagens = await conector.obterMensagensComprador(claimId);
+      } catch (erro) {
+        const decisao = await decidir(db, conta, erro, 'mensagens da reclamação', claimId, rotaSemMensagens(erro));
+        if (decisao === 'parar' && rotaSemMensagens(erro)) {
+          semCaminhoMensagens = true;
+          continue;
+        }
+        if (decisao === 'parar') return parar();
+        if (decisao === 'lancar') throw erro;
+        mensagens = null;
+      }
+      await gravarMensagens(db, claimId, mensagens, o.agora);
+      resultado.mensagens += 1;
+    }
+    // O texto do motivo (o cache foi esvaziado na 0038): uma chamada por código ainda não guardado. Falha só vai ao log.
+    if (linha.motivoId && !motivosTentados.has(linha.motivoId) && !(await motivoEmCache(db, linha.motivoId))) {
+      motivosTentados.add(linha.motivoId);
+      await ritmo();
+      await garantirTextoMotivo(db, conector, linha.motivoId, o.agora);
+    }
   }
   return { ...resultado, parada: linhas.length >= lote ? 'lote' : 'fim' };
 }

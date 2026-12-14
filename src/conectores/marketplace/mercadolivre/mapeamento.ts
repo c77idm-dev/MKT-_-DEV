@@ -8,6 +8,7 @@ import {
   esquemaEnvioVenda,
   esquemaMensagemReclamacao,
   esquemaMensagensReclamacao,
+  esquemaChatPosVenda,
   esquemaMotivoReclamacao,
   esquemaPedido,
   esquemaReclamacao,
@@ -21,7 +22,7 @@ import {
   type ReclamacaoJson,
 } from './esquemas';
 import { normalizarEan } from '@/modules/catalogo/documentos';
-import type { DadosDevolucaoML, ExtrasML, ItemVendaML, MensagemCompradorML, ProdutoDoAnuncioML, VendaML } from './tipos';
+import type { DadosDevolucaoML, ExtrasML, ItemVendaML, MensagemCompradorML, PapelMensagemML, ProdutoDoAnuncioML, VendaML } from './tipos';
 
 export class ErroFormatoML extends Error {
   constructor(oQue: string, detalhes: string) {
@@ -167,30 +168,47 @@ const CODIGO = /^[a-z0-9_]+$/;
 /** O mesmo limite do "Motivo do cliente" digitado à mão ou vindo da planilha. */
 const MAX_MOTIVO = 500;
 
+/** Compara textos sem maiúsculas, espaços repetidos e pontuação do fim. */
+function comparavel(texto: string): string {
+  return texto.replace(/\s+/g, ' ').replace(/[.!…]+$/, '').trim().toLocaleLowerCase('pt-BR');
+}
+
 /**
  * Função pura (suposição A15): o texto do motivo na resposta de GET /post-purchase/v1/claims/reasons/{id}.
- * `detail`, depois `description`, depois `name` se não for um código ("repentant_buyer"). Sem texto: null.
- * Cortado em 500 caracteres.
+ * (extra, 14/12) O texto mais completo: `detail`, `description` e `name` (se não for um código, "repentant_buyer"), na ordem,
+ * juntos com " — " quando dizem coisas diferentes. Um que já está dentro de outro sai (fica o maior). Em produção o PDD9949
+ * mostrava só "Chegou bem" (o `detail`), cortando o resto do motivo. Sem texto: null. Cortado em 500 caracteres.
  */
 export function textoMotivoReclamacao(json: unknown): string | null {
   const lido = esquemaMotivoReclamacao.safeParse(json);
   if (!lido.success) return null;
+  const textos: string[] = [];
   for (const [valor, podeSerCodigo] of [
     [lido.data.detail, true],
     [lido.data.description, true],
     [lido.data.name, false],
   ] as const) {
-    const texto = typeof valor === 'string' ? valor.trim() : '';
-    if (texto && (podeSerCodigo || !CODIGO.test(texto))) return texto.slice(0, MAX_MOTIVO).trimEnd();
+    const texto = typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ') : '';
+    if (!texto || (!podeSerCodigo && CODIGO.test(texto))) continue;
+    const novo = comparavel(texto);
+    if (textos.some((t) => comparavel(t).includes(novo))) continue;
+    // O novo contém um que já estava: fica no lugar dele.
+    const dentro = textos.findIndex((t) => novo.includes(comparavel(t)));
+    if (dentro >= 0) textos[dentro] = texto;
+    else textos.push(texto);
   }
-  return null;
+  if (textos.length === 0) return null;
+  return textos.join(' — ').slice(0, MAX_MOTIVO).trimEnd();
 }
 
-/** (extra, 11/12) Limites das mensagens do comprador guardadas: as 10 mais recentes, 2000 caracteres cada. */
+/** (extra, 11/12) Limites das mensagens guardadas: as 10 mais recentes, 2000 caracteres cada. */
 export const MAX_MENSAGENS_COMPRADOR = 10;
 export const MAX_TEXTO_MENSAGEM = 2000;
-/** Quem é o comprador nas mensagens: `complainant` (quem abriu a reclamação) ou `buyer`. A loja é `respondent`; o ML, `mediator`. */
-const PAPEIS_DO_COMPRADOR = new Set(['complainant', 'buyer']);
+/**
+ * Quem escreveu, pelo `sender_role`: o comprador é `complainant` (quem abriu a reclamação) ou `buyer`; (extra, 14/12) o ML é
+ * `mediator` (o assistente que abre a mediação repete a queixa do comprador). A loja (`respondent`) nunca é guardada.
+ */
+const PAPEL_NA_RECLAMACAO: Record<string, PapelMensagemML> = { complainant: 'comprador', buyer: 'comprador', mediator: 'mediador' };
 /** Mensagem recusada pela moderação do ML: o vendedor não a vê no ML, então não aparece aqui. */
 const MODERACAO_RECUSADA = new Set(['rejected', 'blocked']);
 
@@ -200,31 +218,77 @@ function dataIso(valor: unknown): string | null {
   return Number.isNaN(data.getTime()) ? null : data.toISOString();
 }
 
+type Lida = { m: MensagemCompradorML; ordem: number; tempo: number | null };
+
+function recusadaPelaModeracao(moderacao: unknown): boolean {
+  const status = moderacao && typeof moderacao === 'object' ? (moderacao as { status?: unknown }).status : null;
+  return typeof status === 'string' && MODERACAO_RECUSADA.has(status.toLowerCase());
+}
+
+/** Pela data quando todas têm data (empate: a ordem da resposta); se faltar alguma, a ordem da resposta. */
+function emOrdem(lidas: Lida[]): Lida[] {
+  return lidas.every((l) => l.tempo !== null) ? [...lidas].sort((a, b) => (a.tempo ?? 0) - (b.tempo ?? 0) || a.ordem - b.ordem) : lidas;
+}
+
 /**
- * (extra, 11/12) Função pura: as mensagens do comprador na resposta de GET /post-purchase/v1/claims/{id}/messages. Só as do
- * comprador, só o texto (sem anexos, sem nome), sem as vazias e as recusadas pela moderação; da mais antiga para a mais nova
- * (se alguma vier sem data, na ordem da resposta); as MAX_MENSAGENS_COMPRADOR mais recentes, cada uma cortada em MAX_TEXTO_MENSAGEM.
- * A lista fora do formato lança ErroFormatoML; uma mensagem estranha é só pulada.
+ * (extra, 11/12; 14/12) Função pura: as mensagens da reclamação na resposta de GET /post-purchase/v1/claims/{id}/messages.
+ * As do comprador e as da mediação do ML (com o `papel`), nunca as da loja; só o texto (sem anexos, sem nome), sem as vazias e
+ * as recusadas pela moderação; da mais antiga para a mais nova (se alguma vier sem data, na ordem da resposta); as
+ * MAX_MENSAGENS_COMPRADOR mais recentes, mais a primeira da mediação se ela ficou de fora (é a que abre a mediação e repete a
+ * queixa do comprador); cada uma cortada em MAX_TEXTO_MENSAGEM. A lista fora do formato lança ErroFormatoML; uma mensagem
+ * estranha é só pulada.
  */
-export function mensagensDoComprador(json: unknown): MensagemCompradorML[] {
+export function mensagensDaReclamacao(json: unknown): MensagemCompradorML[] {
   const lista = analisar(esquemaMensagensReclamacao, json, 'mensagens da reclamação');
-  const lidas: { m: MensagemCompradorML; ordem: number; tempo: number | null }[] = [];
+  const lidas: Lida[] = [];
   lista.forEach((bruta, ordem) => {
     const lido = esquemaMensagemReclamacao.safeParse(bruta);
     if (!lido.success) return;
     const m = lido.data;
-    if (typeof m.sender_role !== 'string' || !PAPEIS_DO_COMPRADOR.has(m.sender_role.trim().toLowerCase())) return;
-    const moderacao = m.message_moderation && typeof m.message_moderation === 'object' ? (m.message_moderation as { status?: unknown }).status : null;
-    if (typeof moderacao === 'string' && MODERACAO_RECUSADA.has(moderacao.toLowerCase())) return;
+    const papel = typeof m.sender_role === 'string' ? PAPEL_NA_RECLAMACAO[m.sender_role.trim().toLowerCase()] : undefined;
+    if (!papel || recusadaPelaModeracao(m.message_moderation)) return;
     const texto = typeof m.message === 'string' ? m.message.trim() : '';
     if (!texto) return;
     const enviadaEm = dataIso(m.date_created) ?? dataIso(m.message_date);
-    lidas.push({ m: { texto: texto.slice(0, MAX_TEXTO_MENSAGEM).trimEnd(), enviadaEm }, ordem, tempo: enviadaEm ? Date.parse(enviadaEm) : null });
+    lidas.push({ m: { texto: texto.slice(0, MAX_TEXTO_MENSAGEM).trimEnd(), enviadaEm, papel }, ordem, tempo: enviadaEm ? Date.parse(enviadaEm) : null });
   });
-  // Pela data quando todas têm data (empate: a ordem da resposta); se faltar alguma, a ordem da resposta.
-  const todasComData = lidas.every((l) => l.tempo !== null);
-  const ordenadas = todasComData ? [...lidas].sort((a, b) => (a.tempo ?? 0) - (b.tempo ?? 0) || a.ordem - b.ordem) : lidas;
-  return ordenadas.slice(-MAX_MENSAGENS_COMPRADOR).map((l) => l.m);
+  const ordenadas = emOrdem(lidas);
+  const ficam = ordenadas.slice(-MAX_MENSAGENS_COMPRADOR);
+  const abertura = ordenadas.find((l) => l.m.papel === 'mediador');
+  if (abertura && !ficam.includes(abertura)) ficam.unshift(abertura);
+  return ficam.map((l) => l.m);
+}
+
+/**
+ * (extra, 14/12) Função pura: as mensagens do comprador no chat do pós-venda (caminho 16, GET /messages/packs/{pack}/sellers/
+ * {seller}?tag=post_sale&mark_as_read=false). Aceita a lista em `messages` (o formato do ML), em `data` ou solta. Quem
+ * escreveu: `from_role` (o que pedimos ao Bitbrain, sem ids) ou, no formato do ML, `from.user_id` diferente do vendedor. O
+ * texto em `text` (texto ou `{ plain }`); a data em `message_date.created` (ou `message_date`/`date_created`). Sem as vazias e
+ * as recusadas pela moderação; as MAX_MENSAGENS_COMPRADOR mais recentes, MAX_TEXTO_MENSAGEM cada. Fora do formato:
+ * ErroFormatoML.
+ */
+export function mensagensDoChatPosVenda(json: unknown, sellerId: string): MensagemCompradorML[] {
+  const lista = analisar(esquemaChatPosVenda, json, 'chat do pós-venda');
+  const lidas: Lida[] = [];
+  lista.forEach((bruta, ordem) => {
+    if (!bruta || typeof bruta !== 'object' || Array.isArray(bruta)) return;
+    const m = bruta as Record<string, unknown>;
+    const de = m.from && typeof m.from === 'object' ? (m.from as Record<string, unknown>) : null;
+    const papelInformado = typeof m.from_role === 'string' ? m.from_role : typeof de?.role === 'string' ? de.role : null;
+    const doComprador = papelInformado
+      ? papelInformado.trim().toLowerCase() === 'buyer'
+      : de?.user_id !== undefined && de.user_id !== null && String(de.user_id) !== String(sellerId);
+    if (!doComprador || recusadaPelaModeracao(m.message_moderation)) return;
+    const bruto = typeof m.text === 'string' ? m.text : m.text && typeof m.text === 'object' ? (m.text as { plain?: unknown }).plain : null;
+    const texto = typeof bruto === 'string' ? bruto.trim() : '';
+    if (!texto) return;
+    const datas = m.message_date && typeof m.message_date === 'object' ? (m.message_date as Record<string, unknown>) : null;
+    const enviadaEm = dataIso(datas?.created) ?? dataIso(m.message_date) ?? dataIso(m.date_created) ?? dataIso(datas?.received);
+    lidas.push({ m: { texto: texto.slice(0, MAX_TEXTO_MENSAGEM).trimEnd(), enviadaEm, papel: 'comprador' }, ordem, tempo: enviadaEm ? Date.parse(enviadaEm) : null });
+  });
+  return emOrdem(lidas)
+    .slice(-MAX_MENSAGENS_COMPRADOR)
+    .map((l) => l.m);
 }
 
 export const EXTRAS_VAZIOS: ExtrasML = {

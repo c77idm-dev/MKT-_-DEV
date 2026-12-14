@@ -64,7 +64,9 @@ describe('sincronização da reclamação com as mensagens do comprador (conecto
     expect(await motivoDoCliente(db, await idDaDevolucao('5100000001'))).toEqual({
       motivoReclamacao: 'O produto tem defeito ou não funciona',
       motivoAnotado: null,
-      mensagens: MENSAGENS,
+      // Sem papel gravado: do comprador. (extra, 14/12) O chat do pós-venda vazio (o conector em memória não tem chat).
+      mensagens: MENSAGENS.map((m) => ({ ...m, papel: 'comprador' })),
+      chatPosVenda: [],
     });
   });
 
@@ -115,15 +117,24 @@ describe('de ponta a ponta pelo Bitbrain falso', () => {
   const sincronizar = (conta: string) =>
     manipuladoresMercadoLivre['ml.sincronizar-reclamacao']!({ claimId: '5200000001', conta }, { db, fila: new FilaMemoria(), agora: AGORA, tentativa: 1 });
 
-  it('a conta de sempre: grava só o texto e a data das mensagens do comprador', async () => {
+  it('a conta de sempre: grava só o texto, a data e o papel das mensagens do comprador e da mediação; e o chat do pós-venda', async () => {
     definirConectorParaTestes('MERCADO_LIVRE', null);
     usarModoBitbrain();
     await contasFalsasTeste(db, { recebe: ['loja-falsa-1'] });
     await sincronizar('loja-falsa-1');
     expect(await gravadas('5200000001')).toEqual([
-      { texto: 'O fone liga, mas o lado esquerdo não sai som nenhum.', enviadaEm: '2026-11-17T13:05:00.000Z' },
-      { texto: 'Já tentei carregar de novo e continua sem som do lado esquerdo.', enviadaEm: '2026-11-18T12:30:00.000Z' },
+      { texto: 'O fone liga, mas o lado esquerdo não sai som nenhum.', enviadaEm: '2026-11-17T13:05:00.000Z', papel: 'comprador' },
+      { texto: 'Mensagem do Mercado Livre para as duas partes.', enviadaEm: '2026-11-17T16:00:00.000Z', papel: 'mediador' },
+      { texto: 'Já tentei carregar de novo e continua sem som do lado esquerdo.', enviadaEm: '2026-11-18T12:30:00.000Z', papel: 'comprador' },
     ]);
+    // (extra, 14/12) O chat do pós-venda (caminho 16): só o comprador, telefone trocado pelo Bitbrain.
+    const [r] = await db
+      .select({ chat: reclamacoesMl.chatPosVenda, chatLidoEm: reclamacoesMl.chatPosVendaLidoEm, mensagensLidasEm: reclamacoesMl.mensagensLidasEm })
+      .from(reclamacoesMl)
+      .where(eq(reclamacoesMl.claimId, '5200000001'));
+    expect(r.mensagensLidasEm).toEqual(AGORA);
+    expect(r.chatLidoEm).toEqual(AGORA);
+    expect(r.chat?.map((m) => m.texto)).toEqual(['Oi, a máquina chegou mas não liga. Testei em duas tomadas.', 'Segue a foto. Meu telefone é [removido].']);
   });
 
   it('a rota sem o caminho (como a de produção hoje): a devolução nasce, sem mensagens, sem erro', async () => {
@@ -135,7 +146,9 @@ describe('de ponta a ponta pelo Bitbrain falso', () => {
     await sincronizar(EMPRESA_FALSA_SEM_CATALOGO);
     expect(await db.select({ id: devolucoes.id }).from(devolucoes).where(eq(devolucoes.reclamacaoId, '5200000001'))).toHaveLength(1);
     expect(await gravadas('5200000001')).toBeNull();
-    expect(erros.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('mensagens'))).toEqual([]);
-    expect(avisos).toHaveBeenCalledTimes(1);
+    expect(erros.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('mensagens') || l.includes('chat'))).toEqual([]);
+    // Um aviso por caminho: as mensagens (15) e (extra, 14/12) o chat do pós-venda (16).
+    expect(avisos).toHaveBeenCalledTimes(2);
+    expect(avisos.mock.calls.map((c) => String(c[0])).join('\n')).toContain('caminho 16');
   });
 });

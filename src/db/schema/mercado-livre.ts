@@ -108,11 +108,25 @@ export const reclamacoesMl = pgTable(
      * `ml.pedidos-reclamacoes`). Nulo = ainda não procurado: a busca das antigas ainda vai ler esta reclamação.
      */
     pedidoLidoEm: timestamp('pedido_lido_em', { withTimezone: true }),
+    /**
+     * (extra, 14/12) Quando as mensagens da reclamação foram lidas por último, já com a mediação do ML (`mensagens_comprador`
+     * guarda o comprador e a mediação, com o papel). Nulo = nunca lidas ou lidas no formato antigo (só o comprador): a
+     * releitura das reclamações (`ml.pedidos-reclamacoes`) ainda vai ler.
+     */
+    mensagensLidasEm: timestamp('mensagens_lidas_em', { withTimezone: true }),
+    /**
+     * (extra, 14/12) O chat do pós-venda do pedido (caminho 16 da rota do Bitbrain): só as mensagens do comprador, no máximo 10
+     * de 2000 caracteres. Nulo = nunca lido (ou a rota ainda sem o caminho); uma leitura que falha não apaga o de antes.
+     */
+    chatPosVenda: jsonb('chat_pos_venda').$type<MensagemCompradorML[]>(),
+    chatPosVendaLidoEm: timestamp('chat_pos_venda_lido_em', { withTimezone: true }),
   },
   (t) => [
     index('reclamacoes_ml_pedido_idx').on(t.pedidoId),
     // (extra, 14/12) A busca das antigas: as que ainda não foram lidas, por conta.
     index('reclamacoes_ml_pedido_a_ler_idx').on(t.conta).where(sql`"pedido_lido_em" is null`),
+    // (extra, 14/12) A releitura das mensagens: as que ainda não foram lidas com a mediação, por conta.
+    index('reclamacoes_ml_mensagens_a_ler_idx').on(t.conta).where(sql`"mensagens_lidas_em" is null`),
     check('reclamacoes_ml_pedido_formato', sql`"pedido_id" is null or "pedido_id" ~ '^[0-9]{1,20}$'`),
     index('reclamacoes_ml_resposta_pendente_idx').on(t.respostaPendente),
     check('reclamacoes_ml_afeta_reputacao', sql`"afeta_reputacao" in ('AFETA', 'NAO_AFETA', 'NAO_SE_APLICA')`),

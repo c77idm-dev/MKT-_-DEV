@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   itens: vi.fn(async (): Promise<{ id: string; pedidoMl: string | null }[]> => []),
   motivos: vi.fn(),
   adiantar: vi.fn(),
+  naHora: vi.fn(async () => 'ja_lida'),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
@@ -46,7 +47,11 @@ vi.mock('@/modules/retiradas/enviar-analise', async (original) => ({
 }));
 vi.mock('@/modules/retiradas/guardar', () => ({ guardarRetirada: mocks.guardar }));
 vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: mocks.itens }));
-vi.mock('@/modules/retiradas/motivo-do-pedido', () => ({ motivosDosItensDaRetirada: mocks.motivos, contaDaRetirada: vi.fn(async () => 'loja-1') }));
+vi.mock('@/modules/retiradas/motivo-do-pedido', () => ({
+  motivosDosItensDaRetirada: mocks.motivos,
+  contaDaRetirada: vi.fn(async () => 'loja-1'),
+  lerReclamacaoDoItemNaHora: mocks.naHora,
+}));
 vi.mock('@/modules/mercado-livre/pedidos-reclamacoes', () => ({ adiantarBuscaDosPedidos: mocks.adiantar }));
 vi.mock('@/modules/fila/fila', () => ({ obterFila: () => ({ fila: true }) }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: mocks.fichas }));
@@ -251,11 +256,20 @@ describe('fluxo novo da retirada (extra, E35)', () => {
 describe('(extra, 14/12) pedido da etiqueta amarela no item', () => {
   it('grava pelo serviço e devolve o motivo dos itens com pedido', async () => {
     mocks.itens.mockResolvedValueOnce([{ id: 'i1', pedidoMl: PEDIDO }]);
-    const achado = { tipo: 'achado', pedido: PEDIDO, motivo: { motivoReclamacao: 'Defeito', motivoAnotado: null, mensagens: [] } };
+    const achado = { tipo: 'achado', pedido: PEDIDO, motivo: { motivoReclamacao: 'Defeito', motivoAnotado: null, mensagens: [], chatPosVenda: [] } };
     mocks.motivos.mockResolvedValueOnce({ i1: achado });
     expect(await pedidoDoItemAcao('r1', 'i1', PEDIDO)).toEqual({ ok: true, itens: [{ id: 'i1', pedidoMl: PEDIDO }], semDefeito: [], motivos: { i1: achado } });
     expect(mocks.pedido).toHaveBeenCalledWith({ db: true }, { retiradaId: 'r1', itemId: 'i1', pedido: PEDIDO }, { id: 'u1', perfil: 'OPERADOR' });
     expect(mocks.adiantar).not.toHaveBeenCalled();
+    // (extra, 14/12) Depois de gravar, a leitura na hora das mensagens da reclamação (antes de montar o motivo).
+    expect(mocks.naHora).toHaveBeenCalledWith({ db: true }, { id: 'u1', perfil: 'OPERADOR' }, 'r1', 'i1');
+    expect(mocks.naHora.mock.invocationCallOrder[0]).toBeLessThan(mocks.motivos.mock.invocationCallOrder[0]);
+  });
+
+  it('(extra, 14/12) tirar o pedido não lê nada na hora', async () => {
+    mocks.naHora.mockClear();
+    expect(await pedidoDoItemAcao('r1', 'i1', '  ')).toMatchObject({ ok: true });
+    expect(mocks.naHora).not.toHaveBeenCalled();
   });
 
   it('sem reclamação e com a busca das antigas em andamento, adianta a busca da conta (a tela não espera)', async () => {
@@ -271,6 +285,8 @@ describe('(extra, 14/12) pedido da etiqueta amarela no item', () => {
 
   it('a recusa do serviço vira erro na tela', async () => {
     mocks.pedido.mockRejectedValueOnce(new ErroRetirada('Esse é o número do triage (o do QR).'));
+    mocks.naHora.mockClear();
     expect(await pedidoDoItemAcao('r1', 'i1', '1000123456789')).toEqual({ ok: false, mensagem: 'Esse é o número do triage (o do QR).' });
+    expect(mocks.naHora).not.toHaveBeenCalled();
   });
 });

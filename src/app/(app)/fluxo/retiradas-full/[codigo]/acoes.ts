@@ -23,7 +23,7 @@ import { corrigirPedidoDoItem } from '@/modules/retiradas/pedido-gestor';
 import { enviarRetiradaParaAnalise, ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
 import { ErroRetirada } from '@/modules/retiradas/erros';
 import { guardarRetirada } from '@/modules/retiradas/guardar';
-import { contaDaRetirada, motivosDosItensDaRetirada, type MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
+import { contaDaRetirada, lerReclamacaoDoItemNaHora, motivosDosItensDaRetirada, type MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
 import { obterFila } from '@/modules/fila/fila';
 import { adiantarBuscaDosPedidos } from '@/modules/mercado-livre/pedidos-reclamacoes';
 import { mensagemDoErro } from '@/lib/log';
@@ -343,12 +343,15 @@ export async function semDefeitoAcao(retiradaId: string, itemId: string, semDefe
 /**
  * (extra, 14/12) "Pedido da etiqueta amarela" do item (vazio tira o pedido). A reclamação do pedido volta em `motivos`. Sem
  * reclamação achada e com a busca das antigas ainda andando na conta da empresa, a busca dessa conta é adiantada (a tela não
- * espera: diz que a busca ainda está terminando).
+ * espera: diz que a busca ainda está terminando). (extra, 14/12) Achada e ainda sem as mensagens com a mediação ou sem o chat do
+ * pós-venda: lidas na hora, com até ~8 s de espera.
  */
 export async function pedidoDoItemAcao(retiradaId: string, itemId: string, pedido: string): Promise<ResultadoAcaoRetirada> {
   const usuario = await exigirPermissao('operar_devolucoes');
   const r = await executar(retiradaId, usuario, async (db) => {
     await informarPedidoDoItem(db, { retiradaId: String(retiradaId), itemId: String(itemId), pedido: typeof pedido === 'string' ? pedido : null }, usuario);
+    // (extra, 14/12) A reclamação do pedido ainda sem as mensagens novas ou sem o chat: lê na hora (até ~8 s, nunca falha).
+    if (typeof pedido === 'string' && pedido.trim()) await lerReclamacaoDoItemNaHora(db, usuario, String(retiradaId), String(itemId));
   });
   if (r.ok) await adiantarSeAindaBuscando(String(retiradaId), r.motivos?.[String(itemId)], usuario);
   return r;
@@ -494,6 +497,7 @@ export async function pedidoDoItemGestorAcao(retiradaId: string, codigo: string,
   });
   if (recusa) return recusa;
   if (!tirar) {
+    await lerReclamacaoDoItemNaHora(obterDb(), usuario, String(retiradaId), itemId);
     const motivos = await motivosDosItensDaRetirada(obterDb(), usuario, String(retiradaId));
     await adiantarSeAindaBuscando(String(retiradaId), motivos[itemId], usuario);
   }

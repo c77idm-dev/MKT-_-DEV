@@ -9,7 +9,7 @@ import { obterConectorML } from './conector';
 import { ErroContaReconectar, marcarSincronizacao, obterContaML, renovarContasAVencer } from './contas';
 import { contasParaVarrer, marcarContaIndisponivel, marcarSincronizacaoBitbrain } from './contas-bitbrain';
 import { contaDaReclamacao, fetchDoML } from './fabrica-conector';
-import { lerMensagensComprador } from './mensagens-comprador';
+import { lerChatPosVenda, lerMensagensComprador } from './mensagens-comprador';
 import { garantirTextoMotivo } from './motivos';
 import { chaveTarefaReclamacao, marcarNotificacoesProcessadas } from './notificacoes';
 import { aplicarReclamacao, type ResultadoAplicacao } from './sincronizar';
@@ -56,7 +56,10 @@ export async function sincronizarReclamacao(
   await garantirTextoMotivo(db, conector, dados.motivoId, agora);
   // (extra, 11/12) "O que o cliente disse": também antes da transação, e só com devolução (é para a conferência). Falha → null.
   const mensagensComprador = dados.devolucao ? await lerMensagensComprador(conector, reclamacaoId) : null;
-  const resultado = await aplicarReclamacao(db, { ...dados, mensagensComprador }, agora, fila, contaUsada);
+  // (extra, 14/12) O chat do pós-venda do pedido (caminho 16), também só com devolução. Falha → null (mantém o de antes).
+  const pedidoDoChat = dados.devolucao ? (dados.pedidoId ?? dados.devolucao.pedidos[0] ?? null) : null;
+  const chatPosVenda = pedidoDoChat ? await lerChatPosVenda(conector, pedidoDoChat) : null;
+  const resultado = await aplicarReclamacao(db, { ...dados, mensagensComprador, chatPosVenda }, agora, fila, contaUsada);
   await marcarNotificacoesProcessadas(db, reclamacaoId, agora);
   return resultado;
 }

@@ -2,8 +2,8 @@ import type { DevolucaoExterna, ResultadoConferencia } from '../tipos';
 import { ErroML, type ClienteML } from './cliente';
 import { formatarDataML } from './datas';
 import { ehRecusaDefinitiva, ErroMotivoIndisponivel, logErroML } from './erros';
-import { esquemaAnuncio, esquemaArquivoEnviado, esquemaBuscaAnuncios, esquemaBuscaReclamacoes, esquemaLoteAnuncios, esquemaDevolucao, esquemaMotivos, esquemaNotaVenda, esquemaPedido, esquemaReclamacao } from './esquemas';
-import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, mensagensDoComprador, pedidoDaReclamacao, temDevolucao, textoMotivoReclamacao, vendasDosPedidos } from './mapeamento';
+import { esquemaAnuncio, esquemaArquivoEnviado, esquemaBuscaAnuncios, esquemaBuscaReclamacoes, esquemaLoteAnuncios, esquemaDevolucao, esquemaMotivos, esquemaNotaVenda, esquemaPacoteDoPedido, esquemaPedido, esquemaReclamacao } from './esquemas';
+import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, mensagensDaReclamacao, mensagensDoChatPosVenda, pedidoDaReclamacao, temDevolucao, textoMotivoReclamacao, vendasDosPedidos } from './mapeamento';
 import type { AnuncioJson } from './esquemas';
 import type { ConectorMercadoLivre, DadosDevolucaoML, MensagemCompradorML, ReclamacaoAtualizada, VendaML } from './tipos';
 
@@ -193,11 +193,25 @@ export class ConectorML implements ConectorMercadoLivre {
   }
 
   /**
-   * (extra, 11/12) GET /post-purchase/v1/claims/{id}/messages: só as mensagens do comprador, só o texto (mensagensDoComprador).
-   * Nada é tratado aqui: no modo bitbrain, enquanto a rota não liberar o caminho, vem ErroBitbrain 'caminho' (quem chama decide).
+   * (extra, 11/12) GET /post-purchase/v1/claims/{id}/messages: (extra, 14/12) as mensagens do comprador e da mediação do ML, só o
+   * texto (mensagensDaReclamacao). Nada é tratado aqui: no modo bitbrain, enquanto a rota não liberar o caminho, vem
+   * ErroBitbrain 'caminho' (quem chama decide).
    */
   async obterMensagensComprador(reclamacaoId: string): Promise<MensagemCompradorML[]> {
-    return mensagensDoComprador(await this.cliente.get(`/post-purchase/v1/claims/${encodeURIComponent(reclamacaoId)}/messages`));
+    return mensagensDaReclamacao(await this.cliente.get(`/post-purchase/v1/claims/${encodeURIComponent(reclamacaoId)}/messages`));
+  }
+
+  /**
+   * (extra, 14/12) O chat do pós-venda (caminho 16): o `pack_id` do pedido (GET /orders/{id}; recusado ou sem pacote, o próprio
+   * pedido) e GET /messages/packs/{pack}/sellers/{seller}?tag=post_sale&mark_as_read=false. `mark_as_read=false` sempre: ler
+   * nunca marca as mensagens como lidas para a loja. Nada é tratado aqui (quem chama decide).
+   */
+  async obterChatPosVenda(pedidoId: string): Promise<MensagemCompradorML[]> {
+    const pedido = await this.opcional(`/orders/${encodeURIComponent(pedidoId)}`);
+    const lido = pedido === null ? null : esquemaPacoteDoPedido.safeParse(pedido);
+    const pacote = (lido?.success ? lido.data.pack_id : null) ?? pedidoId;
+    const caminho = `/messages/packs/${encodeURIComponent(pacote)}/sellers/${encodeURIComponent(this.sellerId)}?tag=post_sale&mark_as_read=false`;
+    return mensagensDoChatPosVenda(await this.cliente.get(caminho), this.sellerId);
   }
 
   /**

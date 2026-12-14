@@ -241,7 +241,7 @@ describe('TelaRetiradaV2: pedido da etiqueta amarela e motivo do cliente (extra,
   const ACHADO: MotivoDoItem = {
     tipo: 'achado',
     pedido: PEDIDO,
-    motivo: { motivoReclamacao: 'O produto tem defeito ou não funciona', motivoAnotado: null, mensagens: [{ texto: 'Não liga de jeito nenhum.', enviadaEm: '2026-12-09T13:00:00.000Z' }] },
+    motivo: { motivoReclamacao: 'O produto tem defeito ou não funciona', motivoAnotado: null, mensagens: [{ texto: 'Não liga de jeito nenhum.', enviadaEm: '2026-12-09T13:00:00.000Z' }], chatPosVenda: [] },
   };
 
   it('sem pedido: "Informar o pedido"; o número do QR (triage) é recusado sem ir ao servidor', async () => {

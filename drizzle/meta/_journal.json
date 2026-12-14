@@ -260,6 +260,20 @@
       "when": 1797226656838,
       "tag": "0036_retirada_pedido_reclamacao",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797237515698,
+      "tag": "0037_reclamacao_mensagens_mediador",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797237520099,
+      "tag": "0038_limpar_motivos_reclamacao",
+      "breakpoints": true
     }
   ]
 }

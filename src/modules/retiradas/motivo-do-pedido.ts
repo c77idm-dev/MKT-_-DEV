@@ -4,6 +4,7 @@ import { empresas, itensRetiradaFull, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { motivosDosPedidos, type MotivoDoCliente } from '@/modules/mercado-livre/motivo-cliente';
+import { lerReclamacaoDoPedidoNaHora, type ResultadoNaHora } from '@/modules/mercado-livre/leitura-na-hora';
 import { buscaDosPedidosEmAndamento } from '@/modules/mercado-livre/pedidos-reclamacoes';
 
 /**
@@ -63,4 +64,26 @@ export async function contaDaRetirada(db: DbOuTx, usuario: UsuarioSessao, retira
     .leftJoin(empresas, eq(empresas.id, retiradasFull.empresaId))
     .where(eq(retiradasFull.id, retiradaId));
   return r?.conta ?? null;
+}
+
+/**
+ * (extra, 14/12) Depois de salvar o pedido do item: lê na hora as mensagens (com a mediação do ML) e o chat do pós-venda da
+ * reclamação desse pedido, se ainda faltam (ver leitura-na-hora.ts). Nunca lança e espera no máximo ~8 s; o que não deu fica
+ * para a busca das antigas.
+ */
+export async function lerReclamacaoDoItemNaHora(db: DbOuTx, usuario: UsuarioSessao, retiradaId: string, itemId: string): Promise<ResultadoNaHora> {
+  try {
+    await exigirAcessoRetirada(db, usuario, retiradaId);
+    const [i] = await db
+      .select({ pedido: itensRetiradaFull.pedidoMl, empresaId: retiradasFull.empresaId, conta: empresas.contaBitbrain })
+      .from(itensRetiradaFull)
+      .innerJoin(retiradasFull, eq(retiradasFull.id, itensRetiradaFull.retiradaId))
+      .leftJoin(empresas, eq(empresas.id, retiradasFull.empresaId))
+      .where(and(eq(itensRetiradaFull.id, itemId), eq(itensRetiradaFull.retiradaId, retiradaId)));
+    if (!i?.pedido) return 'sem_reclamacao';
+    return await lerReclamacaoDoPedidoNaHora(db, i.pedido, { conta: i.conta ?? null, empresaId: i.empresaId ?? null });
+  } catch (erro) {
+    console.error(JSON.stringify({ nivel: 'erro', origem: 'retirada', contexto: 'leitura na hora da reclamação', mensagem: erro instanceof Error ? erro.message : String(erro) }));
+    return 'falhou';
+  }
 }

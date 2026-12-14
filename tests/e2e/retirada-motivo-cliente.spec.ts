@@ -20,7 +20,7 @@ function pedidoUnico(): string {
 }
 
 /** Uma reclamação da empresa da retirada para o pedido, com o motivo e uma mensagem do comprador. */
-async function reclamacaoDoPedido(empresaId: string, pedido: string, mensagem: string) {
+async function reclamacaoDoPedido(empresaId: string, pedido: string, mensagem: string, papel: 'comprador' | 'mediador' = 'comprador') {
   await comBanco(async (db) => {
     const gestor = await usuarioPorEmail(db, USUARIOS_E2E.gestor.email);
     const [e] = await db.select({ conta: empresas.contaBitbrain }).from(empresas).where(eq(empresas.id, empresaId));
@@ -35,7 +35,10 @@ async function reclamacaoDoPedido(empresaId: string, pedido: string, mensagem: s
       pedidoId: pedido,
       pedidoLidoEm: new Date(),
       sincronizadaEm: new Date(),
-      mensagensComprador: [{ texto: mensagem, enviadaEm: '2026-12-12T13:00:00.000Z' }],
+      mensagensComprador: [{ texto: mensagem, enviadaEm: '2026-12-12T13:00:00.000Z', papel }],
+      // Já lidas na forma nova: salvar o pedido não lê nada na hora (o teste não depende do ML).
+      mensagensLidasEm: new Date(),
+      chatPosVendaLidoEm: new Date(),
     });
   });
 }
@@ -95,6 +98,27 @@ test('o Operador informa o pedido da etiqueta amarela no item e vê o motivo do 
   // Depois de recarregar, o quadro vem da página (sem nova ação).
   await page.reload();
   await expect(page.getByRole('article', { name: comReclamacao }).getByRole('region', { name: 'Motivo do cliente' })).toContainText('Não liga de jeito nenhum.');
+});
+
+test('(extra, 14/12) caso real (RF-000013): só a mediação do ML escreveu; o item mostra o texto dela com "Mediação do ML"', async ({ page }) => {
+  test.setTimeout(90_000);
+  const descricao = 'Máquina Wahl do kit';
+  const r = await prepararRetirada({ itens: [{ descricao, quantidade: 1 }] });
+  const pedido = pedidoUnico();
+  const queixa = 'Olá! O comprador nos informou que a máquina do kit não funciona.';
+  await reclamacaoDoPedido(r.empresaId, pedido, queixa, 'mediador');
+
+  await entrarComo(page, USUARIOS_E2E.operador);
+  await page.goto(`/fluxo/retiradas-full/${r.codigo}`);
+  await page.waitForLoadState('networkidle');
+  const cartao = await informarPedido(page, descricao, pedido);
+  const quadro = cartao.getByRole('region', { name: 'Motivo do cliente' });
+  await expect(quadro).toContainText('O que o cliente e a mediação do ML disseram (1 mensagem)');
+  const lista = quadro.getByRole('list', { name: 'Mensagens do cliente e da mediação na reclamação do ML' });
+  await expect(lista).toBeVisible();
+  await expect(lista.getByText('Mediação do ML')).toBeVisible();
+  await expect(lista).toContainText(queixa);
+  await semRolagemLateral(page);
 });
 
 test('o Gestor vê o pedido e o motivo do cliente por item na análise da retirada', async ({ page }) => {

@@ -52,6 +52,14 @@ const CAMINHO_MENSAGENS = /^\/post-purchase\/v1\/claims\/\d+\/messages$/;
 /** Os campos de cada mensagem que a rota devolve: sem anexos e sem o resto. */
 const CAMPOS_MENSAGEM = ['sender_role', 'receiver_role', 'message', 'date_created', 'message_date', 'status', 'stage'] as const;
 
+/** (extra, 14/12) Caminho 16, pedido novo ao Bitbrain: o chat do pós-venda do pacote (contrato, seção "Pedido: chat do pós-venda"). */
+const CAMINHO_CHAT = /^\/messages\/packs\/\d+\/sellers\/(\d+)$/;
+/** O texto do chat sem e-mail e sem telefone (o Bitbrain troca por "[removido]"). */
+function textoSemContato(texto: unknown): unknown {
+  if (typeof texto !== 'string') return texto;
+  return texto.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[removido]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[removido]');
+}
+
 const SIMPLES: RegExp[] = [
   /^\/post-purchase\/v1\/claims\/\d+$/,
   /^\/post-purchase\/v2\/claims\/\d+\/returns$/,
@@ -104,7 +112,7 @@ function loteDeAnunciosPermitido(q: URLSearchParams): boolean {
 const DO_VENDEDOR: RegExp[] = [/^\/users\/(\d+)\/invoices\/orders\/\d+$/, /^\/users\/(\d+)\/invoices\/documents\/xml\/[A-Za-z0-9_-]+\/authorized$/];
 const PARAMETROS_BUSCA = new Set(['player_user_id', 'player_role', 'range', 'limit', 'offset']);
 
-/** A lista fechada do contrato: os formatos de 1 a 15 (o 15 é o pedido de 11/12), só GET, {seller} igual ao da empresa e só os parâmetros da busca. */
+/** A lista fechada do contrato: os formatos de 1 a 16 (o 15 é o pedido de 11/12, o 16 o de 14/12), só GET, {seller} igual ao da empresa e só os parâmetros da busca. */
 export function caminhoPermitido(alvo: URL, sellerId: string): boolean {
   const caminho = alvo.pathname;
   if (decodeURIComponent(alvo.pathname + alvo.search).length > MAX_CAMINHO) return false;
@@ -131,6 +139,11 @@ export function caminhoPermitido(alvo: URL, sellerId: string): boolean {
       offset >= 0 &&
       offset <= 9900
     );
+  }
+  const chat = CAMINHO_CHAT.exec(caminho);
+  if (chat) {
+    const p = parametrosUnicos(alvo.searchParams);
+    return chat[1] === sellerId && !!p && p.size === 2 && p.get('tag') === 'post_sale' && p.get('mark_as_read') === 'false';
   }
   if (alvo.search) return false;
   if (SIMPLES.some((r) => r.test(caminho))) return true;
@@ -175,6 +188,24 @@ export function semDadosPessoais(caminho: string, corpo: unknown): unknown {
       ...(ehObjeto(m) && ehObjeto(m.message_moderation) ? { message_moderation: { status: m.message_moderation.status ?? null } } : {}),
     }));
   }
+  const chat = CAMINHO_CHAT.exec(caminho);
+  if (chat && ehObjeto(corpo) && Array.isArray(corpo.messages)) {
+    const papel = (lado: unknown) => (ehObjeto(lado) && lado.user_id !== undefined ? (String(lado.user_id) === chat[1] ? 'seller' : 'buyer') : null);
+    return {
+      messages: corpo.messages.map((m) =>
+        ehObjeto(m)
+          ? {
+              from_role: papel(m.from),
+              to_role: papel(m.to),
+              text: textoSemContato(m.text),
+              message_date: { created: ehObjeto(m.message_date) ? (m.message_date.created ?? null) : null },
+              status: m.status ?? null,
+              ...(ehObjeto(m.message_moderation) ? { message_moderation: { status: m.message_moderation.status ?? null } } : {}),
+            }
+          : m,
+      ),
+    };
+  }
   if (/^\/post-purchase\/v2\/claims\/\d+\/returns$/.test(caminho)) return Array.isArray(corpo) ? corpo.map(devolucaoSemEndereco) : devolucaoSemEndereco(corpo);
   return corpo;
 }
@@ -207,7 +238,7 @@ export const fetchBitbrainFalso: typeof fetch = async (entrada, init) => {
   if (!dados || !caminho.startsWith('/')) return respostaJson({ erro: 'empresa sem conta do ML' }, 404);
   const alvo = new URL(caminho, API_ML);
   if (!caminhoPermitido(alvo, dados.seller_id)) return respostaJson({ erro: 'caminho não permitido' }, 403);
-  if (empresa === EMPRESA_FALSA_SEM_CATALOGO && (/^\/users\/\d+\/items\/search$/.test(alvo.pathname) || alvo.pathname === '/items/bulk' || CAMINHO_MENSAGENS.test(alvo.pathname))) {
+  if (empresa === EMPRESA_FALSA_SEM_CATALOGO && (/^\/users\/\d+\/items\/search$/.test(alvo.pathname) || alvo.pathname === '/items/bulk' || CAMINHO_MENSAGENS.test(alvo.pathname) || CAMINHO_CHAT.test(alvo.pathname))) {
     return respostaJson({ erro: 'caminho não permitido' }, 403);
   }
   if (alvo.pathname === '/post-purchase/v1/claims/search') return buscaFalsa(empresa, alvo);
