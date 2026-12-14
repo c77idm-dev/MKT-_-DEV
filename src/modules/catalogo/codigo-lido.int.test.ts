@@ -108,6 +108,47 @@ describe('resolverCodigoLido', () => {
   });
 });
 
+// (extra, 14/12) `101308` e `101308V` são o mesmo produto: o EAN fica com um deles e o outro entra sem EAN.
+describe('resolverCodigoLido: SKU com "V" no fim', () => {
+  let semVId: string;
+  let comVId: string;
+  beforeEach(async () => {
+    semVId = await criarProdutoTeste(db, { sku: '101308', ean: '0043917008011', descricao: 'Wahl Home Cut 220v' });
+    comVId = await criarProdutoTeste(db, { sku: '101308V', ean: null, descricao: 'Wahl Home Cut 220v' });
+  });
+
+  it('o item espera o SKU com V e o EAN lido é do SKU sem V: é o esperado', async () => {
+    const r = await resolverCodigoLido(db, '0043917008011', { tipo: 'item', produtoEsperadoId: comVId, skuEsperado: '101308V' });
+    expect(r).toMatchObject({ tipo: 'achou', codigoUsado: 'EAN', esperado: true, produto: { id: comVId, sku: '101308V' } });
+  });
+
+  it('o item espera o SKU sem V e o EAN é do SKU com V: é o esperado', async () => {
+    await db.update(produtos).set({ ean: null }).where(sqlDrizzle`${produtos.id} = ${semVId}`);
+    await db.update(produtos).set({ ean: '0043917008011' }).where(sqlDrizzle`${produtos.id} = ${comVId}`);
+    const r = await resolverCodigoLido(db, '43917008011', { tipo: 'item', produtoEsperadoId: semVId, skuEsperado: '101308' });
+    expect(r).toMatchObject({ tipo: 'achou', codigoUsado: 'EAN', esperado: true, produto: { id: semVId } });
+  });
+
+  it('o item esperado está fora do cadastro: o EAN do par com V vale como esperado e devolve o produto achado', async () => {
+    const r = await resolverCodigoLido(db, '0043917008011', { tipo: 'item', produtoEsperadoId: null, skuEsperado: '101308v' });
+    expect(r).toMatchObject({ tipo: 'achou', codigoUsado: 'EAN', esperado: true, produto: { id: semVId } });
+  });
+
+  it('o SKU digitado sem V serve para o item do SKU com V, e o contrário', async () => {
+    const semV = await resolverCodigoLido(db, '101308', { tipo: 'item', produtoEsperadoId: comVId, skuEsperado: '101308V' });
+    expect(semV).toMatchObject({ tipo: 'achou', codigoUsado: 'SKU', esperado: true, produto: { id: comVId } });
+    const comV = await resolverCodigoLido(db, '101308v', { tipo: 'item', produtoEsperadoId: semVId, skuEsperado: '101308' });
+    expect(comV).toMatchObject({ tipo: 'achou', codigoUsado: 'SKU', esperado: true, produto: { id: semVId } });
+  });
+
+  it('EAN de outro produto continua não sendo o esperado; sem item esperado nada muda', async () => {
+    const outro = await resolverCodigoLido(db, '7891000000014', { tipo: 'item', produtoEsperadoId: comVId, skuEsperado: '101308V' });
+    expect(outro).toMatchObject({ tipo: 'achou', codigoUsado: 'EAN', esperado: false, produto: { id: caboId } });
+    const catalogo = await resolverCodigoLido(db, '0043917008011', { tipo: 'catalogo' });
+    expect(catalogo).toMatchObject({ tipo: 'achou', codigoUsado: 'EAN', esperado: false, produto: { id: semVId } });
+  });
+});
+
 describe('eanLidoDeVerdadeSql', () => {
   it('só devolve o texto lido quando a leitura foi um EAN (tipo EAN ou vazio); SKU e desconhecido viram nulo', async () => {
     const valor = async (tipo: string | null) => {

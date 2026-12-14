@@ -1,8 +1,9 @@
-import { and, asc, count, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, not, sql, type AnyColumn } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { eanRepetidoCatalogo, empresas, produtoAnuncio } from '@/db/schema';
 import { empresasDoUsuario } from '@/modules/empresas/acesso';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
+import { PADRAO_SQL_SKU_COM_V } from './sku-com-v';
 
 /**
  * (extra, catálogo do ML por empresa) Onde cada produto é anunciado. O produto é um por SKU; cada anúncio lido vira uma
@@ -116,16 +117,26 @@ export async function gravarEanRepetido(tx: DbOuTx, empresaId: string, pares: re
 
 export type LinhaEanRepetido = { empresaId: string; empresa: string; sku: string; titulo: string; skuDono: string; tituloDono: string; ean: string };
 
-/** Para a página de importação: os pares com teto (`limite`) e o total, só das empresas do usuário. */
+/**
+ * Para a página de importação: os pares com teto (`limite`) e o total, só das empresas do usuário. (extra, 14/12) Os pares do
+ * mesmo SKU com e sem "V" no fim ficam fora de `total` e de `linhas`; `mesmoProdutoComV` diz quantos são.
+ */
 export async function listarEanRepetido(
   db: DbOuTx,
   usuario: UsuarioSessao,
   o: { limite: number; empresaId?: string },
-): Promise<{ total: number; linhas: LinhaEanRepetido[] }> {
+): Promise<{ total: number; mesmoProdutoComV: number; linhas: LinhaEanRepetido[] }> {
   const visiveis = await empresasVisiveis(db, usuario);
-  if (visiveis && visiveis.length === 0) return { total: 0, linhas: [] };
-  const onde = and(visiveis ? inArray(eanRepetidoCatalogo.empresaId, visiveis) : undefined, o.empresaId ? eq(eanRepetidoCatalogo.empresaId, o.empresaId) : undefined);
-  const [{ total }] = await db.select({ total: count() }).from(eanRepetidoCatalogo).where(onde);
+  if (visiveis && visiveis.length === 0) return { total: 0, mesmoProdutoComV: 0, linhas: [] };
+  const doUsuario = and(visiveis ? inArray(eanRepetidoCatalogo.empresaId, visiveis) : undefined, o.empresaId ? eq(eanRepetidoCatalogo.empresaId, o.empresaId) : undefined);
+  // (extra, 14/12) O par do mesmo SKU com e sem "V" no fim é um produto só (`sku-com-v.ts`): sai da lista e é contado à parte.
+  const semV = (coluna: AnyColumn) => sql`regexp_replace(${coluna}, ${PADRAO_SQL_SKU_COM_V}, '\\1')`;
+  const comV = sql`${semV(eanRepetidoCatalogo.sku)} = ${semV(eanRepetidoCatalogo.skuDono)}`;
+  const onde = and(doUsuario, not(comV));
+  const [{ total, mesmoProdutoComV }] = await db
+    .select({ total: sql<number>`count(*) filter (where not ${comV})`.mapWith(Number), mesmoProdutoComV: sql<number>`count(*) filter (where ${comV})`.mapWith(Number) })
+    .from(eanRepetidoCatalogo)
+    .where(doUsuario);
   const linhas = await db
     .select({
       empresaId: eanRepetidoCatalogo.empresaId,
@@ -141,5 +152,5 @@ export async function listarEanRepetido(
     .where(onde)
     .orderBy(asc(eanRepetidoCatalogo.ean), asc(eanRepetidoCatalogo.sku), asc(empresas.nome))
     .limit(o.limite);
-  return { total, linhas };
+  return { total, mesmoProdutoComV, linhas };
 }

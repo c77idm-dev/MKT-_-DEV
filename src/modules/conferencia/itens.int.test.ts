@@ -98,6 +98,30 @@ describe('registrarEan', () => {
   });
 });
 
+// (extra, 14/12) `101308` e `101308V` são o mesmo produto: o EAN está no cadastro de um só.
+describe('registrarEan: SKU com "V" no fim', () => {
+  it('o item é do SKU com V (sem EAN) e o EAN lido é do SKU sem V: confere e o recebido é o esperado', async () => {
+    await criarProdutoTeste(db, { sku: '101308', ean: '0043917008011', descricao: 'Wahl Home Cut 220v' });
+    const comVId = await criarProdutoTeste(db, { sku: '101308V', ean: null, descricao: 'Wahl Home Cut Cinza 220v' });
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: '101308V', quantidade: 1 }] });
+    expect(await registrarEan(db, d.id, d.itens[0], '0043917008011', operador)).toEqual({
+      situacao: 'confere',
+      produtoRecebido: { sku: '101308V', descricao: 'Wahl Home Cut Cinza 220v' },
+      sugerirMotivo: null,
+    });
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: '0043917008011', codigoLidoTipo: 'EAN', produtoRecebidoId: comVId });
+  });
+
+  it('o SKU digitado sem V confere no item do SKU com V; o EAN de outro produto continua divergente', async () => {
+    const comVId = await criarProdutoTeste(db, { sku: '101308V', ean: null, descricao: 'Wahl Home Cut Cinza 220v' });
+    const d = await criarDevolucaoEmConferencia(db, operador, { itens: [{ sku: '101308V', quantidade: 1 }] });
+    expect(await registrarEan(db, d.id, d.itens[0], '101308', operador)).toMatchObject({ situacao: 'confere', codigoUsado: 'SKU' });
+    expect(await item(d.itens[0])).toMatchObject({ eanLido: '101308', codigoLidoTipo: 'SKU', produtoRecebidoId: comVId });
+    expect(await registrarEan(db, d.id, d.itens[0], '7891000000014', operador)).toMatchObject({ situacao: 'diverge', sugerirMotivo: 'DIVERGENTE' });
+    expect(await item(d.itens[0])).toMatchObject({ produtoRecebidoId: outroId });
+  });
+});
+
 // (extra) Bipar pelo EAN ou pelo SKU: o mesmo campo aceita os dois; a conferência continua igual.
 describe('registrarEan pelo SKU', () => {
   it('SKU do item esperado confere (maiúsculas trocadas, espaços nas pontas) e guarda que foi lido pelo SKU', async () => {

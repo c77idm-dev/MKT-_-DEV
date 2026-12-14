@@ -2,6 +2,7 @@ import { asc, eq, inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
 import { produtos } from '@/db/schema';
 import { normalizarSku } from './documentos';
+import { mesmoProdutoComV } from './sku-com-v';
 
 /**
  * (extra) Bipar pelo EAN ou pelo SKU: a etiqueta EAN às vezes vem estragada e não lê, mas o SKU bate. Esta é a única função
@@ -63,13 +64,21 @@ async function acharPorEan(db: DbOuTx, bruto: string, preferirId: string | null)
 async function resolverSemEscolha(db: DbOuTx, bruto: string, contexto: ContextoLeitura): Promise<ResolucaoCodigo> {
   const esperadoId = contexto.tipo === 'item' ? contexto.produtoEsperadoId : null;
   const porEan = await acharPorEan(db, bruto, esperadoId);
-  if (porEan) return { tipo: 'achou', codigoUsado: 'EAN', produto: porEan, esperado: porEan.id === esperadoId };
+  if (porEan) {
+    // (extra, 14/12) O EAN é do produto com o mesmo SKU, com ou sem "V" no fim (`101308` e `101308V`): é o produto esperado.
+    if (contexto.tipo === 'item' && porEan.id !== esperadoId && mesmoProdutoComV(porEan.sku, contexto.skuEsperado)) {
+      const [esperado] = esperadoId ? await db.select(COLUNAS).from(produtos).where(eq(produtos.id, esperadoId)) : [];
+      return { tipo: 'achou', codigoUsado: 'EAN', produto: esperado ?? porEan, esperado: true };
+    }
+    return { tipo: 'achou', codigoUsado: 'EAN', produto: porEan, esperado: porEan.id === esperadoId };
+  }
 
   const sku = normalizarSku(bruto);
   if (sku === '') return { tipo: 'nao_achou' };
 
   // O SKU do item esperado vence a busca no cadastro (e a lista): é o caso do pedido, "o SKU bate certinho".
-  if (contexto.tipo === 'item' && normalizarSku(contexto.skuEsperado) === sku) {
+  // (extra, 14/12) Vale também o mesmo SKU com ou sem "V" no fim (ver `sku-com-v.ts`).
+  if (contexto.tipo === 'item' && mesmoProdutoComV(contexto.skuEsperado, sku)) {
     if (!contexto.produtoEsperadoId) return { tipo: 'achou', codigoUsado: 'SKU', produto: null, esperado: true };
     const [esperado] = await db.select(COLUNAS).from(produtos).where(eq(produtos.id, contexto.produtoEsperadoId));
     return { tipo: 'achou', codigoUsado: 'SKU', produto: esperado ?? null, esperado: true };
