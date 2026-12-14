@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { FotoAmpliada } from '@/components/FotoAmpliada';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -109,10 +110,10 @@ function Foto({ url, alt, grade = false }: { url: string | undefined; alt: strin
   if (!url) return <span className="text-sm text-texto-2">Foto em processamento.</span>;
   // Na grade de 4 colunas a miniatura ocupa a coluna (em 390 px a coluna tem menos de 96 px).
   return (
-    <a href={url} target="_blank" rel="noreferrer" className={`inline-flex min-h-11 ${grade ? 'w-full' : 'w-fit'}`}>
+    <FotoAmpliada url={url} titulo={alt} className={`inline-flex min-h-11 ${grade ? 'w-full' : 'w-fit'}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- link temporário de 10 min: não passa pelo otimizador de imagens */}
       <img src={url} alt={alt} className={`${grade ? 'aspect-square w-full' : 'size-24'} rounded-lg object-cover`} />
-    </a>
+    </FotoAmpliada>
   );
 }
 

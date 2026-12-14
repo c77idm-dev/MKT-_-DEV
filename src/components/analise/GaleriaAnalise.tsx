@@ -1,20 +1,21 @@
 import type { FotoAnalise } from '@/modules/analise/consultas';
+import { FotoAmpliada } from '@/components/FotoAmpliada';
 import { ROTULO_SITUACAO_PROCESSAMENTO } from '@/modules/midia/dominio';
 
 /**
  * (extra, E34) As 12 fotos do pacote, em grupos (Produto 8, Etiqueta 3, Código de barras 1) e a do guardado. Cada foto pronta
- * abre ampliada numa aba nova (o link temporário de 10 minutos); a que falta ou ainda processa mostra o motivo no lugar.
+ * abre ampliada numa janela por cima da tela (extra, 14/12; o link temporário de 10 minutos); a que falta ou ainda processa mostra o motivo no lugar.
  */
 export function Miniatura({ foto }: { foto: FotoAnalise }) {
   const base = 'relative flex aspect-[4/3] min-h-11 w-full overflow-hidden rounded-lg border';
   const legenda = <span className="absolute inset-x-0 bottom-0 bg-superficie/90 px-1.5 py-0.5 text-[11px] font-semibold text-texto">{foto.rotulo}</span>;
   if (foto.url) {
     return (
-      <a href={foto.url} target="_blank" rel="noopener noreferrer" className={`${base} border-borda hover:border-destaque`} aria-label={`Ampliar a foto ${foto.rotulo}`}>
+      <FotoAmpliada url={foto.url} titulo={foto.rotulo} className={`${base} border-borda hover:border-destaque`} rotulo={`Ampliar a foto ${foto.rotulo}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- link temporário assinado; o otimizador do Next não serve */}
         <img src={foto.url} alt="" loading="lazy" className="size-full object-cover" />
         {legenda}
-      </a>
+      </FotoAmpliada>
     );
   }
   const situacao = foto.situacao ? ROTULO_SITUACAO_PROCESSAMENTO[foto.situacao] : 'Sem foto';

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { FotoAmpliada } from '@/components/FotoAmpliada';
 import { ALERTA_ERRO, BOTAO_SECUNDARIO } from '@/components/estilos';
 import { comprimirFoto } from '@/components/midia/comprimirFoto';
 import type { RegistroEnvio } from '@/components/midia/filaEnvios';
@@ -87,10 +88,10 @@ function FotoDaMensagem({ m }: { m: MensagemJson }) {
   if (!m.foto) return null;
   if (m.foto.url) {
     return (
-      <a href={m.foto.url} target="_blank" rel="noopener noreferrer" className="mt-2 block w-fit" aria-label="Abrir a foto anexada">
+      <FotoAmpliada url={m.foto.url} titulo="Foto anexada" className="mt-2 block w-fit" rotulo="Abrir a foto anexada">
         {/* eslint-disable-next-line @next/next/no-img-element -- link temporário: não passa pelo otimizador de imagens */}
         <img src={m.foto.url} alt="Foto anexada" className="h-24 w-32 rounded-lg border border-borda object-cover" />
-      </a>
+      </FotoAmpliada>
     );
   }
   return (
