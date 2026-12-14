@@ -62,6 +62,19 @@ test('decidir Estoque Bom e depois mudar para Estoque Problema com motivo, até 
   await expect(painel.getByRole('heading', { name: 'Código de barras (1)' })).toBeVisible();
   await expect(painel.getByText('12/12 fotos prontas.', { exact: false })).toBeVisible();
   await expect(painel.getByRole('link', { name: 'Ampliar a foto Etiq. 1' })).toBeVisible();
+  // (extra, 14/12) A foto abre numa janela por cima da tela, sem aba nova; Esc fecha e a pessoa continua onde estava.
+  const etiqueta = painel.getByRole('link', { name: 'Ampliar a foto Etiq. 1' });
+  await aguardarHidratacao(etiqueta);
+  const abas = page.context().pages().length;
+  await etiqueta.click();
+  const janela = page.getByRole('dialog', { name: 'Etiq. 1' });
+  await expect(janela).toBeVisible();
+  await expect(janela.getByRole('img', { name: 'Etiq. 1' })).toBeVisible();
+  await expect(janela.getByRole('link', { name: 'Abrir em outra aba' })).toBeVisible();
+  expect(page.context().pages().length).toBe(abas);
+  await semRolagemLateral(page);
+  await page.keyboard.press('Escape');
+  await expect(janela).toBeHidden();
   await semRolagemLateral(page);
 
   const bom = painel.getByRole('button', { name: 'Estoque Bom', exact: true });
