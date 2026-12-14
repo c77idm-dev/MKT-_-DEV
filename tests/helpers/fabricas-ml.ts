@@ -129,6 +129,13 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
   readonly mensagens = new Map<string, MensagemCompradorML[]>();
   readonly consultasMensagens: string[] = [];
   falhaNasMensagens: unknown = null;
+  /**
+   * (extra, 14/12) A busca das reclamações antigas: o pedido de cada reclamação (sem entrada, o `pedidoId` da reclamação
+   * guardada; sem ela, 404), as consultas feitas e a falha a lançar (uma vez por reclamação em `falhasNoPedido`).
+   */
+  readonly pedidosDasReclamacoes = new Map<string, string | null>();
+  readonly consultasPedido: string[] = [];
+  readonly falhasNoPedido = new Map<string, unknown>();
 
   guardar(dados: DadosDevolucaoML): this {
     this.reclamacoes.set(dados.reclamacaoId, dados);
@@ -151,6 +158,16 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
     this.consultasMensagens.push(reclamacaoId);
     if (this.falhaNasMensagens) throw this.falhaNasMensagens;
     return this.mensagens.get(reclamacaoId) ?? [];
+  }
+
+  async obterPedidoDaReclamacao(reclamacaoId: string): Promise<string | null> {
+    this.consultasPedido.push(reclamacaoId);
+    const falha = this.falhasNoPedido.get(reclamacaoId);
+    if (falha !== undefined) throw falha;
+    if (this.pedidosDasReclamacoes.has(reclamacaoId)) return this.pedidosDasReclamacoes.get(reclamacaoId) ?? null;
+    const dados = this.reclamacoes.get(reclamacaoId);
+    if (!dados) throw new ErroML(404, '{"message":"not_found"}', `/post-purchase/v1/claims/${reclamacaoId}`);
+    return dados.pedidoId ?? null;
   }
 
   async obterVenda(pedidoId: string): Promise<VendaML | null> {

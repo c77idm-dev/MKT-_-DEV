@@ -18,7 +18,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const ITEM_BOM: ItemRetiradaVista = { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone', eanLido: '789', quantidade: 2, semCadastro: false, destino: 'BOM', motivo: null, observacao: null };
+const ITEM_BOM: ItemRetiradaVista = { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone', eanLido: '789', quantidade: 2, semCadastro: false, destino: 'BOM', motivo: null, observacao: null, pedidoMl: null };
 
 function montar(situacao: SituacaoRetirada, perfil: Perfil = 'GESTOR', itens: ItemRetiradaVista[] = [], fluxoVersao?: number, empresas?: DadosMudarEmpresaRetirada) {
   const acoes = {

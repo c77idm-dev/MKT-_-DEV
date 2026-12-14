@@ -17,7 +17,7 @@ import {
   extrasDaReclamacao,
   gtinDoAnuncio,
   idEnvioDaVenda,
-  mapearReclamacao, prazoDaReclamacao, produtoDoAnuncio, quantidadeML, temDevolucao, textoMotivoReclamacao } from './mapeamento';
+  mapearReclamacao, pedidoDaReclamacao, prazoDaReclamacao, produtoDoAnuncio, quantidadeML, temDevolucao, textoMotivoReclamacao } from './mapeamento';
 
 const COMPLETA = { reclamacao, devolucao, pedidos: [pedido], anuncios: [anuncio], envio };
 
@@ -27,6 +27,7 @@ describe('mapearReclamacao (spec §7.2 e §7.3)', () => {
       reclamacaoId: '5292183123',
       statusReclamacao: 'opened',
       motivoId: 'PDD9949',
+      pedidoId: '2000008003035430',
       subtipo: 'return_total',
       statusDevolucao: 'shipped',
       atualizadaEm: new Date('2026-11-09T14:20:00.000-03:00'),
@@ -492,5 +493,24 @@ describe('vendas (ficha da venda, emenda E27, extra)', () => {
     const r = mapearReclamacao({ ...COMPLETA, envioVenda: { id: { x: 1 }, status: 42, logistic_type: 'fulfillment' } });
     expect(r.vendas[0].situacaoEnvio).toBeNull();
     expect(r.extras.ehFull).toBe(true);
+  });
+});
+
+describe('pedidoDaReclamacao (extra, 14/12: o item da Retirada do Full acha a reclamação pelo pedido)', () => {
+  const base = esquemaReclamacao.parse(reclamacao);
+  it('o resource_id quando o recurso é o pedido', () => {
+    expect(pedidoDaReclamacao({ ...base, resource: 'order', resource_id: '2000008003035430' })).toBe('2000008003035430');
+  });
+  it('null quando o recurso é outro, falta ou o id não é número', () => {
+    expect(pedidoDaReclamacao({ ...base, resource: 'shipment', resource_id: '4300000001' })).toBeNull();
+    expect(pedidoDaReclamacao({ ...base, resource: null, resource_id: '2000008003035430' })).toBeNull();
+    expect(pedidoDaReclamacao({ ...base, resource: 'order', resource_id: null })).toBeNull();
+    expect(pedidoDaReclamacao({ ...base, resource: 'order', resource_id: 'abc' })).toBeNull();
+  });
+  it('o esquema tolera a reclamação sem o campo resource (nunca derruba a sincronização)', () => {
+    const { resource: _r, ...semResource } = reclamacao as Record<string, unknown>;
+    void _r;
+    expect(esquemaReclamacao.parse(semResource).resource).toBeNull();
+    expect(esquemaReclamacao.parse({ ...reclamacao, resource: 42 }).resource).toBeNull();
   });
 });

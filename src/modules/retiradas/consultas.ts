@@ -82,6 +82,8 @@ export type ItemRetiradaVista = {
   destino: DestinoItem | null;
   motivo: MotivoItem | null;
   observacao: string | null;
+  /** (extra, 14/12) O pedido da etiqueta amarela (fluxo 2); null = não informado. */
+  pedidoMl: string | null;
 };
 
 export type EvidenciaRetirada = {
@@ -136,6 +138,7 @@ export async function listarItensRetirada(db: DbOuTx, retiradaId: string): Promi
       destino: itensRetiradaFull.destino,
       motivo: itensRetiradaFull.motivo,
       observacao: itensRetiradaFull.observacao,
+      pedidoMl: itensRetiradaFull.pedidoMl,
     })
     .from(itensRetiradaFull)
     .leftJoin(produtos, eq(produtos.id, itensRetiradaFull.produtoId))
@@ -153,6 +156,7 @@ export async function listarItensRetirada(db: DbOuTx, retiradaId: string): Promi
     destino: l.destino,
     motivo: l.motivo,
     observacao: l.observacao,
+    pedidoMl: l.pedidoMl,
   }));
 }
 

@@ -49,17 +49,30 @@ export function MensagensDoCliente({ mensagens, abrir, resumo }: { mensagens: Me
  * para o Operador testar o que ele reclamou. O motivo da reclamação do ML em destaque; o "Motivo do cliente" anotado na
  * devolução só quando diz outra coisa; embaixo, recolhível, o que o cliente escreveu. Compacto, para caber no celular.
  */
-export function QuadroMotivoCliente({ motivo, className = '' }: { motivo: MotivoDoCliente; className?: string }) {
+export function QuadroMotivoCliente({
+  motivo,
+  className = '',
+  idTitulo = 'titulo-motivo-cliente',
+  nivel = 2,
+}: {
+  motivo: MotivoDoCliente;
+  className?: string;
+  /** (extra, 14/12) Na Retirada do Full há um quadro por item: cada um com o seu id. */
+  idTitulo?: string;
+  /** (extra, 14/12) Dentro do cartão do item o título é h4. */
+  nivel?: 2 | 4;
+}) {
   const { motivoReclamacao, motivoAnotado, mensagens } = motivo;
   const vazio = !motivoReclamacao && !motivoAnotado && mensagens.length === 0;
+  const Titulo = nivel === 4 ? 'h4' : 'h2';
   return (
     <section
-      aria-labelledby="titulo-motivo-cliente"
+      aria-labelledby={idTitulo}
       className={`flex flex-col gap-1 rounded-xl border-2 border-atencao bg-atencao-suave px-3 py-2 text-sm text-texto ${className}`}
     >
-      <h2 id="titulo-motivo-cliente" className="text-[13px] font-bold uppercase tracking-wide text-atencao">
+      <Titulo id={idTitulo} className="text-[13px] font-bold uppercase tracking-wide text-atencao">
         Motivo do cliente
-      </h2>
+      </Titulo>
       {vazio && <p className="text-texto-2">{SEM_MOTIVO}</p>}
       {motivoReclamacao && <p className="break-words text-base font-bold">{motivoReclamacao}</p>}
       {motivoAnotado && (

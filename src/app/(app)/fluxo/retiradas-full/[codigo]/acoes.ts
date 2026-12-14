@@ -22,6 +22,10 @@ import { mudarEmpresaDaRetirada } from '@/modules/retiradas/mudar-empresa';
 import { enviarRetiradaParaAnalise, ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
 import { ErroRetirada } from '@/modules/retiradas/erros';
 import { guardarRetirada } from '@/modules/retiradas/guardar';
+import { contaDaRetirada, motivosDosItensDaRetirada, type MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
+import { obterFila } from '@/modules/fila/fila';
+import { adiantarBuscaDosPedidos } from '@/modules/mercado-livre/pedidos-reclamacoes';
+import { mensagemDoErro } from '@/lib/log';
 import {
   alterarQuantidade,
   biparProduto,
@@ -32,6 +36,7 @@ import {
   itensSemDefeito,
   juntarItem,
   darChegadaPelaEtiquetaAmarela,
+  informarPedidoDoItem,
   marcarSemDefeito,
   procurarPelaEtiquetaAmarela,
   processoDaRetirada,
@@ -54,6 +59,8 @@ export type ResultadoAcaoRetirada =
       escolher?: { codigo: string; candidatos: ProdutoCandidato[] };
       /** (extra) O item que a leitura somou ou criou (o aviso "Somado: …" não depende do EAN guardado: o SKU não é um EAN). */
       somadoItemId?: string;
+      /** (extra, 14/12) O "Motivo do cliente" de cada item com o pedido da etiqueta amarela (pelo id do item). */
+      motivos?: Record<string, MotivoDoItem>;
     }
   | { ok: false; mensagem: string };
 
@@ -230,7 +237,9 @@ async function executar(
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     const pedirDescricao = await fazer(db);
     const [itens, semDefeito] = await Promise.all([listarItensRetirada(db, String(retiradaId)), itensSemDefeito(db, String(retiradaId))]);
-    return pedirDescricao ? { ok: true, itens, semDefeito, pedirDescricao } : { ok: true, itens, semDefeito };
+    // (extra, 14/12) Só quando algum item tem o pedido da etiqueta amarela (a tela só mostra o motivo do pedido atual do item).
+    const motivos = itens.some((i) => i.pedidoMl) ? { motivos: await motivosDosItensDaRetirada(db, usuario, String(retiradaId)) } : {};
+    return pedirDescricao ? { ok: true, itens, semDefeito, ...motivos, pedirDescricao } : { ok: true, itens, semDefeito, ...motivos };
   } catch (erro) {
     if (erro instanceof ErroRetirada) return { ok: false, mensagem: erro.message };
     throw erro;
@@ -328,6 +337,29 @@ export async function semDefeitoAcao(retiradaId: string, itemId: string, semDefe
   return executar(retiradaId, usuario, (db) =>
     marcarSemDefeito(db, { retiradaId: String(retiradaId), itemId: String(itemId), semDefeito: semDefeito === true }, usuario),
   );
+}
+
+/**
+ * (extra, 14/12) "Pedido da etiqueta amarela" do item (vazio tira o pedido). A reclamação do pedido volta em `motivos`. Sem
+ * reclamação achada e com a busca das antigas ainda andando na conta da empresa, a busca dessa conta é adiantada (a tela não
+ * espera: diz que a busca ainda está terminando).
+ */
+export async function pedidoDoItemAcao(retiradaId: string, itemId: string, pedido: string): Promise<ResultadoAcaoRetirada> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  const r = await executar(retiradaId, usuario, async (db) => {
+    await informarPedidoDoItem(db, { retiradaId: String(retiradaId), itemId: String(itemId), pedido: typeof pedido === 'string' ? pedido : null }, usuario);
+  });
+  const doItem = r.ok ? r.motivos?.[String(itemId)] : undefined;
+  if (doItem?.tipo === 'nao_achado' && doItem.buscando) {
+    try {
+      const db = obterDb();
+      await adiantarBuscaDosPedidos(db, obterFila(), await contaDaRetirada(db, usuario, String(retiradaId)), new Date());
+    } catch (erro) {
+      // Só adianta a vez: a varredura pede de novo em até 15 min.
+      console.error(JSON.stringify({ nivel: 'erro', origem: 'retirada', contexto: 'adiantar a busca dos pedidos', mensagem: mensagemDoErro(erro) }));
+    }
+  }
+  return r;
 }
 
 async function empresaDaRetirada(retiradaId: string, usuario: UsuarioSessao): Promise<string | null> {

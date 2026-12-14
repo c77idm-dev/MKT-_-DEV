@@ -7,6 +7,8 @@ import { ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import { LIMITE_FOTOS_V2 } from '@/modules/midia/dominio';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { QUANTIDADE_MAXIMA } from '@/modules/retiradas/dominio';
+import type { MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
+import { PedidoDoItem } from './PedidoDoItem';
 
 type Props = {
   item: ItemRetiradaVista;
@@ -34,6 +36,10 @@ type Props = {
   aoSeparar?: (quantidade: number) => void;
   aoJuntar?: () => void;
   aoRemover?: () => void;
+  /** (extra, 14/12) O que o cliente reclamou, quando o item tem o pedido da etiqueta amarela. */
+  motivo?: MotivoDoItem;
+  /** (extra, 14/12) Grava o pedido da etiqueta amarela (vazio tira); `depois` fecha o formulário. Só na Aberta. */
+  aoInformarPedido?: (pedido: string, depois: () => void) => void;
 };
 
 const BOTAO_PASSO =
@@ -90,7 +96,8 @@ function FormularioSeparar({
 
 /**
  * (extra, E35, §9.1) Um item da retirada do fluxo novo, em cartão: produto (ou descrição), EAN, quantidade, "Fotos n de 12"
- * (verde completo, âmbar faltando), "Fotografar" e (extra, 11/12) a situação do Vídeo de Prova do item. Na Aberta: − e +, "Separar unidades", "Juntar de volta" e "Remover" (segundo
+ * (verde completo, âmbar faltando), "Fotografar", (extra, 11/12) a situação do Vídeo de Prova do item e (extra, 14/12) o
+ * pedido da etiqueta amarela com o "Motivo do cliente". Na Aberta: − e +, "Separar unidades", "Juntar de volta" e "Remover" (segundo
  * toque). Sem destino na tela do Operador: quem decide é o Gestor; depois da decisão, o cartão mostra o destino.
  */
 export function ItemRetiradaV2(p: Props) {
@@ -121,6 +128,17 @@ export function ItemRetiradaV2(p: Props) {
           {item.sku ? `${item.sku} · ` : ''}EAN {item.eanLido ?? '—'}
         </p>
       </div>
+
+      {/* (extra, 14/12) O pedido da etiqueta amarela e o que o cliente reclamou. */}
+      <PedidoDoItem
+        itemId={item.id}
+        alvo={alvo}
+        pedido={item.pedidoMl}
+        motivo={p.motivo}
+        editavel={p.editavel}
+        ocupado={p.ocupado}
+        aoSalvar={p.aoInformarPedido}
+      />
 
       {p.mostrarDecisao && item.destino && (
         <div className="flex flex-col gap-1" data-testid={`decisao-${item.id}`}>

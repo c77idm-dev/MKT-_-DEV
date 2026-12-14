@@ -97,8 +97,23 @@ export const reclamacoesMl = pgTable(
      * caracteres. Nulo = nunca lidas (ex.: a rota do Bitbrain ainda sem o caminho); uma leitura que falha não apaga as de antes.
      */
     mensagensComprador: jsonb('mensagens_comprador').$type<MensagemCompradorML[]>(),
+    /**
+     * (extra, 14/12) O pedido do ML da reclamação (`resource_id` quando `resource` = "order"). Liga o item da Retirada do Full
+     * (pedido da etiqueta amarela) à reclamação. Nulo = o ML não informou ou a reclamação ainda não foi relida; uma leitura sem
+     * o pedido nunca apaga o que já se sabia.
+     */
+    pedidoId: text('pedido_id'),
+    /**
+     * (extra, 14/12) Quando a reclamação foi lida por último para saber o pedido (sincronização ou busca das antigas,
+     * `ml.pedidos-reclamacoes`). Nulo = ainda não procurado: a busca das antigas ainda vai ler esta reclamação.
+     */
+    pedidoLidoEm: timestamp('pedido_lido_em', { withTimezone: true }),
   },
   (t) => [
+    index('reclamacoes_ml_pedido_idx').on(t.pedidoId),
+    // (extra, 14/12) A busca das antigas: as que ainda não foram lidas, por conta.
+    index('reclamacoes_ml_pedido_a_ler_idx').on(t.conta).where(sql`"pedido_lido_em" is null`),
+    check('reclamacoes_ml_pedido_formato', sql`"pedido_id" is null or "pedido_id" ~ '^[0-9]{1,20}$'`),
     index('reclamacoes_ml_resposta_pendente_idx').on(t.respostaPendente),
     check('reclamacoes_ml_afeta_reputacao', sql`"afeta_reputacao" in ('AFETA', 'NAO_AFETA', 'NAO_SE_APLICA')`),
     check('reclamacoes_ml_triagem_condicao', sql`"triagem_condicao" in ('VENDAVEL', 'NAO_VENDAVEL', 'DESCARTE', 'FALTANDO')`),

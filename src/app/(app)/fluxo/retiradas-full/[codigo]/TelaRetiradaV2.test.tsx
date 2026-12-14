@@ -6,6 +6,7 @@ import type { RegistroEnvio } from '@/components/midia/filaEnvios';
 import { FOTOS_DO_PACOTE_V2, type TipoEvidencia } from '@/modules/midia/dominio';
 import type { VideoObrigatorio } from '@/modules/configuracoes/dominio';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
+import type { MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
 
 const apoio = vi.hoisted(() => ({ envios: [] as unknown[], push: vi.fn(), refresh: vi.fn(), adicionar: vi.fn(async () => undefined) }));
 
@@ -33,7 +34,7 @@ const RETIRADA: RetiradaOperadorV2 = {
 };
 
 function item(p: Partial<ItemRetiradaVista> = {}): ItemRetiradaVista {
-  return { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone Bluetooth', eanLido: '789', quantidade: 2, semCadastro: false, destino: null, motivo: null, observacao: null, ...p };
+  return { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone Bluetooth', eanLido: '789', quantidade: 2, semCadastro: false, destino: null, motivo: null, observacao: null, pedidoMl: null, ...p };
 }
 
 let n = 0;
@@ -54,6 +55,7 @@ function acoesDe(parcial: Partial<AcoesRetiradaV2> = {}): AcoesRetiradaV2 {
     separar: vi.fn(ok),
     juntar: vi.fn(ok),
     semDefeito: vi.fn(async () => ({ ok: true as const, itens: [item()], semDefeito: ['i1'] })),
+    pedido: vi.fn(ok),
     concluir: vi.fn(ok),
     enviar: vi.fn(async () => ({ ok: true as const, destino: '/bancada?enviada=RF-000001' })),
     guardar: vi.fn(async () => ({ ok: true as const, destino: '/bancada?guardada=RF-000001' })),
@@ -70,6 +72,7 @@ function tela(
     evidencias?: EvidenciaServidor[];
     acoes?: AcoesRetiradaV2;
     videoObrigatorio?: VideoObrigatorio;
+    motivos?: Record<string, MotivoDoItem>;
   } = {},
 ) {
   const acoes = p.acoes ?? acoesDe();
@@ -82,6 +85,7 @@ function tela(
       semDefeitoInicial={[]}
       chegadasEtiquetaAmarelaIniciais={0}
       evidencias={p.evidencias ?? []}
+      motivosIniciais={p.motivos}
       acoes={acoes}
     />,
   );
@@ -229,5 +233,58 @@ describe('TelaRetiradaV2: aguardando o Gestor e guardar (E35, §6)', () => {
     expect(decisao.textContent).toContain('Guarde hoje: decidida em 02/12');
     expect(screen.getByRole('button', { name: /Guardei no estoque/ })).toHaveProperty('disabled', true);
     expect(screen.getByText(/aguarde o Gestor confirmar a edição/)).toBeTruthy();
+  });
+});
+
+describe('TelaRetiradaV2: pedido da etiqueta amarela e motivo do cliente (extra, 14/12)', () => {
+  const PEDIDO = '2000019276477104';
+  const ACHADO: MotivoDoItem = {
+    tipo: 'achado',
+    pedido: PEDIDO,
+    motivo: { motivoReclamacao: 'O produto tem defeito ou não funciona', motivoAnotado: null, mensagens: [{ texto: 'Não liga de jeito nenhum.', enviadaEm: '2026-12-09T13:00:00.000Z' }] },
+  };
+
+  it('sem pedido: "Informar o pedido"; o número do QR (triage) é recusado sem ir ao servidor', async () => {
+    const acoes = tela();
+    const cartao = within(screen.getByTestId('item-i1'));
+    fireEvent.click(cartao.getByRole('button', { name: /Tem etiqueta amarela\? Informar o pedido/ }));
+    fireEvent.change(cartao.getByLabelText('ID do pedido (etiqueta amarela)'), { target: { value: '1000087064940' } });
+    await act(async () => fireEvent.click(cartao.getByRole('button', { name: /Salvar pedido/ })));
+    expect(cartao.getByRole('alert').textContent).toContain('Esse é o número do triage (o do QR)');
+    expect(acoes.pedido).not.toHaveBeenCalled();
+  });
+
+  it('salva o pedido (com o "#" da etiqueta) e mostra o motivo do cliente que voltou do servidor', async () => {
+    const acoes = acoesDe({
+      pedido: vi.fn(async () => ({ ok: true as const, itens: [item({ pedidoMl: PEDIDO })], semDefeito: [], motivos: { i1: ACHADO } })),
+    });
+    tela({ acoes });
+    const cartao = within(screen.getByTestId('item-i1'));
+    fireEvent.click(cartao.getByRole('button', { name: /Informar o pedido/ }));
+    fireEvent.change(cartao.getByLabelText('ID do pedido (etiqueta amarela)'), { target: { value: `#${PEDIDO}` } });
+    await act(async () => fireEvent.click(cartao.getByRole('button', { name: /Salvar pedido/ })));
+    expect(acoes.pedido).toHaveBeenCalledWith('r1', 'i1', PEDIDO);
+    expect(cartao.getByText(PEDIDO)).toBeTruthy();
+    const quadro = cartao.getByRole('region', { name: 'Motivo do cliente' });
+    expect(quadro.textContent).toContain('O produto tem defeito ou não funciona');
+    expect(quadro.textContent).toContain('Não liga de jeito nenhum.');
+    expect(cartao.queryByLabelText('ID do pedido (etiqueta amarela)')).toBeNull();
+  });
+
+  it('sem reclamação: "ainda não encontrada"; com a busca das antigas andando, diz que ainda está terminando', () => {
+    tela({
+      itens: [item({ pedidoMl: PEDIDO }), item({ id: 'i2', pedidoMl: '2000000000000002' })],
+      motivos: { i1: { tipo: 'nao_achado', pedido: PEDIDO, buscando: false }, i2: { tipo: 'nao_achado', pedido: '2000000000000002', buscando: true } },
+    });
+    expect(screen.getByTestId('sem-reclamacao-i1').textContent).toBe('Reclamação ainda não encontrada para este pedido.');
+    expect(screen.getByTestId('sem-reclamacao-i2').textContent).toContain('ainda está terminando');
+  });
+
+  it('aguardando o Gestor: o pedido e o motivo só leitura (sem trocar)', () => {
+    tela({ modo: 'aguardando', itens: [item({ pedidoMl: PEDIDO })], motivos: { i1: ACHADO }, evidencias: todas('i1') });
+    const cartao = within(screen.getByTestId('item-i1'));
+    expect(cartao.getByRole('region', { name: 'Motivo do cliente' })).toBeTruthy();
+    expect(cartao.queryByRole('button', { name: /Trocar pedido/ })).toBeNull();
+    expect(cartao.queryByRole('button', { name: /Informar o pedido/ })).toBeNull();
   });
 });

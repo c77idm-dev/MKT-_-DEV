@@ -54,6 +54,13 @@ export function detalheDoEventoRetirada(acao: string, dados: Record<string, unkn
     if (!nova?.destino) return com(`separado: ${unidades} numa linha nova`);
     return com(`dividido: ${unidades} para ${texto(nova)}`);
   }
+  // (extra, 14/12) "Fone: pedido 2000…", "Fone: pedido trocado de A para B" ou "Fone: pedido tirado (era A)".
+  if (acao === 'retirada_full_pedido_ml_alterado') {
+    const antes = textoLivre(dados.antes);
+    const depois = textoLivre(dados.depois);
+    if (depois) return com(antes ? `pedido trocado de ${antes} para ${depois}` : `pedido ${depois}`);
+    return antes ? com(`pedido tirado (era ${antes})`) : null;
+  }
   if (acao === 'retirada_full_itens_juntados') {
     const depois = dados.depois as { quantidade?: number } | undefined;
     return com(`linhas juntadas (${depois?.quantidade ?? 0} ${depois?.quantidade === 1 ? 'unidade' : 'unidades'})`);

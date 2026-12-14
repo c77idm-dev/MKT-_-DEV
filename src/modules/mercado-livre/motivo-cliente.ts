@@ -1,4 +1,4 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { MensagemCompradorML } from '@/conectores/marketplace/mercadolivre/tipos';
 import type { DbOuTx } from '@/db/client';
 import { devolucoes, motivosReclamacaoMl, reclamacoesMl } from '@/db/schema';
@@ -34,18 +34,59 @@ export function montarMotivoDoCliente(p: {
   return { motivoReclamacao, motivoAnotado: diferente ? anotado : null, mensagens };
 }
 
+/** O que o quadro lê da reclamação: o texto do motivo (o código, sem o texto no cache) e as mensagens do comprador. */
+const DA_RECLAMACAO = {
+  motivo: sql<string | null>`coalesce(${motivosReclamacaoMl.nome}, ${reclamacoesMl.motivoId})`,
+  mensagens: reclamacoesMl.mensagensComprador,
+};
+
+/** A mais recente primeiro (a mesma ordem para a devolução e para o pedido). */
+const MAIS_RECENTE = [sql`${reclamacoesMl.atualizadaNoMlEm} desc nulls last`, desc(reclamacoesMl.sincronizadaEm), desc(reclamacoesMl.claimId)];
+
 /** O quadro de uma devolução (a reclamação mais recente, como a ficha da venda). Quem chama já conferiu o acesso. */
 export async function motivoDoCliente(db: DbOuTx, devolucaoId: string): Promise<MotivoDoCliente> {
   const [d] = await db.select({ motivoCliente: devolucoes.motivoCliente }).from(devolucoes).where(eq(devolucoes.id, devolucaoId));
   const [r] = await db
-    .select({
-      motivo: sql<string | null>`coalesce(${motivosReclamacaoMl.nome}, ${reclamacoesMl.motivoId})`,
-      mensagens: reclamacoesMl.mensagensComprador,
-    })
+    .select(DA_RECLAMACAO)
     .from(reclamacoesMl)
     .leftJoin(motivosReclamacaoMl, eq(motivosReclamacaoMl.id, reclamacoesMl.motivoId))
     .where(eq(reclamacoesMl.devolucaoId, devolucaoId))
     .orderBy(desc(reclamacoesMl.sincronizadaEm))
     .limit(1);
   return montarMotivoDoCliente({ motivoReclamacao: r?.motivo ?? null, motivoCliente: d?.motivoCliente ?? null, mensagens: r?.mensagens ?? null });
+}
+
+/**
+ * (extra, 14/12) De quem é a reclamação: a conta do ML da empresa (`empresas.conta_bitbrain`) ou, para a reclamação sem conta
+ * (modo api, linhas antigas), a empresa da devolução ligada a ela. Fora disso a reclamação não aparece.
+ */
+export type DonoDaReclamacao = { conta: string | null; empresaId: string | null };
+
+/** Com `devolucoes` ligada pela `devolucao_id` da reclamação (left join). */
+function daEmpresa(dono: DonoDaReclamacao): SQL {
+  const pelaDevolucao = dono.empresaId ? and(isNull(reclamacoesMl.conta), eq(devolucoes.empresaId, dono.empresaId)) : undefined;
+  return or(dono.conta ? eq(reclamacoesMl.conta, dono.conta) : undefined, pelaDevolucao) ?? sql`false`;
+}
+
+/**
+ * (extra, 14/12) O quadro "Motivo do cliente" pelo pedido do ML (o item da Retirada do Full com o pedido da etiqueta amarela):
+ * para cada pedido, a reclamação mais recente da empresa (`dono`), com o "Motivo do cliente" anotado na devolução ligada a
+ * ela, quando houver. O pedido sem reclamação achada fica de fora do mapa. Quem chama já conferiu o acesso.
+ */
+export async function motivosDosPedidos(db: DbOuTx, pedidos: readonly string[], dono: DonoDaReclamacao): Promise<Map<string, MotivoDoCliente>> {
+  const unicos = [...new Set(pedidos)];
+  const achados = new Map<string, MotivoDoCliente>();
+  if (unicos.length === 0 || (!dono.conta && !dono.empresaId)) return achados;
+  const linhas = await db
+    .select({ ...DA_RECLAMACAO, pedido: reclamacoesMl.pedidoId, motivoCliente: devolucoes.motivoCliente })
+    .from(reclamacoesMl)
+    .leftJoin(motivosReclamacaoMl, eq(motivosReclamacaoMl.id, reclamacoesMl.motivoId))
+    .leftJoin(devolucoes, eq(devolucoes.id, reclamacoesMl.devolucaoId))
+    .where(and(inArray(reclamacoesMl.pedidoId, unicos), daEmpresa(dono)))
+    .orderBy(...MAIS_RECENTE);
+  for (const l of linhas) {
+    if (!l.pedido || achados.has(l.pedido)) continue;
+    achados.set(l.pedido, montarMotivoDoCliente({ motivoReclamacao: l.motivo, motivoCliente: l.motivoCliente, mensagens: l.mensagens }));
+  }
+  return achados;
 }

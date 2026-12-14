@@ -31,6 +31,8 @@ import { ehCodigoRetirada, FLUXO_RETIRADA_E35, ROTULO_SITUACAO_RETIRADA } from '
 import { processoDaRetirada } from '@/modules/retiradas/retiradas';
 import { nomeComSacola } from '@/modules/retiradas/empresa-da-sacola';
 import { rotuloDoItemRetirada } from '@/components/retiradas/rotuloItem';
+import { MotivoDoItemRetirada } from '@/components/retiradas/MotivoDoItemRetirada';
+import { motivosDosItensDaRetirada } from '@/modules/retiradas/motivo-do-pedido';
 import {
   apagarRetiradaAcao,
   biparAcao,
@@ -41,6 +43,7 @@ import {
   guardarAcao,
   juntarAcao,
   mudarEmpresaRetiradaAcao,
+  pedidoDoItemAcao,
   criarPeloPedidoMLEtiquetaAmarelaAcao,
   darChegadaEtiquetaAmarelaAcao,
   procurarEtiquetaAmarelaAcao,
@@ -257,6 +260,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     <ConversaRetirada retiradaId={r.id} codigo={r.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
   );
 
+  // (extra, 14/12) O "Motivo do cliente" dos itens com o pedido da etiqueta amarela (fluxo novo).
+  const motivos = v2 && r.itens.some((i) => i.pedidoMl) ? await motivosDosItensDaRetirada(db, usuario, r.id) : {};
+
   if (modo) {
     // (extra, 11/12) O Vídeo de Prova de cada item segue Configurações › Conferência e mídias, como na devolução.
     const config = await lerConfiguracao(db);
@@ -288,6 +294,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
           chegadasEtiquetaAmarelaIniciais={r.chegadasEtiquetaAmarela}
           evidencias={evidencias}
           videoObrigatorio={config.videoObrigatorio}
+          motivosIniciais={motivos}
           acoes={{
             bipar: biparAcao,
             quantidade: quantidadeAcao,
@@ -295,6 +302,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             separar: separarAcao,
             juntar: juntarAcao,
             semDefeito: semDefeitoAcao,
+            pedido: pedidoDoItemAcao,
             concluir: concluirAcao,
             enviar: enviarParaAnaliseAcao,
             guardar: guardarAcao,
@@ -373,6 +381,13 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
                       Quantidade: <span className="font-bold">{item.quantidade}</span>
                       {semDefeito.has(item.id) && <span className="text-texto-2"> · sem defeito</span>}
                     </p>
+                    {/* (extra, 14/12) O pedido da etiqueta amarela e o que o cliente reclamou. */}
+                    {item.pedidoMl && (
+                      <p className="text-sm">
+                        Pedido da etiqueta amarela: <span className="break-all font-mono font-semibold">{item.pedidoMl}</span>
+                      </p>
+                    )}
+                    {motivos[item.id] && <MotivoDoItemRetirada motivo={motivos[item.id]} idItem={item.id} />}
                     <div className="flex flex-col gap-1" data-testid={`destino-${item.id}`}>
                       <span className="w-fit">
                         {item.destino ? <SeloDestino destino={item.destino} /> : <Selo texto="Aguardando a decisão do Gestor" tom="atencao" />}

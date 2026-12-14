@@ -253,6 +253,13 @@
       "when": 1797062210868,
       "tag": "0035_empresas_codigo_sacola",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797226656838,
+      "tag": "0036_retirada_pedido_reclamacao",
+      "breakpoints": true
     }
   ]
 }

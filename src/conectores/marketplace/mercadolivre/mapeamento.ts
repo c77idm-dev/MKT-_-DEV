@@ -42,6 +42,16 @@ export function analisar<S extends z.ZodType>(esquema: S, valor: unknown, oQue: 
 const ACOES_REVISAO = new Set(['return_review', 'return_review_ok', 'return_review_fail']);
 
 /** Spec §7.6, ponto 5: o ML escreve "return" ou "returns". */
+/**
+ * (extra, 14/12) O pedido do ML da reclamação: o `resource_id` quando `resource` é "order" (o caso das reclamações de
+ * compra). Outro recurso, ou sem número, null. Função pura.
+ */
+export function pedidoDaReclamacao(r: Pick<ReclamacaoJson, 'resource' | 'resource_id'>): string | null {
+  if (r.resource !== 'order' || !r.resource_id) return null;
+  const pedido = r.resource_id.trim();
+  return /^[0-9]{1,20}$/.test(pedido) ? pedido : null;
+}
+
 export function temDevolucao(entidades: readonly string[]): boolean {
   return entidades.some((e) => e === 'return' || e === 'returns');
 }
@@ -347,6 +357,7 @@ export function mapearReclamacao(e: EntradaMapeamento): DadosDevolucaoML {
       reclamacaoId: r.id,
       statusReclamacao: r.status,
       motivoId: r.reason_id,
+      pedidoId: pedidoDaReclamacao(r),
       subtipo: null,
       statusDevolucao: null,
       atualizadaEm: r.last_updated ?? r.date_created,
@@ -416,6 +427,7 @@ export function mapearReclamacao(e: EntradaMapeamento): DadosDevolucaoML {
     reclamacaoId: r.id,
     statusReclamacao: r.status,
     motivoId: r.reason_id,
+    pedidoId: pedidoDaReclamacao(r),
     subtipo: d.subtype,
     statusDevolucao: d.status,
     atualizadaEm,

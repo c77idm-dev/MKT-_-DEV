@@ -3,7 +3,7 @@ import { ErroML, type ClienteML } from './cliente';
 import { formatarDataML } from './datas';
 import { ehRecusaDefinitiva, ErroMotivoIndisponivel, logErroML } from './erros';
 import { esquemaAnuncio, esquemaArquivoEnviado, esquemaBuscaAnuncios, esquemaBuscaReclamacoes, esquemaLoteAnuncios, esquemaDevolucao, esquemaMotivos, esquemaNotaVenda, esquemaPedido, esquemaReclamacao } from './esquemas';
-import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, mensagensDoComprador, temDevolucao, textoMotivoReclamacao, vendasDosPedidos } from './mapeamento';
+import { analisar, ErroFormatoML, escolherEnvio, idEnvioDaVenda, mapearReclamacao, mensagensDoComprador, pedidoDaReclamacao, temDevolucao, textoMotivoReclamacao, vendasDosPedidos } from './mapeamento';
 import type { AnuncioJson } from './esquemas';
 import type { ConectorMercadoLivre, DadosDevolucaoML, MensagemCompradorML, ReclamacaoAtualizada, VendaML } from './tipos';
 
@@ -198,6 +198,15 @@ export class ConectorML implements ConectorMercadoLivre {
    */
   async obterMensagensComprador(reclamacaoId: string): Promise<MensagemCompradorML[]> {
     return mensagensDoComprador(await this.cliente.get(`/post-purchase/v1/claims/${encodeURIComponent(reclamacaoId)}/messages`));
+  }
+
+  /**
+   * (extra, 14/12) Só a reclamação (GET /post-purchase/v1/claims/{id}, um caminho que a rota do Bitbrain já libera) para saber o
+   * pedido: a busca das reclamações antigas lê uma chamada por reclamação. Nada é tratado aqui (quem chama decide).
+   */
+  async obterPedidoDaReclamacao(reclamacaoId: string): Promise<string | null> {
+    const json = await this.cliente.get(`/post-purchase/v1/claims/${encodeURIComponent(reclamacaoId)}`);
+    return pedidoDaReclamacao(analisar(esquemaReclamacao, json, 'reclamação'));
   }
 
   /**

@@ -21,6 +21,13 @@ describe('detalheDoEventoRetirada (E30)', () => {
     );
     expect(detalheDoEventoRetirada('retirada_full_itens_juntados', { itemId: 'i1', depois: { quantidade: 5 } }, nome)).toBe('Fone: linhas juntadas (5 unidades)');
   });
+  it('(extra, 14/12) o pedido da etiqueta amarela do item: informado, trocado e tirado', () => {
+    const P1 = '2000008003035430';
+    const P2 = '2000019276477104';
+    expect(detalheDoEventoRetirada('retirada_full_pedido_ml_alterado', { itemId: 'i1', antes: null, depois: P1 }, nome)).toBe(`Fone: pedido ${P1}`);
+    expect(detalheDoEventoRetirada('retirada_full_pedido_ml_alterado', { itemId: 'i1', antes: P1, depois: P2 }, nome)).toBe(`Fone: pedido trocado de ${P1} para ${P2}`);
+    expect(detalheDoEventoRetirada('retirada_full_pedido_ml_alterado', { itemId: 'x', antes: P1, depois: null }, nome)).toBe(`pedido tirado (era ${P1})`);
+  });
   it('outros eventos não têm detalhe', () => {
     expect(detalheDoEventoRetirada('retirada_full_concluida', null, nome)).toBeNull();
   });

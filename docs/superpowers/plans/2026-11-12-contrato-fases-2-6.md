@@ -924,3 +924,8 @@ Regra usada: a **Parte A do plano da Fase 2 manda** nos nomes compartilhados. O 
   - **Interface:** `ConectorMercadoLivre` ganha `buscarAnunciosDaConta` e `lerAnunciosEmLote`; `cadastrarProdutosDosAnuncios` aceita a origem `{ catalogo: conta }` e devolve `semTitulo`, `produtoPorSku` e `eanRepetido`; `listarProdutos` ganha `empresaId`; `AtualizarEnquantoProcessa` ganha `texto`; `obterReclamacao` passa a ler o anúncio com `include_attributes=all`.
   - **Histórico:** entidade `catalogo_ml`; chave `ml_catalogo_pedido`.
 
+- **E37. Motivo do cliente no item da Retirada do Full (14/12, extra):** spec `specs/2026-11-16-retirada-full-design.md` ("Motivo do cliente no item").
+  - **Tarefa:** `ml.pedidos-reclamacoes` `{ conta?: string }`, 5 tentativas, expira em 900 s. Pedida pela `ml.varredura` (uma por conta com reclamação sem leitura, chave única por janela de 15 min) e pela tela da retirada (adianta a vez). Lê até 540 reclamações por tarefa, uma por segundo, no máximo 9 min.
+  - **Banco:** `itens_retirada_full.pedido_ml` (nulo ou `^2000[0-9]{12}$`, CHECK); `reclamacoes_ml.pedido_id` (nulo ou só dígitos, CHECK; índice) e `reclamacoes_ml.pedido_lido_em` (índice parcial por conta das que faltam ler). Migração `0036_retirada_pedido_reclamacao` (só acrescenta).
+  - **Interface:** `ConectorMercadoLivre` ganha `obterPedidoDaReclamacao(reclamacaoId)`; `DadosDevolucaoML` ganha `pedidoId?` (a sincronização grava; ausente não marca a leitura; nulo não apaga o conhecido); `motivosDosPedidos(db, pedidos, { conta, empresaId })` em `motivo-cliente.ts`; `informarPedidoDoItem` e `motivosDosItensDaRetirada` nas retiradas.
+  - **Histórico:** `retirada_full_pedido_ml_alterado` (entidade `retirada_full`, dados `{ itemId, antes, depois }`).

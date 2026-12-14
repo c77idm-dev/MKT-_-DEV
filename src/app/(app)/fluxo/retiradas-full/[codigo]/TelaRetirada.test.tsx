@@ -17,7 +17,7 @@ import { TelaRetirada, type AcoesRetirada } from './TelaRetirada';
 const RETIRADA = { id: 'r1', codigo: 'RF-000001', codigoEtiqueta: 'FULL123' };
 
 function item(p: Partial<ItemRetiradaVista> = {}): ItemRetiradaVista {
-  return { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone Bluetooth', eanLido: '789', quantidade: 1, semCadastro: false, destino: null, motivo: null, observacao: null, ...p };
+  return { id: 'i1', produtoId: 'p1', sku: 'SKU1', descricao: 'Fone Bluetooth', eanLido: '789', quantidade: 1, semCadastro: false, destino: null, motivo: null, observacao: null, pedidoMl: null, ...p };
 }
 
 function acoesDe(parcial: Partial<AcoesRetirada> = {}): AcoesRetirada {

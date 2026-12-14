@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   semDefeito: vi.fn(),
   enviar: vi.fn(),
   guardar: vi.fn(),
+  pedido: vi.fn(),
+  itens: vi.fn(async (): Promise<{ id: string; pedidoMl: string | null }[]> => []),
+  motivos: vi.fn(),
+  adiantar: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
 vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
@@ -34,13 +38,17 @@ vi.mock('@/modules/retiradas/retiradas', () => ({
   separarItem: mocks.separar,
   marcarSemDefeito: mocks.semDefeito,
   processoDaRetirada: vi.fn(async () => ({ empresaId: 'e1' })),
+  informarPedidoDoItem: mocks.pedido,
 }));
 vi.mock('@/modules/retiradas/enviar-analise', async (original) => ({
   ...(await original<typeof import('@/modules/retiradas/enviar-analise')>()),
   enviarRetiradaParaAnalise: mocks.enviar,
 }));
 vi.mock('@/modules/retiradas/guardar', () => ({ guardarRetirada: mocks.guardar }));
-vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: vi.fn(async () => []) }));
+vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: mocks.itens }));
+vi.mock('@/modules/retiradas/motivo-do-pedido', () => ({ motivosDosItensDaRetirada: mocks.motivos, contaDaRetirada: vi.fn(async () => 'loja-1') }));
+vi.mock('@/modules/mercado-livre/pedidos-reclamacoes', () => ({ adiantarBuscaDosPedidos: mocks.adiantar }));
+vi.mock('@/modules/fila/fila', () => ({ obterFila: () => ({ fila: true }) }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: mocks.fichas }));
 vi.mock('@/modules/empresas/acesso', () => ({ exigirAcessoRetirada: vi.fn(async () => ({ empresaId: 'e1' })) }));
 
@@ -55,6 +63,7 @@ import {
   enviarParaAnaliseAcao,
   guardarAcao,
   juntarAcao,
+  pedidoDoItemAcao,
   procurarEtiquetaAmarelaAcao,
   semDefeitoAcao,
   separarAcao,
@@ -236,5 +245,32 @@ describe('fluxo novo da retirada (extra, E35)', () => {
     expect(mocks.guardar).toHaveBeenCalledWith({ db: true }, { retiradaId: 'r1', dadosVersao: 1, decisaoVersao: 2 }, { id: 'u1', perfil: 'OPERADOR' });
     mocks.guardar.mockRejectedValueOnce(new ErroRetirada('A decisão mudou. Confira e guarde de novo.'));
     expect(await guardarAcao('r1', 'RF-000001', { dadosVersao: 1, decisaoVersao: 1 })).toEqual({ ok: false, erros: ['A decisão mudou. Confira e guarde de novo.'] });
+  });
+});
+
+describe('(extra, 14/12) pedido da etiqueta amarela no item', () => {
+  it('grava pelo serviço e devolve o motivo dos itens com pedido', async () => {
+    mocks.itens.mockResolvedValueOnce([{ id: 'i1', pedidoMl: PEDIDO }]);
+    const achado = { tipo: 'achado', pedido: PEDIDO, motivo: { motivoReclamacao: 'Defeito', motivoAnotado: null, mensagens: [] } };
+    mocks.motivos.mockResolvedValueOnce({ i1: achado });
+    expect(await pedidoDoItemAcao('r1', 'i1', PEDIDO)).toEqual({ ok: true, itens: [{ id: 'i1', pedidoMl: PEDIDO }], semDefeito: [], motivos: { i1: achado } });
+    expect(mocks.pedido).toHaveBeenCalledWith({ db: true }, { retiradaId: 'r1', itemId: 'i1', pedido: PEDIDO }, { id: 'u1', perfil: 'OPERADOR' });
+    expect(mocks.adiantar).not.toHaveBeenCalled();
+  });
+
+  it('sem reclamação e com a busca das antigas em andamento, adianta a busca da conta (a tela não espera)', async () => {
+    mocks.itens.mockResolvedValueOnce([{ id: 'i1', pedidoMl: PEDIDO }]);
+    mocks.motivos.mockResolvedValueOnce({ i1: { tipo: 'nao_achado', pedido: PEDIDO, buscando: true } });
+    mocks.adiantar.mockRejectedValueOnce(new Error('fila fora'));
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await pedidoDoItemAcao('r1', 'i1', PEDIDO)).toMatchObject({ ok: true, motivos: { i1: { tipo: 'nao_achado', buscando: true } } });
+    expect(mocks.adiantar).toHaveBeenCalledWith({ db: true }, { fila: true }, 'loja-1', expect.any(Date));
+    expect(erro).toHaveBeenCalledTimes(1);
+    erro.mockRestore();
+  });
+
+  it('a recusa do serviço vira erro na tela', async () => {
+    mocks.pedido.mockRejectedValueOnce(new ErroRetirada('Esse é o número do triage (o do QR).'));
+    expect(await pedidoDoItemAcao('r1', 'i1', '1000123456789')).toEqual({ ok: false, mensagem: 'Esse é o número do triage (o do QR).' });
   });
 });

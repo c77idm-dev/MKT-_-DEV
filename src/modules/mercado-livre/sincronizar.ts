@@ -174,6 +174,10 @@ async function gravarReclamacao(tx: DbOuTx, dados: DadosDevolucaoML, devolucaoId
     dinheiro: x.dinheiro,
     // (extra, 11/12) Null = não lidas nesta vez: o conflito mantém as de antes.
     mensagensComprador: dados.mensagensComprador ?? null,
+    // (extra, 14/12) O pedido da reclamação (item da Retirada do Full). Lida por um conector que diz o pedido, a reclamação fica
+    // marcada como lida (a busca das antigas não a relê); null não apaga o pedido já conhecido.
+    pedidoId: dados.pedidoId ?? null,
+    ...(dados.pedidoId !== undefined ? { pedidoLidoEm: agora } : {}),
     ...(conta ? { conta } : {}),
   };
   await tx
@@ -196,6 +200,8 @@ async function gravarReclamacao(tx: DbOuTx, dados: DadosDevolucaoML, devolucaoId
         triagemEtapa: sql`coalesce(excluded."triagem_etapa", ${reclamacoesMl.triagemEtapa})`,
         dinheiro: sql`coalesce(excluded."dinheiro", ${reclamacoesMl.dinheiro})`,
         mensagensComprador: sql`coalesce(excluded."mensagens_comprador", ${reclamacoesMl.mensagensComprador})`,
+        pedidoId: sql`coalesce(excluded."pedido_id", ${reclamacoesMl.pedidoId})`,
+        pedidoLidoEm: sql`coalesce(excluded."pedido_lido_em", ${reclamacoesMl.pedidoLidoEm})`,
       },
     });
   // Ficha da venda (E27): só os pedidos das devoluções do sistema (o low_cost e a reclamação sem devolução ficam de fora).

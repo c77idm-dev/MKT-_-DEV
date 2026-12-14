@@ -36,6 +36,8 @@ function lista<T extends z.ZodType>(item: T) {
 export const esquemaReclamacao = z.looseObject({
   id,
   resource_id: idOuNulo,
+  /** (extra, 14/12) O que o `resource_id` é ("order" = o pedido do ML). Tipo inesperado vira null. */
+  resource: textoOuNulo.catch(null),
   status: textoOuNulo,
   type: textoOuNulo,
   stage: textoOuNulo,

@@ -19,6 +19,7 @@ import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import type { VideoObrigatorio } from '@/modules/configuracoes/dominio';
 import { DESCRICAO_EVIDENCIA, FOTOS_DO_PACOTE_V2, LIMITE_VIDEO_BYTES, ROTULO_EVIDENCIA, type FotoDoPacoteV2, type TipoEvidencia } from '@/modules/midia/dominio';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
+import type { MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
 import { TAMANHO_DESCRICAO } from '@/modules/retiradas/dominio';
 import { fotosExigidasDoItem, pendenciasDoEnvioRetirada, videoExigidoNaRetirada } from '@/modules/retiradas/regras-v2';
 import type { ResultadoAcaoRetirada } from './acoes';
@@ -34,6 +35,8 @@ export type AcoesRetiradaV2 = {
   separar: (retiradaId: string, itemId: string, quantidade: number) => Promise<ResultadoAcaoRetirada>;
   juntar: (retiradaId: string, itemId: string) => Promise<ResultadoAcaoRetirada>;
   semDefeito: (retiradaId: string, itemId: string, semDefeito: boolean) => Promise<ResultadoAcaoRetirada>;
+  /** (extra, 14/12) O pedido da etiqueta amarela do item (vazio tira). */
+  pedido: (retiradaId: string, itemId: string, pedido: string) => Promise<ResultadoAcaoRetirada>;
   /** D19: a retirada só com chegadas da etiqueta amarela conclui direto. */
   concluir: (retiradaId: string) => Promise<ResultadoAcaoRetirada>;
   enviar: (retiradaId: string, codigo: string) => Promise<RespostaAcao<{ destino: string }>>;
@@ -69,6 +72,8 @@ type Props = {
   evidencias: EvidenciaServidor[];
   /** (extra, 11/12) Configurações › Conferência e mídias: com "Sempre", cada item precisa do seu Vídeo de Prova. */
   videoObrigatorio: VideoObrigatorio;
+  /** (extra, 14/12) O "Motivo do cliente" dos itens com o pedido da etiqueta amarela (pelo id do item). */
+  motivosIniciais?: Record<string, MotivoDoItem>;
   acoes: AcoesRetiradaV2;
 };
 
@@ -99,7 +104,17 @@ const mesmoProduto = (a: ItemRetiradaVista, b: ItemRetiradaVista) =>
  * - aguardando o Gestor: só leitura dos itens; refazer foto avisa o Gestor;
  * - decidida: a decisão por item, a observação, a foto do produto guardado e "Guardei no estoque" (vermelho depois do dia).
  */
-export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicial, chegadasEtiquetaAmarelaIniciais, evidencias, videoObrigatorio, acoes }: Props) {
+export function TelaRetiradaV2({
+  modo,
+  retirada,
+  itensIniciais,
+  semDefeitoInicial,
+  chegadasEtiquetaAmarelaIniciais,
+  evidencias,
+  videoObrigatorio,
+  motivosIniciais = {},
+  acoes,
+}: Props) {
   const router = useRouter();
   const atualizar = useCallback(() => {
     if (navigator.onLine) router.refresh();
@@ -110,6 +125,7 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
   // sem este filtro, a tela pediria os dados de novo a cada 5 s até sair da página.
   const concluidos = concluidosDaFila.filter((c) => c.itemId === null || itens.some((i) => i.id === c.itemId));
   const [semDefeito, setSemDefeito] = useState<ReadonlySet<string>>(() => new Set(semDefeitoInicial));
+  const [motivos, setMotivos] = useState(motivosIniciais);
   const [chegadas, setChegadas] = useState(chegadasEtiquetaAmarelaIniciais);
   const [painel, setPainel] = useState<string | null>(null);
   const [erros, setErros] = useState<string[]>([]);
@@ -217,6 +233,7 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
     }
     setItens(r.itens);
     setSemDefeito(new Set(r.semDefeito ?? []));
+    if (r.motivos) setMotivos(r.motivos);
     return true;
   }
 
@@ -545,6 +562,17 @@ export function TelaRetiradaV2({ modo, retirada, itensIniciais, semDefeitoInicia
               mostrarDecisao={modo === 'guardar'}
               ocupado={ocupado}
               podeJuntar={itens.some((o) => o.id !== item.id && mesmoProduto(item, o))}
+              motivo={motivos[item.id]}
+              aoInformarPedido={(numero, depois) =>
+                mudar(
+                  () => acoes.pedido(retirada.id, item.id, numero),
+                  (r) => {
+                    depois();
+                    const m = r.motivos?.[item.id];
+                    setAviso(numero ? (m?.tipo === 'achado' ? 'Pedido salvo: veja o motivo do cliente no item.' : 'Pedido salvo.') : 'Pedido tirado do item.');
+                  },
+                )
+              }
               rotuloFotos={aberta ? 'Fotografar' : 'Ver e refazer fotos'}
               aoFotografar={() => setPainel(item.id)}
               aoMudarQuantidade={(delta) => mudar(() => acoes.quantidade(retirada.id, item.id, delta))}

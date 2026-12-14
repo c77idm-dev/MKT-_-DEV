@@ -89,6 +89,11 @@ export type DadosDevolucaoML = {
    * lidas (recusa, rede, rota do Bitbrain sem o caminho): a gravação mantém as que já havia.
    */
   mensagensComprador?: MensagemCompradorML[] | null;
+  /**
+   * (extra, 14/12) O pedido do ML da reclamação (`resource_id` com `resource` = "order"). Ausente = este conector não diz
+   * (a gravação não marca a reclamação como lida); null = a reclamação não traz o pedido.
+   */
+  pedidoId?: string | null;
 };
 
 export type ReclamacaoAtualizada = { reclamacaoId: string; atualizadaEm: Date | null };
@@ -106,6 +111,11 @@ export interface ConectorMercadoLivre extends MarketplaceConnector {
    * (quem chama decide); resposta fora do formato lança ErroFormatoML.
    */
   obterMensagensComprador(reclamacaoId: string): Promise<MensagemCompradorML[]>;
+  /**
+   * (extra, 14/12) Só o pedido do ML da reclamação, numa chamada (GET /post-purchase/v1/claims/{id}): a busca das reclamações
+   * antigas (`ml.pedidos-reclamacoes`). Null = a reclamação não é de um pedido. Erro do ML, da rede ou da rota lança.
+   */
+  obterPedidoDaReclamacao(reclamacaoId: string): Promise<string | null>;
   /**
    * (extra, etiqueta amarela pelo pedido do ML) O básico de um pedido da conta (GET /orders/{id}), sem dados do comprador.
    * Pedido que não existe ou não é da conta (403 not_owned_order, 404 e as outras recusas definitivas) → null; 429, 5xx
