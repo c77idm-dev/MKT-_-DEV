@@ -5,7 +5,7 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { resolverCodigoLido, type ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
 import { pareceEan } from '@/modules/catalogo/leitura-codigo';
 import { ErroConferencia } from './erros';
-import { compararEan, validarItem, type EntradaItem } from './regras';
+import { compararEan, validarItem, type EntradaItem, type ResultadoComparacao } from './regras';
 import { exigirConferente } from './trava';
 
 /** Durante a conferência a unidade continua PENDENTE: destino, motivo e campos podem ser gravados e trocados (contrato §4.6). */
@@ -102,7 +102,12 @@ export async function registrarEan(
     }
 
     const achado = r.tipo === 'achou' ? r.produto : null;
-    const c = compararEan({ esperado, lido, achado });
+    // (extra, 14/12) O EAN lido é do mesmo SKU com ou sem "V" no fim (`101308` e `101308V`): o esperado confere, mesmo sem EAN
+    // no cadastro dele. Quando o EAN é o do próprio esperado, `compararEan` já dava "confere": nada muda nesse caso.
+    const c: ResultadoComparacao =
+      r.tipo === 'achou' && r.esperado && esperado
+        ? { situacao: 'confere', produtoRecebidoId: esperado.id, sugerirMotivo: null }
+        : compararEan({ esperado, lido, achado });
     await tx.update(itensDevolucao).set({ eanLido: lido, codigoLidoTipo: 'EAN', produtoRecebidoId: c.produtoRecebidoId }).where(eq(itensDevolucao.id, itemId));
     return { situacao: c.situacao, produtoRecebido: await resumoProduto(tx, c.produtoRecebidoId), sugerirMotivo: c.sugerirMotivo };
   });

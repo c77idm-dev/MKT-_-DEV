@@ -119,4 +119,25 @@ describe('EAN repetido (extra)', () => {
     const so1 = await listarEanRepetido(db, gestor, { limite: 10, empresaId: e1 });
     expect(so1.total).toBe(2);
   });
+
+  it('listarEanRepetido: o par do mesmo SKU com e sem "V" sai da lista e é contado à parte (extra, 14/12)', async () => {
+    const e1 = await criarEmpresaTeste(db, { nome: 'Loja Um' });
+    await gravarEanRepetido(
+      db,
+      e1,
+      [
+        par,
+        { ...par, sku: '101308V', skuDono: '101308' },
+        { ...par, sku: '102665', skuDono: '102665V' },
+        { ...par, sku: '101308V', skuDono: '101708' },
+        { ...par, sku: 'FONE-110V', skuDono: 'FONE-110' },
+      ],
+      T0,
+    );
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const r = await listarEanRepetido(db, gestor, { limite: 10 });
+    expect(r.mesmoProdutoComV).toBe(2);
+    expect(r.total).toBe(3);
+    expect(r.linhas.map((l) => `${l.sku}|${l.skuDono}`).sort()).toEqual([`${par.sku}|${par.skuDono}`, '101308V|101708', 'FONE-110V|FONE-110'].sort());
+  });
 });

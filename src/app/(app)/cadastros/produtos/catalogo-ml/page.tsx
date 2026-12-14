@@ -60,6 +60,12 @@ export default async function PaginaCatalogoML() {
           ))}
         </ul>
       )}
+      {repetidos.mesmoProdutoComV > 0 && (
+        <p className="text-sm text-texto-2">
+          {repetidos.mesmoProdutoComV === 1 ? '1 par é o mesmo SKU' : `${repetidos.mesmoProdutoComV} pares são o mesmo SKU`} com e sem &quot;V&quot; no fim (por exemplo 101308 e 101308V): a conferência
+          trata os dois como um produto só.
+        </p>
+      )}
       {repetidos.total > 0 && (
         <details className={`${CARTAO} flex flex-col gap-2`}>
           <summary className="flex min-h-11 cursor-pointer items-center text-[15px] font-semibold text-destaque">Ver os códigos repetidos</summary>
