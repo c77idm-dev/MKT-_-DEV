@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FormularioConfirmado, Pergunta } from '@/components/FormularioConfirmado';
 import { ListaErros } from '@/components/ListaErros';
 import { BOTAO_SECUNDARIO, CAMPO, CARTAO, ROTULO } from '@/components/estilos';
@@ -134,6 +134,90 @@ function SecaoTrocarDestino({ acao, itens }: { acao: Acao; itens: ItemRetiradaVi
   );
 }
 
+/**
+ * (extra, 14/12) O Gestor informa, troca ou tira o pedido da etiqueta amarela de um item em qualquer situação da retirada
+ * (o Operador só na Aberta). Mesma validação do campo do Operador; o servidor confere. O histórico guarda quem mudou.
+ */
+export function FormularioPedidoDoItemRetirada({ acao, item }: { acao: Acao; item: ItemRetiradaVista }) {
+  const idErros = `erros-pedido-item-${item.id}`;
+  const idTitulo = `titulo-pedido-item-${item.id}`;
+  const idCampo = `pedido-gestor-${item.id}`;
+  const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] }, idErros);
+  const tirar = useRef<HTMLInputElement>(null);
+  return (
+    <form onSubmit={aoEnviar} aria-labelledby={idTitulo} className="flex flex-col gap-2 rounded-lg border border-borda p-3">
+      <input type="hidden" name="item" value={item.id} />
+      <input ref={tirar} type="hidden" name="tirar" defaultValue="0" />
+      <p id={idTitulo} className="break-words text-sm font-semibold">
+        <span className="sr-only">Pedido da etiqueta amarela: </span>
+        {item.descricao} <span className="font-normal text-texto-2">({item.quantidade})</span>
+      </p>
+      <p className="text-sm text-texto-2 [overflow-wrap:anywhere]">
+        {item.pedidoMl ? (
+          <>
+            Agora: pedido <span className="font-mono">{item.pedidoMl}</span>
+          </>
+        ) : (
+          'Agora: sem pedido'
+        )}
+      </p>
+      <fieldset disabled={pendente} className="flex flex-col gap-1.5">
+        <label htmlFor={idCampo} className={ROTULO}>
+          ID do pedido (etiqueta amarela)
+        </label>
+        <input
+          id={idCampo}
+          name="pedido"
+          defaultValue={item.pedidoMl ?? ''}
+          inputMode="numeric"
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby={`${idCampo}-dica`}
+          className={`${CAMPO} font-mono`}
+        />
+        <p id={`${idCampo}-dica`} className="text-[13px] text-texto-2">
+          O número depois de “ID do pedido”, que começa com 2000. O QR code é o do triage e não serve.
+        </p>
+      </fieldset>
+      <ListaErros erros={estado.erros} id={idErros} />
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button type="submit" disabled={pendente} onClick={() => {
+            if (tirar.current) tirar.current.value = '0';
+          }} className={BOTAO_SECUNDARIO}>
+          {pendente ? 'Salvando…' : 'Salvar pedido'}
+          <span className="sr-only"> do item {item.descricao}</span>
+        </button>
+        {item.pedidoMl && (
+          <button type="submit" disabled={pendente} onClick={() => {
+              if (tirar.current) tirar.current.value = '1';
+            }} className={BOTAO_SECUNDARIO}>
+            Tirar o pedido<span className="sr-only"> do item {item.descricao}</span>
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function SecaoPedidoDosItens({ acao, itens }: { acao: Acao; itens: ItemRetiradaVista[] }) {
+  return (
+    <section aria-labelledby="titulo-pedido-dos-itens" className="flex flex-col gap-2">
+      <h3 id="titulo-pedido-dos-itens" className="text-base font-bold">
+        Pedido da etiqueta amarela dos itens (extra)
+      </h3>
+      <p className="text-sm text-texto-2">Com o pedido, o item mostra o que o cliente reclamou (o &quot;Motivo do cliente&quot;). Vale em qualquer situação da retirada.</p>
+      <ul className="flex flex-col gap-2">
+        {itens.map((i) => (
+          <li key={i.id}>
+            {/* A chave refaz o campo com o pedido de agora quando a mudança volta à mesma URL. */}
+            <FormularioPedidoDoItemRetirada key={`${i.id}|${i.pedidoMl ?? ''}`} acao={acao} item={i} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** (extra, E35) O texto do "Reabrir" pelo fluxo: no fluxo 2 a decisão do Gestor e o "Guardei" são desfeitos. */
 function textoDoReabrir(situacao: SituacaoRetirada, fluxoVersao: number): string {
   if (situacao === 'CONFERIDA' && fluxoVersao !== 2) return 'Volta para Aberta, para corrigir os itens e as quantidades. Depois, conclua a retirada de novo.';
@@ -209,7 +293,7 @@ export function FormularioMudarEmpresaRetirada({ acao, dados, situacao }: { acao
 /**
  * Corrigir (Gestor) (extra, emenda E29, itens 7 e 8) na Retirada do Full: "Reabrir" (a Conferida e, (extra, E35) no fluxo 2,
  * também Aguardando análise e Aguardando guardar), (extra, 11/12) "Mudar de empresa" (em qualquer situação) e "Apagar", com o
- * passo de confirmação da E24. Só o Gestor; as ações do servidor exigem `administrar`.
+ * passo de confirmação da E24; (extra, 14/12) no fluxo 2, o pedido da etiqueta amarela de cada item. Só o Gestor; as ações do servidor exigem `administrar`.
  */
 export function CorrigirRetirada({
   codigo,
@@ -228,7 +312,7 @@ export function CorrigirRetirada({
   /** (extra, E30) Os itens, para trocar o destino. */
   itens: ItemRetiradaVista[];
   /** (extra, 11/12) `mudarEmpresa` com `empresas`: o "Mudar de empresa". */
-  acoes: { reabrir: Acao; apagar: Acao; trocarDestino: Acao; mudarEmpresa?: Acao };
+  acoes: { reabrir: Acao; apagar: Acao; trocarDestino: Acao; mudarEmpresa?: Acao; /** (extra, 14/12) Só no fluxo 2. */ pedido?: Acao };
   empresas?: DadosMudarEmpresaRetirada;
 }) {
   if (!pode(perfil, 'administrar')) return null;
@@ -252,6 +336,7 @@ export function CorrigirRetirada({
       <div className="mt-3 flex flex-col gap-4 [&>*+*]:border-t [&>*+*]:border-borda [&>*+*]:pt-4">
         <p className="text-sm text-texto-2">Cada correção fica no histórico, com quem, quando e o valor de antes e de depois.</p>
         {situacao === 'CONFERIDA' && itens.length > 0 && <SecaoTrocarDestino acao={acoes.trocarDestino} itens={itens} />}
+        {acoes.pedido && fluxoVersao === 2 && itens.length > 0 && <SecaoPedidoDosItens acao={acoes.pedido} itens={itens} />}
         {situacao !== 'ABERTA' && <FormularioReabrirRetirada acao={acoes.reabrir} situacao={situacao} fluxoVersao={fluxoVersao} />}
         {acoes.mudarEmpresa && empresas && <FormularioMudarEmpresaRetirada acao={acoes.mudarEmpresa} dados={empresas} situacao={situacao} />}
         <FormularioConfirmado

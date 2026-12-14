@@ -17,8 +17,9 @@ import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/fi
 import { listarItensRetirada, type ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from '@/modules/retiradas/correcoes';
 import { ehCodigoRetirada } from '@/modules/retiradas/dominio';
-import { mensagemPedidoDeOutraEmpresa } from '@/modules/retiradas/empresa-da-sacola';
+import { MENSAGEM_PEDIDO_VAZIO, mensagemPedidoDeOutraEmpresa } from '@/modules/retiradas/empresa-da-sacola';
 import { mudarEmpresaDaRetirada } from '@/modules/retiradas/mudar-empresa';
+import { corrigirPedidoDoItem } from '@/modules/retiradas/pedido-gestor';
 import { enviarRetiradaParaAnalise, ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
 import { ErroRetirada } from '@/modules/retiradas/erros';
 import { guardarRetirada } from '@/modules/retiradas/guardar';
@@ -349,17 +350,22 @@ export async function pedidoDoItemAcao(retiradaId: string, itemId: string, pedid
   const r = await executar(retiradaId, usuario, async (db) => {
     await informarPedidoDoItem(db, { retiradaId: String(retiradaId), itemId: String(itemId), pedido: typeof pedido === 'string' ? pedido : null }, usuario);
   });
-  const doItem = r.ok ? r.motivos?.[String(itemId)] : undefined;
-  if (doItem?.tipo === 'nao_achado' && doItem.buscando) {
-    try {
-      const db = obterDb();
-      await adiantarBuscaDosPedidos(db, obterFila(), await contaDaRetirada(db, usuario, String(retiradaId)), new Date());
-    } catch (erro) {
-      // Só adianta a vez: a varredura pede de novo em até 15 min.
-      console.error(JSON.stringify({ nivel: 'erro', origem: 'retirada', contexto: 'adiantar a busca dos pedidos', mensagem: mensagemDoErro(erro) }));
-    }
-  }
+  if (r.ok) await adiantarSeAindaBuscando(String(retiradaId), r.motivos?.[String(itemId)], usuario);
   return r;
+}
+
+/**
+ * (extra, 14/12) O pedido informado não achou a reclamação e a busca das antigas ainda não terminou na conta da empresa:
+ * adianta a vez da busca. A tela não espera; uma falha só vai ao log (a varredura pede de novo em até 15 min).
+ */
+async function adiantarSeAindaBuscando(retiradaId: string, doItem: MotivoDoItem | undefined, usuario: UsuarioSessao): Promise<void> {
+  if (doItem?.tipo !== 'nao_achado' || !doItem.buscando) return;
+  try {
+    const db = obterDb();
+    await adiantarBuscaDosPedidos(db, obterFila(), await contaDaRetirada(db, usuario, retiradaId), new Date());
+  } catch (erro) {
+    console.error(JSON.stringify({ nivel: 'erro', origem: 'retirada', contexto: 'adiantar a busca dos pedidos', mensagem: mensagemDoErro(erro) }));
+  }
 }
 
 async function empresaDaRetirada(retiradaId: string, usuario: UsuarioSessao): Promise<string | null> {
@@ -469,6 +475,30 @@ export async function mudarEmpresaRetiradaAcao(retiradaId: string, codigo: strin
   revalidatePath('/fluxo', 'layout');
   revalidatePath('/bancada');
   redirect(`/fluxo/retiradas-full/${codigo}?ok=empresa_alterada`);
+}
+
+/**
+ * (extra, 14/12) O Gestor informa, troca ou tira o pedido da etiqueta amarela de um item em qualquer situação da retirada
+ * (Corrigir). `pedido` vazio tira. Sem reclamação achada e a busca das antigas ainda andando, adianta a busca, como na tela do
+ * Operador. Volta à retirada com a confirmação.
+ */
+export async function pedidoDoItemGestorAcao(retiradaId: string, codigo: string, _anterior: EstadoCorrigirRetirada, dados: FormData): Promise<EstadoCorrigirRetirada> {
+  const usuario = await exigirPermissao('administrar');
+  if (!ehCodigoRetirada(codigo)) return RETIRADA_NAO_ENCONTRADA;
+  const itemId = textoDoForm(dados, 'item');
+  const tirar = textoDoForm(dados, 'tirar') === '1';
+  const pedido = tirar ? '' : textoDoForm(dados, 'pedido');
+  if (!tirar && !pedido.trim()) return { erros: [MENSAGEM_PEDIDO_VAZIO] };
+  const recusa = await corrigirRetirada(async () => {
+    await corrigirPedidoDoItem(obterDb(), { retiradaId: String(retiradaId), itemId, pedido }, usuario);
+  });
+  if (recusa) return recusa;
+  if (!tirar) {
+    const motivos = await motivosDosItensDaRetirada(obterDb(), usuario, String(retiradaId));
+    await adiantarSeAindaBuscando(String(retiradaId), motivos[itemId], usuario);
+  }
+  revalidatePath('/fluxo', 'layout');
+  redirect(`/fluxo/retiradas-full/${codigo}?ok=${tirar ? 'pedido_tirado' : 'pedido_salvo'}`);
 }
 
 /** Item 8: apagar esconde (90 dias em Apagadas). A retirada some: a tela vai para a lista, com o aviso. */

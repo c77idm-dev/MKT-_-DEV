@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { itensRetiradaFull, reclamacoesMl } from '@/db/schema';
+import { itensRetiradaFull, reclamacoesMl, retiradasFull } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { listarEventos } from '@/modules/historico/eventos';
@@ -11,6 +11,7 @@ import { contasFalsasTeste } from '../../../tests/helpers/fabricas-bitbrain';
 import { criarRetiradaTeste, criarRetiradaV2 } from '../../../tests/helpers/fabricas-retiradas';
 import { usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
 import { motivosDosItensDaRetirada } from './motivo-do-pedido';
+import { corrigirPedidoDoItem } from './pedido-gestor';
 import { informarPedidoDoItem, juntarItem, MENSAGEM_FLUXO_ANTIGO, separarItem } from './retiradas';
 
 /**
@@ -137,5 +138,53 @@ describe('motivosDosItensDaRetirada', () => {
     const outra = await criarEmpresaTeste(db, { nome: 'Loja Dois' });
     const intruso = await criarUsuarioDaEmpresa(db, 'OPERADOR', outra);
     await expect(motivosDosItensDaRetirada(db, intruso, r.id)).rejects.toThrow();
+  });
+});
+
+describe('corrigirPedidoDoItem (o Gestor, qualquer situação; extra, 14/12)', () => {
+  it('depois da decisão (Aguardando guardar) e na Conferida: grava, registra quem mudou e a situação, e o quadro aparece', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const r = await criarRetiradaV2(db, operador, { empresaId: empresa, situacao: 'AGUARDANDO_GUARDAR', gestor });
+    const item = r.itens[0];
+    // O Operador não muda mais (a retirada saiu de Aberta).
+    expect(await mensagem(informarPedidoDoItem(db, { retiradaId: r.id, itemId: item, pedido: P1 }, operador))).toMatch(/enviada para o Gestor/);
+    expect(await mensagem(corrigirPedidoDoItem(db, { retiradaId: r.id, itemId: item, pedido: P1 }, operador))).toBe(
+      'Só o Gestor muda o pedido do item depois que a retirada sai de Aberta.',
+    );
+    expect(await corrigirPedidoDoItem(db, { retiradaId: r.id, itemId: item, pedido: ` #${P1}` }, gestor, AGORA)).toBe(true);
+    expect(await pedidoDe(item)).toBe(P1);
+    expect(await corrigirPedidoDoItem(db, { retiradaId: r.id, itemId: item, pedido: P1 }, gestor, AGORA)).toBe(false);
+    await db.insert(reclamacoesMl).values({ claimId: 'CG', conta: CONTA, pedidoId: P1, pedidoLidoEm: AGORA, sincronizadaEm: AGORA, motivoId: 'PDD9949' });
+    expect((await motivosDosItensDaRetirada(db, gestor, r.id))[item]).toMatchObject({ tipo: 'achado', pedido: P1 });
+
+    const conferida = await criarRetiradaV2(db, operador, { empresaId: empresa, situacao: 'CONFERIDA', gestor });
+    expect(await corrigirPedidoDoItem(db, { retiradaId: conferida.id, itemId: conferida.itens[0], pedido: P2 }, gestor, AGORA)).toBe(true);
+    expect(await corrigirPedidoDoItem(db, { retiradaId: conferida.id, itemId: conferida.itens[0], pedido: null }, gestor, AGORA)).toBe(true);
+    const eventos = (await listarEventos(db, 'retirada_full', conferida.id)).filter((e) => e.acao === 'retirada_full_pedido_ml_alterado');
+    expect(eventos.map((e) => [e.dados, e.usuarioNome])).toEqual([
+      [{ itemId: conferida.itens[0], antes: null, depois: P2, situacao: 'CONFERIDA' }, gestor.nome],
+      [{ itemId: conferida.itens[0], antes: P2, depois: null, situacao: 'CONFERIDA' }, gestor.nome],
+    ]);
+    // A decisão e a situação não mudam.
+    const [depois] = await db.select({ situacao: retiradasFull.situacao, dadosVersao: retiradasFull.dadosVersao }).from(retiradasFull).where(eq(retiradasFull.id, r.id));
+    expect(depois.situacao).toBe('AGUARDANDO_GUARDAR');
+  });
+
+  it('mesma validação; recusa a apagada, o fluxo antigo e o item de outra retirada', async () => {
+    const gestor = await criarUsuarioTeste(db, 'GESTOR');
+    const r = await criarRetiradaV2(db, operador, { empresaId: empresa, situacao: 'AGUARDANDO_ANALISE' });
+    expect(await mensagem(corrigirPedidoDoItem(db, { retiradaId: r.id, itemId: r.itens[0], pedido: TRIAGE }, gestor))).toBe(MENSAGEM_NAO_E_PEDIDO);
+    const outra = await criarRetiradaV2(db, operador, { empresaId: empresa });
+    expect(await mensagem(corrigirPedidoDoItem(db, { retiradaId: r.id, itemId: outra.itens[0], pedido: P1 }, gestor))).toBe('Item não encontrado nesta retirada.');
+    const antiga = await criarRetiradaTeste(db, operador, { empresaId: empresa, itens: [{ quantidade: 1, descricao: 'Fone' }], concluidaEm: AGORA });
+    const [itemAntigo] = await db.select({ id: itensRetiradaFull.id }).from(itensRetiradaFull).where(eq(itensRetiradaFull.retiradaId, antiga.id));
+    expect(await mensagem(corrigirPedidoDoItem(db, { retiradaId: antiga.id, itemId: itemAntigo.id, pedido: P1 }, gestor))).toBe(
+      'O pedido da etiqueta amarela do item é só do fluxo novo da retirada.',
+    );
+    await db.update(retiradasFull).set({ apagadaEm: AGORA, apagadaPor: gestor.id }).where(eq(retiradasFull.id, r.id));
+    expect(await mensagem(corrigirPedidoDoItem(db, { retiradaId: r.id, itemId: r.itens[0], pedido: P1 }, gestor))).toBe(
+      'Esta retirada está apagada: restaure-a antes de mudar o pedido do item.',
+    );
+    expect(await pedidoDe(r.itens[0])).toBeNull();
   });
 });

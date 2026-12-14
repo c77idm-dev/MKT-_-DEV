@@ -26,6 +26,7 @@ function montar(situacao: SituacaoRetirada, perfil: Perfil = 'GESTOR', itens: It
     apagar: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
     trocarDestino: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
     mudarEmpresa: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
+    pedido: vi.fn(async (): Promise<EstadoCorrigirRetirada> => ({ erros: [] })),
   };
   const tela = render(
     <CorrigirRetirada codigo="RF-000007" situacao={situacao} perfil={perfil} itens={itens} acoes={acoes} fluxoVersao={fluxoVersao} empresas={empresas} />,
@@ -154,5 +155,40 @@ describe('CorrigirRetirada: mudar de empresa (extra, 11/12)', () => {
     unmount();
     montar('AGUARDANDO_GUARDAR', 'FISCAL', [], 2, EMPRESAS);
     expect(screen.queryByText('Mudar de empresa (extra)')).toBeNull();
+  });
+});
+
+describe('CorrigirRetirada: pedido da etiqueta amarela do item (extra, 14/12)', () => {
+  const PEDIDO = '2000019276477104';
+  const COM_PEDIDO: ItemRetiradaVista = { ...ITEM_BOM, pedidoMl: PEDIDO };
+
+  it('o Gestor salva o pedido em qualquer situação do fluxo 2 (aqui, Aguardando guardar)', async () => {
+    const { acoes } = montar('AGUARDANDO_GUARDAR', 'GESTOR', [ITEM_BOM], 2);
+    const form = screen.getByRole('form', { name: /^Pedido da etiqueta amarela:\s*Fone \(2\)/ });
+    expect(form.textContent).toContain('Agora: sem pedido');
+    expect(screen.queryByRole('button', { name: /Tirar o pedido/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText('ID do pedido (etiqueta amarela)'), { target: { value: `#${PEDIDO}` } });
+    fireEvent.click(screen.getByRole('button', { name: /Salvar pedido/ }));
+    await vi.waitFor(() => expect(acoes.pedido).toHaveBeenCalledTimes(1));
+    const dados = acoes.pedido.mock.calls[0] as unknown as [EstadoCorrigirRetirada, FormData];
+    expect([dados[1].get('item'), dados[1].get('pedido'), dados[1].get('tirar')]).toEqual(['i1', `#${PEDIDO}`, '0']);
+  });
+
+  it('com pedido: mostra o de agora e "Tirar o pedido" envia a remoção', async () => {
+    const { acoes } = montar('CONFERIDA', 'GESTOR', [COM_PEDIDO], 2);
+    expect(screen.getByRole('form', { name: /^Pedido da etiqueta amarela:\s*Fone \(2\)/ }).textContent).toContain(`Agora: pedido ${PEDIDO}`);
+    expect((screen.getByLabelText('ID do pedido (etiqueta amarela)') as HTMLInputElement).value).toBe(PEDIDO);
+    fireEvent.click(screen.getByRole('button', { name: /Tirar o pedido/ }));
+    await vi.waitFor(() => expect(acoes.pedido).toHaveBeenCalledTimes(1));
+    const dados = acoes.pedido.mock.calls[0] as unknown as [EstadoCorrigirRetirada, FormData];
+    expect(dados[1].get('tirar')).toBe('1');
+  });
+
+  it('só no fluxo 2 e só para o Gestor', () => {
+    const { unmount } = montar('CONFERIDA', 'GESTOR', [ITEM_BOM], 1);
+    expect(screen.queryByText('Pedido da etiqueta amarela dos itens (extra)')).toBeNull();
+    unmount();
+    const { container } = montar('AGUARDANDO_GUARDAR', 'OPERADOR', [ITEM_BOM], 2);
+    expect(container.innerHTML).toBe('');
   });
 });

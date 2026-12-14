@@ -2,6 +2,8 @@
  * (extra, 14/12) O "Motivo do cliente" no item da Retirada do Full (fluxo 2): o Operador informa o pedido da etiqueta amarela
  * no item (o número do triage é recusado) e vê o motivo da reclamação e o que o cliente disse, como no quadro da conferência.
  * Pedido sem reclamação: "Reclamação ainda não encontrada". O Gestor vê o mesmo quadro por item na análise.
+ * (extra, 14/12) O Gestor informa o pedido em qualquer situação (Corrigir), e o quadro aparece também em "Aguardando guardar"
+ * e na Conferida, para o Operador e para o Gestor.
  * A reclamação é gravada direto no banco, ligada a uma devolução da mesma empresa (sem conta: a regra do escopo sem conta)
  * ou com a conta do ML da empresa, quando ela tem uma.
  */
@@ -117,4 +119,52 @@ test('o Gestor vê o pedido e o motivo do cliente por item na análise da retira
   await expect(quadro).toContainText('O produto tem defeito ou não funciona');
   await expect(quadro).toContainText('Veio com a tela trincada.');
   await semRolagemLateral(page);
+});
+
+test('depois da decisão, o Gestor informa o pedido pelo Corrigir; o quadro aparece para ele e para o Operador (guardar e Conferida)', async ({ page }) => {
+  test.setTimeout(180_000);
+  const descricao = 'Secador já decidido';
+  const r = await prepararRetirada({
+    situacao: 'AGUARDANDO_GUARDAR',
+    itens: [{ descricao, quantidade: 1 }],
+    gestor: await comBanco((db) => usuarioPorEmail(db, USUARIOS_E2E.gestor.email)),
+  });
+  const pedido = pedidoUnico();
+  await reclamacaoDoPedido(r.empresaId, pedido, 'Esquenta e desliga sozinho.');
+
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  await page.goto(`/fluxo/retiradas-full/${r.codigo}`);
+  const bloco = page.locator('details', { hasText: 'Corrigir (Gestor) (extra)' });
+  const resumo = bloco.locator('summary');
+  await aguardarHidratacao(resumo);
+  await resumo.click();
+  const form = bloco.getByRole('form', { name: new RegExp(`Pedido da etiqueta amarela:\\s*${descricao}`) });
+  await form.getByLabel('ID do pedido (etiqueta amarela)').fill('1000123456789');
+  await form.getByRole('button', { name: /Salvar pedido/ }).click();
+  await expect(form).toContainText('Esse é o número do triage');
+  await form.getByLabel('ID do pedido (etiqueta amarela)').fill(pedido);
+  await form.getByRole('button', { name: /Salvar pedido/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/fluxo/retiradas-full/${r.codigo}\\?ok=pedido_salvo$`));
+  await expect(page.getByText('Pedido da etiqueta amarela do item salvo.')).toBeVisible();
+  const secao = page.getByTestId('secao-analise-retirada');
+  await expect(secao).toContainText(`Pedido da etiqueta amarela: ${pedido}`);
+  await expect(secao.getByRole('region', { name: 'Motivo do cliente' })).toContainText('Esquenta e desliga sozinho.');
+  await semRolagemLateral(page);
+
+  // O Operador, na tela de guardar e depois na Conferida, vê o mesmo quadro no item (só leitura).
+  await page.context().clearCookies();
+  await entrarComo(page, USUARIOS_E2E.operador);
+  await page.goto(`/fluxo/retiradas-full/${r.codigo}`);
+  let cartao = page.getByRole('article', { name: descricao });
+  await expect(cartao).toContainText(`Pedido da etiqueta amarela: ${pedido}`);
+  await expect(cartao.getByRole('region', { name: 'Motivo do cliente' })).toContainText('Esquenta e desliga sozinho.');
+  await expect(cartao.getByRole('button', { name: /Trocar pedido|Informar o pedido/ })).toHaveCount(0);
+  await semRolagemLateral(page);
+
+  const conferida = await prepararRetirada({ situacao: 'CONFERIDA', itens: [{ descricao: 'Secador guardado', quantidade: 1 }] });
+  await comBanco((db) => db.update(itensRetiradaFull).set({ pedidoMl: pedido }).where(eq(itensRetiradaFull.id, conferida.itens[0])));
+  await page.goto(`/fluxo/retiradas-full/${conferida.codigo}`);
+  cartao = page.getByRole('article', { name: 'Secador guardado' });
+  await expect(cartao).toContainText(`Pedido da etiqueta amarela: ${pedido}`);
+  await expect(cartao.getByRole('region', { name: 'Motivo do cliente' })).toContainText('Esquenta e desliga sozinho.');
 });

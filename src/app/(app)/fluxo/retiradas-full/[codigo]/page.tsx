@@ -43,6 +43,7 @@ import {
   guardarAcao,
   juntarAcao,
   mudarEmpresaRetiradaAcao,
+  pedidoDoItemGestorAcao,
   pedidoDoItemAcao,
   criarPeloPedidoMLEtiquetaAmarelaAcao,
   darChegadaEtiquetaAmarelaAcao,
@@ -69,6 +70,9 @@ const MENSAGEM_OK: Record<string, string> = {
   // (extra, E35) No fluxo novo a retirada reaberta volta ao Operador, que envia de novo para o Gestor analisar.
   reaberta_v2: 'Retirada reaberta. O Operador corrige os itens e as fotos e envia de novo para o Gestor analisar.',
   destino_trocado: 'Destino do item trocado. A mudança ficou no histórico. (extra)',
+  // (extra, 14/12) O Gestor muda o pedido da etiqueta amarela do item em qualquer situação (Corrigir).
+  pedido_salvo: 'Pedido da etiqueta amarela do item salvo. A mudança ficou no histórico. (extra)',
+  pedido_tirado: 'Pedido da etiqueta amarela tirado do item. A mudança ficou no histórico. (extra)',
   // (extra, 11/12) "Mudar de empresa", como o da devolução.
   empresa_alterada: 'Empresa da retirada alterada. A mudança ficou no histórico. (extra)',
 };
@@ -225,6 +229,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     </div>
   );
 
+  // (extra, 14/12) O "Motivo do cliente" dos itens com o pedido da etiqueta amarela (fluxo novo).
+  const motivos = v2 && r.itens.some((i) => i.pedidoMl) ? await motivosDosItensDaRetirada(db, usuario, r.id) : {};
+
   // (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido. Não aparece na apagada (ela volta por Apagadas).
   const corrigir = !apagada && (
     <>
@@ -241,6 +248,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
         apagar: apagarRetiradaAcao.bind(null, r.id, r.codigo),
         trocarDestino: trocarDestinoRetiradaAcao.bind(null, r.id, r.codigo),
         mudarEmpresa: mudarEmpresaRetiradaAcao.bind(null, r.id, r.codigo),
+        pedido: pedidoDoItemGestorAcao.bind(null, r.id, r.codigo),
       }}
       />
     </>
@@ -260,8 +268,6 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     <ConversaRetirada retiradaId={r.id} codigo={r.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
   );
 
-  // (extra, 14/12) O "Motivo do cliente" dos itens com o pedido da etiqueta amarela (fluxo novo).
-  const motivos = v2 && r.itens.some((i) => i.pedidoMl) ? await motivosDosItensDaRetirada(db, usuario, r.id) : {};
 
   if (modo) {
     // (extra, 11/12) O Vídeo de Prova de cada item segue Configurações › Conferência e mídias, como na devolução.
@@ -358,7 +364,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
               )}
             </dl>
           </section>
-          {mostraOperar ? (
+          {/* (extra, 14/12) O Gestor e o Fiscal veem a análise; antes do primeiro envio ela não existe, e eles veem os itens (com
+              o pedido e o "Motivo do cliente"), como quem opera. */}
+          {mostraOperar || (!processo.enviadaAnaliseEm && !processo.analisadaEm) ? (
             <section aria-labelledby="titulo-itens" className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
               <h2 id="titulo-itens" className="text-base font-bold lg:col-span-2">
                 Itens ({unidades})

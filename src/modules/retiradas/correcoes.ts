@@ -34,6 +34,7 @@ export async function travar(tx: DbOuTx, retiradaId: string, usuario: UsuarioSes
       id: retiradasFull.id,
       empresaId: retiradasFull.empresaId,
       situacao: retiradasFull.situacao,
+      fluxoVersao: retiradasFull.fluxoVersao,
       codigoEtiqueta: retiradasFull.codigoEtiqueta,
       concluidaEm: retiradasFull.concluidaEm,
       apagadaEm: retiradasFull.apagadaEm,

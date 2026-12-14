@@ -837,10 +837,52 @@ export async function marcarSemDefeito(db: Db, p: { retiradaId: string; itemId: 
 }
 
 /**
- * (extra, 14/12) "Pedido da etiqueta amarela" do item (fluxo novo, retirada Aberta): o ID do pedido do ML impresso na etiqueta
- * amarela do produto (2000 + 12 dígitos), para mostrar o que o cliente reclamou. `pedido` null (ou vazio) tira o pedido. O
- * número do QR (o triage) é recusado com a mesma explicação da empresa pelo pedido. Muda só se for diferente; o histórico
- * guarda o antes e o depois (`retirada_full_pedido_ml_alterado`). Devolve se mudou.
+ * (extra, 14/12) O pedido da etiqueta amarela informado para um item: vazio (ou null) = tirar o pedido; o número do QR (o
+ * triage) e qualquer outro texto são recusados com a mesma explicação da empresa pelo pedido. Também usado pelo Gestor
+ * (`pedido-gestor.ts`).
+ */
+export function lerPedidoInformado(informado: string | null): string | null {
+  const bruto = (informado ?? '').trim();
+  if (bruto === '') return null;
+  const lido = reconhecerPedidoDaEtiqueta(bruto);
+  if (lido.tipo === 'vazio') throw new ErroRetirada(MENSAGEM_PEDIDO_VAZIO);
+  if (lido.tipo === 'nao_e_pedido') throw new ErroRetirada(MENSAGEM_NAO_E_PEDIDO);
+  return lido.pedido;
+}
+
+/**
+ * (extra, 14/12) Grava o pedido do item (a retirada já travada e conferida por quem chama). Muda só se for diferente; o
+ * histórico guarda o antes e o depois (`retirada_full_pedido_ml_alterado`), com quem mudou. Devolve se mudou.
+ */
+export async function gravarPedidoDoItem(
+  tx: DbOuTx,
+  p: { retiradaId: string; itemId: string; pedido: string | null },
+  usuario: UsuarioSessao,
+  agora: Date,
+  extra: Record<string, unknown> = {},
+): Promise<boolean> {
+  await itemDaRetirada(tx, p.retiradaId, p.itemId);
+  const [atual] = await tx.select({ pedidoMl: itensRetiradaFull.pedidoMl }).from(itensRetiradaFull).where(eq(itensRetiradaFull.id, p.itemId));
+  const antes = atual?.pedidoMl ?? null;
+  if (antes === p.pedido) return false;
+  await tx.update(itensRetiradaFull).set({ pedidoMl: p.pedido }).where(eq(itensRetiradaFull.id, p.itemId));
+  await registrarEvento(tx, {
+    entidade: 'retirada_full',
+    entidadeId: p.retiradaId,
+    acao: 'retirada_full_pedido_ml_alterado',
+    de: antes,
+    para: p.pedido,
+    usuarioId: usuario.id,
+    em: agora,
+    dados: { itemId: p.itemId, antes, depois: p.pedido, ...extra },
+  });
+  return true;
+}
+
+/**
+ * (extra, 14/12) "Pedido da etiqueta amarela" do item pelo Operador (fluxo novo, retirada Aberta): o ID do pedido do ML impresso
+ * na etiqueta amarela do produto (2000 + 12 dígitos), para mostrar o que o cliente reclamou. `pedido` null (ou vazio) tira o
+ * pedido. Depois da Aberta, só o Gestor muda (`corrigirPedidoDoItem`). Devolve se mudou.
  */
 export async function informarPedidoDoItem(
   db: Db,
@@ -849,32 +891,10 @@ export async function informarPedidoDoItem(
   agora: Date = new Date(),
 ): Promise<boolean> {
   exigirOperador(usuario);
-  const bruto = (p.pedido ?? '').trim();
-  let pedido: string | null = null;
-  if (bruto !== '') {
-    const lido = reconhecerPedidoDaEtiqueta(bruto);
-    if (lido.tipo === 'vazio') throw new ErroRetirada(MENSAGEM_PEDIDO_VAZIO);
-    if (lido.tipo === 'nao_e_pedido') throw new ErroRetirada(MENSAGEM_NAO_E_PEDIDO);
-    pedido = lido.pedido;
-  }
+  const pedido = lerPedidoInformado(p.pedido);
   return db.transaction(async (tx) => {
     exigirFluxo(await travarAberta(tx, p.retiradaId, usuario), FLUXO_RETIRADA_E35);
-    await itemDaRetirada(tx, p.retiradaId, p.itemId);
-    const [atual] = await tx.select({ pedidoMl: itensRetiradaFull.pedidoMl }).from(itensRetiradaFull).where(eq(itensRetiradaFull.id, p.itemId));
-    const antes = atual?.pedidoMl ?? null;
-    if (antes === pedido) return false;
-    await tx.update(itensRetiradaFull).set({ pedidoMl: pedido }).where(eq(itensRetiradaFull.id, p.itemId));
-    await registrarEvento(tx, {
-      entidade: 'retirada_full',
-      entidadeId: p.retiradaId,
-      acao: 'retirada_full_pedido_ml_alterado',
-      de: antes,
-      para: pedido,
-      usuarioId: usuario.id,
-      em: agora,
-      dados: { itemId: p.itemId, antes, depois: pedido },
-    });
-    return true;
+    return gravarPedidoDoItem(tx, { retiradaId: p.retiradaId, itemId: p.itemId, pedido }, usuario, agora);
   });
 }
 
