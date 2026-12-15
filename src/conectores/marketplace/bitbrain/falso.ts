@@ -2,6 +2,8 @@ import { TOKEN_BITBRAIN_FALSO, URL_BITBRAIN_FALSO } from '@/lib/env';
 import { API_ML } from '../mercadolivre/cliente';
 import { fetchFalsoML, PREFIXO_TOKEN_FALSO } from '../mercadolivre/falso';
 import { CAMINHO_EMPRESAS, CAMINHO_ML, CAMINHO_USUARIO } from './cliente';
+import { CAMINHO_SUPORTE } from '@/modules/suporte/contrato';
+import { respostaSuporteFalso } from './falso-suporte';
 
 /**
  * Bitbrain falso (D3): só para testes e e2e, e só vale com PERMITIR_FALSOS=1 (lerEnv e fetchDoBitbrain conferem).
@@ -230,6 +232,8 @@ export const fetchBitbrainFalso: typeof fetch = async (entrada, init) => {
     if (id === USUARIO_FALSO_FORA_DO_AR) return respostaJson({ erro: 'rota fora do ar' }, 502);
     return respostaJson({ ativo: id !== USUARIO_FALSO_DESLIGADO });
   }
+  // (extra, E39) As rotas de suporte do Bitbrain falso.
+  if (url.pathname.startsWith(`${CAMINHO_SUPORTE}/`)) return respostaSuporteFalso(url, init);
   if (url.pathname !== CAMINHO_ML) return respostaJson({ detail: 'Not Found' }, 404);
   const empresa = url.searchParams.get('empresa') ?? '';
   const caminho = url.searchParams.get('caminho') ?? '';
