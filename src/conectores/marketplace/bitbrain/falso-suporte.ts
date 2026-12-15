@@ -170,7 +170,7 @@ export async function respostaSuporteFalso(url: URL, init?: RequestInit): Promis
   if (anexo && metodo === 'GET') {
     const a = estado.anexos.get(Number(anexo[1]));
     if (!a || a.usuario !== dono) return naoEncontrado();
-    return new Response(a.bytes, { status: 200, headers: { 'content-type': a.tipo } });
+    return new Response(new Blob([a.bytes as Uint8Array<ArrayBuffer>]), { status: 200, headers: { 'content-type': a.tipo } });
   }
 
   return json({ detail: 'Not Found' }, 404);
