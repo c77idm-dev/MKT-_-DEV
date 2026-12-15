@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { passesBitbrainUsados, usuarios } from '../../src/db/schema';
 import { assinarPasse } from './apoio-passe';
-import { comBanco } from './apoio';
+import { aguardarHidratacao, comBanco } from './apoio';
 import { URL_ENTRADA_BITBRAIN_E2E, USUARIOS_E2E } from './dados';
 
 /**
@@ -103,7 +103,12 @@ test('entrada de emergência: o Gestor entra; o painel mostra o alerta de uso', 
   await page.getByLabel('Senha').fill(USUARIOS_E2E.gestor.senha);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page).toHaveURL(/\/fluxo$/);
-  await expect(page.getByRole('region', { name: 'Alertas' }).getByRole('link', { name: /^Entrada de emergência usada nas últimas 24 horas/ })).toBeVisible();
+  // (extra, item 3) Os alertas saíram do topo do Fluxo para o botão "Alertas" da barra de cima.
+  const botao = page.getByRole('banner').getByRole('button', { name: /^Alertas: \d+/ });
+  await expect(botao).toBeVisible();
+  await aguardarHidratacao(botao);
+  await botao.click();
+  await expect(page.getByRole('dialog', { name: 'Lista de alertas' }).getByRole('link', { name: /^Entrada de emergência usada nas últimas 24 horas/ })).toBeVisible();
 });
 
 test('entrada de emergência: o Operador com a senha certa recebe o erro genérico e não entra', async ({ page }) => {
