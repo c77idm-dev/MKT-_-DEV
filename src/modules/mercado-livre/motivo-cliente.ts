@@ -33,6 +33,26 @@ function comPapel(lista: MensagemCompradorML[] | null | undefined): MensagemComp
     .map((m) => ({ texto: m.texto, enviadaEm: m.enviadaEm ?? null, papel: m.papel === 'mediador' ? 'mediador' : 'comprador' }));
 }
 
+/** O fim do trecho do motivo na 1ª mensagem da mediação: "Número da reclamação: 5605034619" (com ou sem o negrito `**`). */
+const FIM_DO_MOTIVO = /N[úu]mero da reclama[çc][ãa]o:?\s*(?:\*\*)?\s*\d+(?:\*\*)?/i;
+
+/**
+ * (extra, 15/12; pedido do usuário "deve aparecer só esse pedaço para o motivo") Da mediação do ML fica só a 1ª mensagem,
+ * cortada logo depois do "Número da reclamação: …": é ela que repete a queixa do comprador. O resto (soluções, prazos, a
+ * conversa com o vendedor) sai do quadro. Sem o "Número da reclamação" no texto, a 1ª mensagem fica inteira. As mensagens do
+ * comprador não mudam. Só no quadro: o que está gravado não muda.
+ */
+function soOMotivoDaMediacao(lista: MensagemCompradorML[]): MensagemCompradorML[] {
+  let jaTemMediacao = false;
+  return lista.flatMap((m) => {
+    if (m.papel !== 'mediador') return [m];
+    if (jaTemMediacao) return [];
+    jaTemMediacao = true;
+    const fim = FIM_DO_MOTIVO.exec(m.texto);
+    return [fim ? { ...m, texto: m.texto.slice(0, fim.index + fim[0].length).trimEnd() } : m];
+  });
+}
+
 /** Função pura: monta o quadro a partir do que está gravado. */
 export function montarMotivoDoCliente(p: {
   motivoReclamacao: string | null;
@@ -46,7 +66,7 @@ export function montarMotivoDoCliente(p: {
   return {
     motivoReclamacao,
     motivoAnotado: diferente ? anotado : null,
-    mensagens: comPapel(p.mensagens),
+    mensagens: soOMotivoDaMediacao(comPapel(p.mensagens)),
     chatPosVenda: comPapel(p.chatPosVenda).map((m) => ({ ...m, papel: 'comprador' as const })),
   };
 }

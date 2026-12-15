@@ -36,4 +36,31 @@ describe('montarMotivoDoCliente (extra, 11/12: quadro "Motivo do cliente" da con
     expect(m.mensagens).toEqual([mediacao]);
     expect(m.chatPosVenda).toEqual([doCliente]);
   });
+
+  it('(extra, 15/12) caso real: da mediação fica só a 1ª mensagem, até o "Número da reclamação"; o comprador não muda', () => {
+    const primeira =
+      'Olá! Sou o assistente virtual do Mercado Livre.\n\nRecebi uma reclamação sobre o **Kit Wahl 220V**. O comprador informou que a máquina do kit não funciona.\n\n' +
+      '**Número da reclamação:** 5605034619\n\nAnalisamos o caso.\n\nPara resolver o problema, você pode oferecer:\n1. **Orientação**';
+    const mensagens = [
+      { texto: primeira, enviadaEm: '2026-11-03T12:00:00.000Z', papel: 'mediador' as const },
+      { texto: 'Essa opção exige orientações simples.', enviadaEm: '2026-11-03T13:00:00.000Z', papel: 'mediador' as const },
+      doCliente,
+      { texto: 'Entendido. Vamos oferecer a devolução.', enviadaEm: '2026-11-04T12:00:00.000Z', papel: 'mediador' as const },
+    ];
+    expect(montarMotivoDoCliente({ motivoReclamacao: null, motivoCliente: null, mensagens }).mensagens).toEqual([
+      {
+        texto:
+          'Olá! Sou o assistente virtual do Mercado Livre.\n\nRecebi uma reclamação sobre o **Kit Wahl 220V**. O comprador informou que a máquina do kit não funciona.\n\n' +
+          '**Número da reclamação:** 5605034619',
+        enviadaEm: '2026-11-03T12:00:00.000Z',
+        papel: 'mediador',
+      },
+      doCliente,
+    ]);
+  });
+
+  it('(extra, 15/12) 1ª mensagem da mediação sem "Número da reclamação": fica inteira', () => {
+    const mediacao = { texto: 'Número da reclamação sem os dígitos. O comprador diz que não liga.', enviadaEm: null, papel: 'mediador' as const };
+    expect(montarMotivoDoCliente({ motivoReclamacao: null, motivoCliente: null, mensagens: [mediacao, { ...mediacao, texto: 'Outra.' }] }).mensagens).toEqual([mediacao]);
+  });
 });
