@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { MensagemCompradorML } from '@/conectores/marketplace/mercadolivre/tipos';
 import { formatarDiaMes } from '@/lib/formatar';
 import type { MotivoDoCliente } from '@/modules/mercado-livre/motivo-cliente';
@@ -16,6 +17,17 @@ function dataCurta(iso: string | null): string | null {
 
 /** (extra, 14/12) Quem escreveu: o comprador ou a mediação do ML. A mensagem gravada antes do papel é do comprador. */
 export const ROTULO_PAPEL = { comprador: 'Cliente', mediador: 'Mediação do ML' } as const;
+
+/**
+ * (extra, 15/12) A mediação do ML marca o negrito com `**assim**`. A tela mostra o trecho em negrito, sem os asteriscos;
+ * um `**` sem par é tirado. Só na tela: o texto gravado não muda. O React escapa o texto, então nada vira HTML.
+ */
+export function textoComNegrito(texto: string): ReactNode[] {
+  return texto.split(/\*\*([\s\S]+?)\*\*/).map((parte, i) => {
+    const limpa = parte.replaceAll('**', '');
+    return i % 2 === 1 ? <strong key={i}>{limpa}</strong> : limpa;
+  });
+}
 
 function quantas(n: number): string {
   return `${n} ${n === 1 ? 'mensagem' : 'mensagens'}`;
@@ -66,7 +78,7 @@ export function MensagensDoCliente({
             <li key={i} className={`rounded-lg px-3 py-2 ${mediacao ? 'bg-info-suave' : 'bg-superficie'}`}>
               <span className={`mr-2 text-xs font-bold ${mediacao ? 'text-info' : 'text-texto'}`}>{mediacao ? ROTULO_PAPEL.mediador : ROTULO_PAPEL.comprador}</span>
               {data && <span className="mr-2 font-mono text-xs text-texto-2">{data}</span>}
-              <span className="block whitespace-pre-line break-words">{m.texto}</span>
+              <span className="block whitespace-pre-line break-words">{textoComNegrito(m.texto)}</span>
             </li>
           );
         })}

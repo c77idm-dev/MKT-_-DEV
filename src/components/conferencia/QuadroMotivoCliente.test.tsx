@@ -55,6 +55,30 @@ describe('QuadroMotivoCliente (extra, 11/12)', () => {
     expect(lista.textContent).toContain(queixa);
   });
 
+  it('(extra, 15/12) o negrito da mediação (**assim**) aparece em negrito, sem os asteriscos', () => {
+    const texto = 'Olá! **O comprador informou** que a máquina **não funciona**. Sobrou ** um.';
+    render(
+      <QuadroMotivoCliente
+        motivo={{ motivoReclamacao: null, motivoAnotado: null, mensagens: [{ texto, enviadaEm: null, papel: 'mediador' }], chatPosVenda: [] }}
+      />,
+    );
+    const lista = within(quadro()).getByRole('list', { name: 'Mensagens do cliente e da mediação na reclamação do ML' });
+    expect(lista.textContent).not.toContain('*');
+    expect(lista.textContent).toContain('Olá! O comprador informou que a máquina não funciona. Sobrou  um.');
+    expect([...lista.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['O comprador informou', 'não funciona']);
+  });
+
+  it('(extra, 15/12) texto com < e > continua texto (sem HTML)', () => {
+    render(
+      <QuadroMotivoCliente
+        motivo={{ motivoReclamacao: null, motivoAnotado: null, mensagens: [{ texto: '**<b>oi</b>**', enviadaEm: null, papel: 'mediador' }], chatPosVenda: [] }}
+      />,
+    );
+    const lista = within(quadro()).getByRole('list', { name: 'Mensagens do cliente e da mediação na reclamação do ML' });
+    expect(lista.querySelector('b')).toBeNull();
+    expect(lista.querySelector('strong')?.textContent).toBe('<b>oi</b>');
+  });
+
   it('(extra, 14/12) o chat do pós-venda em grupo separado, só com o cliente', () => {
     render(
       <QuadroMotivoCliente
