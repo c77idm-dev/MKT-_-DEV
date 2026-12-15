@@ -161,6 +161,27 @@ describe('operadoresRecentes e idsDoOperadorNoEscopo', () => {
   });
 });
 
+describe('só contas de Operador (pedido de 15/12/2026)', () => {
+  it('o trabalho feito por uma conta de Gestor não aparece em Agora, Feito, Hoje nem no filtro; o do Operador continua', async () => {
+    const hoje = { de: new Date(Date.now() - 3600_000), ate: new Date(Date.now() + 3600_000) };
+    // O Gestor (ex.: o desenvolvedor testando) confere, recebe uma retirada, envia e guarda.
+    await devolucaoV2Teste(db, { status: 'EM_CONFERENCIA', empresaId: A, criador: gestor, operador: gestor, fotos: false });
+    await criarRetiradaV2(db, gestor, { situacao: 'ABERTA', empresaId: A });
+    await devolucaoV2Teste(db, { status: 'AGUARDANDO_ANALISE', empresaId: A, criador: gestor, operador: gestor });
+    await devolucaoV2Teste(db, { status: 'AGUARDANDO_NF', empresaId: A, criador: gestor, operador: gestor, gestor });
+    // O Operador X faz o mesmo tanto.
+    const dX = await devolucaoV2Teste(db, { status: 'EM_CONFERENCIA', empresaId: A, criador: gestor, operador: X, fotos: false });
+    await devolucaoV2Teste(db, { status: 'AGUARDANDO_ANALISE', empresaId: A, criador: gestor, operador: X });
+    const gX = await devolucaoV2Teste(db, { status: 'AGUARDANDO_NF', empresaId: A, criador: gestor, operador: X, gestor });
+
+    expect((await emAndamento(db, escA)).map((i) => i.id)).toEqual([dX.id]);
+    expect((await feitoNoPeriodo(db, escA, { ...hoje, pagina: 1 })).linhas.map((l) => l.id)).toEqual([gX.id]);
+    const nums = await numerosDoDia(db, escA, new Date());
+    expect(nums.map((n) => n.operadorId)).toEqual([X.id]);
+    expect((await operadoresRecentes(db, escA, new Date())).map((o) => o.id)).toEqual([X.id]);
+  });
+});
+
 describe('o mesmo operador nas duas empresas', () => {
   const agoraFixo = new Date('2026-12-11T15:00:00Z');
   const hojeFixo = { de: new Date('2026-12-11T12:00:00Z'), ate: new Date('2026-12-11T18:00:00Z') };

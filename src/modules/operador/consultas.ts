@@ -60,9 +60,23 @@ async function nomesDe(db: DbOuTx, ids: (string | null)[]): Promise<Map<string, 
   return new Map(linhas.map((l) => [l.id, l.nome]));
 }
 
+/**
+ * (extra) Pedido do usuário de 15/12/2026: "em operador deve ficar só operadores com a conta de operadores". Dos ids dados,
+ * os de contas com perfil OPERADOR. O trabalho feito por Gestor ou Fiscal (ex.: teste do desenvolvedor) não entra na aba.
+ */
+async function soOperadores(db: DbOuTx, ids: (string | null)[]): Promise<Set<string>> {
+  const unicos = [...new Set(ids.filter((i): i is string => !!i))];
+  if (unicos.length === 0) return new Set();
+  const linhas = await db
+    .select({ id: usuarios.id })
+    .from(usuarios)
+    .where(and(inArray(usuarios.id, unicos), eq(usuarios.perfil, 'OPERADOR')));
+  return new Set(linhas.map((l) => l.id));
+}
+
 /** O que está sendo feito agora: devoluções em conferência (inclusive as devolvidas para correção) e retiradas abertas. */
 export async function emAndamento(db: DbOuTx, escopo: Escopo): Promise<ItemAgora[]> {
-  const devs = await db
+  const todasDevs = await db
     .select({
       id: devolucoes.id,
       codigo: devolucoes.codigo,
@@ -72,10 +86,14 @@ export async function emAndamento(db: DbOuTx, escopo: Escopo): Promise<ItemAgora
     })
     .from(devolucoes)
     .where(and(devolucaoNoEscopo(escopo), eq(devolucoes.status, 'EM_CONFERENCIA')));
-  const rets = await db
+  const todasRets = await db
     .select({ id: retiradasFull.id, codigo: retiradasFull.codigo, recebidaPor: retiradasFull.recebidaPor, desde: retiradasFull.recebidaEm })
     .from(retiradasFull)
     .where(and(retiradaNoEscopo(escopo), eq(retiradasFull.situacao, 'ABERTA')));
+  // (extra) Só o que um Operador está fazendo; a sem dono (devolvida para correção) continua.
+  const operadores = await soOperadores(db, [...todasDevs.map((d) => d.conferenteId), ...todasRets.map((r) => r.recebidaPor)]);
+  const devs = todasDevs.filter((d) => d.conferenteId === null || operadores.has(d.conferenteId));
+  const rets = todasRets.filter((r) => r.recebidaPor === null || operadores.has(r.recebidaPor));
 
   const idsDev = devs.map((d) => d.id);
   const idsRet = rets.map((r) => r.id);
@@ -216,6 +234,9 @@ export async function feitoNoPeriodo(
       em: (r.guardadaEm ?? r.concluidaEm) as Date,
     })),
   ];
+  // (extra) Só o que um Operador fez; sem ninguém registrado, a linha continua.
+  const operadores = await soOperadores(db, base.map((l) => l.operadorId));
+  base = base.filter((l) => l.operadorId === null || operadores.has(l.operadorId));
   if (f.operadorId) base = base.filter((l) => l.operadorId === f.operadorId);
   base.sort((a, b) => b.em.getTime() - a.em.getTime());
   const total = base.length;
@@ -292,9 +313,9 @@ export async function numerosDoDia(db: DbOuTx, escopo: Escopo, agora: Date): Pro
     // (extra) Após uma correção a devolução mantém o conferenciaIniciadaEm original: a média inclui a espera pelo Gestor (limite aceito, como "conta a última vez").
     if (d.enviadaPor && d.enviadaEm && d.enviadaEm >= inicio && d.iniciouEm) acum(d.enviadaPor).duracoes.push(d.enviadaEm.getTime() - d.iniciouEm.getTime());
   }
-  const nomes = await nomesDe(db, [...porOperador.keys()]);
+  const [nomes, operadores] = await Promise.all([nomesDe(db, [...porOperador.keys()]), soOperadores(db, [...porOperador.keys()])]);
   return ordenarNumeros(
-    [...porOperador.entries()].map(([operadorId, a]) => ({
+    [...porOperador.entries()].filter(([operadorId]) => operadores.has(operadorId)).map(([operadorId, a]) => ({
       operadorId,
       nome: nomes.get(operadorId) ?? '—',
       enviadas: a.enviadas,
@@ -333,10 +354,11 @@ async function trabalhoRecente(db: DbOuTx, escopo: Escopo, agora: Date): Promise
   ];
 }
 
-/** Quem trabalhou nos últimos 30 dias na empresa, para o filtro da tela (ordenado pelo nome). */
+/** Os Operadores (perfil OPERADOR) que trabalharam nos últimos 30 dias na empresa, para o filtro da tela (ordenados pelo nome). */
 export async function operadoresRecentes(db: DbOuTx, escopo: Escopo, agora: Date): Promise<{ id: string; nome: string }[]> {
   const trabalho = await trabalhoRecente(db, escopo, agora);
-  const ids = [...new Set(trabalho.flatMap((t) => t.operadores).filter((i): i is string => !!i))];
+  const operadores = await soOperadores(db, trabalho.flatMap((t) => t.operadores));
+  const ids = [...operadores];
   const nomes = await nomesDe(db, ids);
   return ids.map((id) => ({ id, nome: nomes.get(id) ?? '—' })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
