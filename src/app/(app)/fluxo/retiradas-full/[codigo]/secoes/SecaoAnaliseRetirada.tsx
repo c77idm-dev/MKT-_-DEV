@@ -19,8 +19,8 @@ import { confirmarDecisaoRetiradaAcao, decidirRetiradaAcao, pedirCorrecaoRetirad
 
 /**
  * (extra, E35) A análise do Gestor da retirada do fluxo 2, no detalhe da retirada e no painel de `/fluxo/analise?codigo=RF-…`
- * (plano §5 e §9.2): a foto da etiqueta, as 12 fotos e (extra, 11/12) o Vídeo de Prova de cada item, (extra, 14/12) o "Motivo do cliente" do item com o pedido da etiqueta amarela, "Sem defeito", a decisão por item ("Todos para o Estoque
- * Bom/Problema", "Ajustar por item", observação), "Pedir correção" e "Manter a decisão". Botões só para `analisar_devolucoes`;
+ * (plano §5 e §9.2): a foto da etiqueta, as 12 fotos e (extra, 11/12) o Vídeo de Prova de cada item, (extra, 14/12) o "Motivo do cliente" do item com o pedido da etiqueta amarela, "Sem defeito", a decisão por item ("Estoque Bom" ou
+ * "Estoque Ruim", "Ajustar por item", observação), "Pedir correção" e "Manter a decisão". Botões só para `analisar_devolucoes`;
  * o Fiscal vê sem botões. Só aparece depois do primeiro envio ao Gestor.
  */
 export type PropsSecaoAnaliseRetirada = { retiradaId: string; codigo: string };

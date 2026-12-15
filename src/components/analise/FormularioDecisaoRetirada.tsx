@@ -57,8 +57,8 @@ function SelectMotivo({ nome, id, rotulo, valor }: { nome: string; id: string; r
 }
 
 /**
- * (extra, E35) A decisão do Gestor na Retirada do Full (plano §5, D5, D9): um toque para todos os itens ("Todos para o Estoque
- * Bom" ou "Todos para o Estoque Problema" com motivo), observação opcional, "Ajustar por item" recolhido, "Manter a decisão"
+ * (extra, E35) A decisão do Gestor na Retirada do Full (plano §5, D5, D9): um toque para todos os itens ("Estoque Bom" ou
+ * "Estoque Ruim" com motivo; (extra, 15/12) rótulos curtos pedidos pelo usuário, o destino continua o Estoque Problema), observação opcional, "Ajustar por item" recolhido, "Manter a decisão"
  * quando o Operador refez foto depois, e "Pedir correção" com as fotos recusadas (a etiqueta da retirada e as de cada item).
  * Separado do `FormularioDecisao` da devolução (que não muda).
  */
@@ -115,11 +115,11 @@ export function FormularioDecisaoRetirada(p: PropsFormularioDecisaoRetirada) {
           {ocultos}
           <input type="hidden" name="geral" value="BOM" />
           <button type="submit" className={BOTAO_BOM} disabled={ocupado}>
-            Todos para o Estoque Bom
+            Estoque Bom
           </button>
         </form>
         <button type="button" className={BOTAO_PROBLEMA} disabled={ocupado} aria-expanded={problema} onClick={() => setProblema((v) => !v)}>
-          Todos para o Estoque Problema
+          Estoque Ruim
         </button>
         {problema && (
           <form onSubmit={enviar} className="col-span-2 flex flex-col gap-2 rounded-lg border border-borda p-3">

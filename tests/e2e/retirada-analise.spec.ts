@@ -70,7 +70,7 @@ test('a RF aparece em "Para decidir" com o selo; o Gestor vê as fotos, decide t
   await expect(painel.getByRole('link', { name: 'Ampliar a foto Etiq. 1' })).toHaveCount(2);
   await semRolagemLateral(page);
 
-  const todosBom = painel.getByRole('button', { name: 'Todos para o Estoque Bom' });
+  const todosBom = painel.getByRole('button', { name: 'Estoque Bom', exact: true });
   await aguardarHidratacao(todosBom);
   expect((await todosBom.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await painel.getByLabel('Observação (opcional)').fill('Caixas lacradas.');
@@ -109,7 +109,7 @@ test('a RF aparece em "Para decidir" com o selo; o Gestor vê as fotos, decide t
 test('todos para o Estoque Problema pede o motivo', async ({ page }) => {
   const r = await criar('AGUARDANDO_ANALISE');
   const painel = await abrirPainel(page, r.empresaId, r.codigo);
-  const problema = painel.getByRole('button', { name: 'Todos para o Estoque Problema' });
+  const problema = painel.getByRole('button', { name: 'Estoque Ruim', exact: true });
   await aguardarHidratacao(problema);
   await problema.click();
   await painel.getByLabel('Motivo do Estoque Problema').selectOption({ label: 'Avariado' });
@@ -181,7 +181,7 @@ test('o Fiscal vê o painel da RF sem os botões de decidir', async ({ page }) =
   await entrarComo(page, USUARIOS_E2E.fiscal);
   const painel = await abrirPainel(page, r.empresaId, r.codigo);
   await expect(painel.getByText('12/12 fotos prontas.')).toHaveCount(2);
-  await expect(painel.getByRole('button', { name: 'Todos para o Estoque Bom' })).toHaveCount(0);
+  await expect(painel.getByRole('button', { name: 'Estoque Bom', exact: true })).toHaveCount(0);
   await expect(painel.getByText('Pedir correção ao Operador')).toHaveCount(0);
   await expect(painel.getByText('Só o Gestor decide o estoque.')).toBeVisible();
 });

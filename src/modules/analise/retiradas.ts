@@ -131,7 +131,7 @@ function limparObservacao(texto: string | null): string | null {
 
 /**
  * Decide (Aguardando análise → Aguardando guardar) ou muda a decisão (em Aguardando guardar, até o Operador guardar), por item:
- * o geral ("Todos para o Estoque Bom/Problema") e o ajuste por item, que vence. `dadosVersao` é a versão que o Gestor viu: se
+ * o geral ("Estoque Bom" ou "Estoque Ruim") e o ajuste por item, que vence. `dadosVersao` é a versão que o Gestor viu: se
  * o Operador refez foto depois, recusa. Zera o "editada depois da decisão" (a nova decisão já viu as fotos novas).
  */
 export async function decidirAnaliseRetirada(
