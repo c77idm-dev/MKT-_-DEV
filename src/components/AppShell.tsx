@@ -8,6 +8,7 @@ import type { Empresa } from '@/modules/empresas/tipos';
 import { BotaoAlertas } from './acabamento/BotaoAlertas';
 import { NavAbas } from './NavAbas';
 import { PilulaEmpresa } from './planilha/PilulaEmpresa';
+import { BotaoSuporte } from './suporte/BotaoSuporte';
 
 type Props = {
   usuario: UsuarioSessao;
@@ -22,10 +23,12 @@ type Props = {
   urlBitbrain?: string | null;
   /** (extra) Alertas do perfil, carregados no servidor pelo layout; `undefined` (perfil que não vê alertas) = sem botão "Alertas". */
   alertas?: AlertaPainel[];
+  /** (extra, E39) Chave `SUPORTE_BITBRAIN` ligada: mostra o botão "Suporte" (todos os perfis). O AppShell não lê ambiente. */
+  suporte?: boolean;
 };
 
 /** Casca da área logada. No celular a navegação vai para a barra fixa embaixo e o conteúdo ganha respiro (espaco-barra). */
-export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarEmpresa, urlBitbrain, alertas }: Props) {
+export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarEmpresa, urlBitbrain, alertas, suporte }: Props) {
   const abas = abasVisiveis(usuario.perfil).map(({ rotulo, href }) => ({ rotulo, href }));
   return (
     <div className="min-h-screen bg-fundo">
@@ -46,6 +49,7 @@ export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarE
           <NavAbas abas={abas} />
         </div>
         <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3 md:ml-0">
+          {suporte ? <BotaoSuporte /> : null}
           {alertas ? <BotaoAlertas alertas={alertas} /> : null}
           {ativa ? (
             <PilulaEmpresa

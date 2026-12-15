@@ -100,4 +100,23 @@ describe('AppShell', () => {
     );
     expect(screen.getByRole('button', { name: 'Alertas: 2, 2 urgentes' })).toBeTruthy();
   });
+
+  it('(extra, E39) o botão "Suporte" aparece só com a chave ligada (prop `suporte`)', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ naoLidas: 0 }), { status: 200 })));
+    const props = { usuario: { id: '1', nome: 'Maria', email: 'm@e.com', perfil: 'OPERADOR' as const }, acaoSair: async () => {} };
+    const { unmount } = render(
+      <AppShell {...props}>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.queryByRole('link', { name: /^Suporte/ })).toBeNull();
+    unmount();
+    render(
+      <AppShell {...props} suporte>
+        <p>x</p>
+      </AppShell>,
+    );
+    expect(screen.getByRole('link', { name: 'Suporte' }).getAttribute('href')).toBe('/suporte');
+    vi.unstubAllGlobals();
+  });
 });

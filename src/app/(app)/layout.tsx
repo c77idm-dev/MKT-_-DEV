@@ -5,6 +5,7 @@ import { configEntradaBitbrain, origemDoBitbrain } from '@/modules/auth/config-b
 import { exigirUsuario } from '@/modules/auth/servidor';
 import { pode } from '@/modules/auth/permissoes';
 import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
+import { configSuporte } from '@/modules/suporte/config';
 import { escopoDe } from '@/modules/empresas/escopo';
 import { sair } from '../login/acoes';
 import { trocarEmpresaPorIdAcao } from './empresa/acoes';
@@ -33,6 +34,7 @@ export default async function LayoutAreaLogada({ children }: { children: ReactNo
       trocarEmpresa={trocarEmpresaPorIdAcao}
       urlBitbrain={urlBitbrain}
       alertas={alertas}
+      suporte={configSuporte().ligado}
     >
       {children}
     </AppShell>
