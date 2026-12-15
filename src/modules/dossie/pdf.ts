@@ -404,7 +404,9 @@ async function montar(
   }
   e.campo('Chegada', d.recebidaEm ? formatarDataHora(d.recebidaEm) : 'Sem registro de chegada');
   e.campo('Início da conferência', d.conferenciaIniciadaEm ? formatarDataHora(d.conferenciaIniciadaEm) : '—');
-  e.campo('Fim da conferência', d.conferidaEm ? formatarDataHora(d.conferidaEm) : '—');
+  // (extra) Sem "Guardei" ainda (fluxo novo), o marco é o envio para análise.
+  if (!d.conferidaEm && d.enviadaAnaliseEm) e.campo('Enviada para análise', formatarDataHora(d.enviadaAnaliseEm));
+  else e.campo('Fim da conferência', d.conferidaEm ? formatarDataHora(d.conferidaEm) : '—');
   const ausentes = d.unidades.filter((u) => u.motivo === 'AUSENTE').length;
   e.campo('Unidades', `${d.unidades.length}${ausentes > 0 ? ` (${ausentes} não veio no pacote)` : ''}`);
   e.subtitulo('Conteúdo');

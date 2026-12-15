@@ -67,6 +67,8 @@ export async function carregarDossie(db: DbOuTx, codigo: string, usuario: Usuari
     recebidaEm: detalhe.recebidaEm,
     conferenciaIniciadaEm: conferencia.conferenciaIniciadaEm,
     conferidaEm: conferencia.conferidaEm,
+    status: conferencia.status,
+    enviadaAnaliseEm: conferencia.enviadaAnaliseEm,
     fluxoVersao,
     unidades: conferencia.itens.map((i) => ({
       id: i.id,

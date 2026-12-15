@@ -42,7 +42,7 @@ function aviso(status: number, mensagem: string, codigo: string, extras: Record<
  * Dossiê de provas (PDF) (extra, 19/11/2026): tudo da devolução num arquivo só, para anexar na resposta ao ML.
  * A permissão vem antes de qualquer leitura (como a página do detalhe): sem sessão vai ao login; sem permissão, 404.
  * Pedido de outro site (Sec-Fetch-Site: cross-site), 403: a rota grava no histórico e gasta a única vCPU.
- * Antes do fim da conferência, 409. Fila cheia ou prazo estourado, 503 com Retry-After. O pedido que foi embora
+ * Antes do envio para análise, 409. Fila cheia ou prazo estourado, 503 com Retry-After. O pedido que foi embora
  * (request.signal) cancela a geração e nada é registrado. O tamanho final vai no cabeçalho X-Dossie-Tamanho (bytes).
  * Os links públicos das fotos e do vídeo (E28) usam o endereço público tirado deste pedido (avaliarOrigemPublica: o Host
  * e o X-Forwarded-Proto do nginx, conferidos); sem ele, o PDF sai sem links e o motivo vai para o log.

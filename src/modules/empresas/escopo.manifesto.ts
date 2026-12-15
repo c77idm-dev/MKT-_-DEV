@@ -6,6 +6,7 @@ import { caixaDeEntrada, idsConversasAbertas, idsNaoVistasDoOperador } from '@/m
 import { historicoDoGestor } from '@/modules/historico/historico-gestor';
 import { FUNCOES_ESCOPADAS_FRENTE_E } from '@/modules/devolucoes/escopo-gestor.manifesto';
 import { listarFilaBancada } from '@/modules/bancada/fila';
+import { emAndamento, feitoNoPeriodo, idsDoOperadorNoEscopo } from '@/modules/operador/consultas';
 import { idsDaPlanilha } from '@/modules/planilha/consulta';
 import { idsDevolucoesNoEscopo, idsRetiradasNoEscopo } from './escopo';
 import type { Escopo } from './tipos';
@@ -53,6 +54,17 @@ export const FUNCOES_ESCOPADAS: FuncaoEscopada[] = [
   { nome: 'contagemNaoVistasDoOperador', frente: 'C', ids: idsNaoVistasDoOperador },
   // Frente E: as consultas do Gestor (lista própria em devolucoes/escopo-gestor.manifesto.ts).
   ...FUNCOES_ESCOPADAS_FRENTE_E,
+  // (extra) Aba Operador do Gestor: o que está em andamento, o feito nos 30 dias e o trabalho de hoje/recente.
+  { nome: 'emAndamento', frente: 'E', ids: async (db, e) => (await emAndamento(db, e)).map((i) => i.id) },
+  {
+    nome: 'feitoNoPeriodo',
+    frente: 'E',
+    ids: async (db, e) => {
+      const ate = new Date();
+      return (await feitoNoPeriodo(db, e, { de: new Date(ate.getTime() - 30 * 24 * 3600_000), ate, pagina: 1 })).linhas.map((l) => l.id);
+    },
+  },
+  { nome: 'idsDoOperadorNoEscopo', frente: 'E', ids: (db, e) => idsDoOperadorNoEscopo(db, e, new Date()) },
   // Frente A: a fila da Bancada (todas as listas de devolução: esperando, continuar, aguardando o Gestor, para guardar).
   {
     nome: 'listarFilaBancada',

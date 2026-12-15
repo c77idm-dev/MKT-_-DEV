@@ -11,6 +11,7 @@ import {
   criarUsuarioTeste,
   vincularUsuarioEmpresa,
 } from '../../../tests/helpers/fabricas';
+import { devolucaoV2Teste } from '@/modules/analise/apoio-testes';
 import { criarRetiradaTeste, criarRetiradaV2, type EstadoRetiradaV2 } from '../../../tests/helpers/fabricas-retiradas';
 import {
   empresasDoUsuario,
@@ -336,5 +337,22 @@ describe('empresa da conta: sincronização e modo api', () => {
     const [b] = await db.select().from(empresas).where(eq(empresas.id, balde));
     expect(b.aClassificar).toBe(true);
     expect(await empresaDaConta(db, null)).toBe(balde);
+  });
+});
+
+describe('(extra) aba Operador: devolução em conferência e guardada nas duas empresas', () => {
+  it.each(FUNCOES_ESCOPADAS.map((f) => [f.nome, f] as const))('%s: A e B disjuntos, sem as devoluções da outra empresa', async (_nome, f) => {
+    const dA = [
+      (await devolucaoV2Teste(db, { status: 'EM_CONFERENCIA', empresaId: A, criador: gestor, operador: opA, fotos: false })).id,
+      (await devolucaoV2Teste(db, { status: 'AGUARDANDO_NF', empresaId: A, criador: gestor, operador: opA, gestor })).id,
+    ];
+    const dB = [
+      (await devolucaoV2Teste(db, { status: 'EM_CONFERENCIA', empresaId: B, criador: gestor, operador: opB, fotos: false })).id,
+      (await devolucaoV2Teste(db, { status: 'AGUARDANDO_NF', empresaId: B, criador: gestor, operador: opB, gestor })).id,
+    ];
+    const vistoA = await f.ids(db, await escopo(A, gestor));
+    const vistoB = await f.ids(db, await escopo(B, gestor));
+    expect(vistoA.filter((id) => dB.includes(id))).toEqual([]);
+    expect(vistoB.filter((id) => dA.includes(id))).toEqual([]);
   });
 });

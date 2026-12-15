@@ -57,6 +57,8 @@ const ACOES_FLUXO: (AcaoFluxo & { permissao: Acao; exceto?: Acao })[] = [
   { permissao: 'acompanhar', href: '/fluxo/analise', quando: 'Decidir o destino do que chegou', rotulo: 'Análise', icone: 'analise' },
   { permissao: 'acompanhar', href: '/fluxo/historico', quando: 'Ver o que já foi feito', rotulo: 'Histórico', icone: 'historico' },
   { permissao: 'acompanhar', href: '/fluxo/mensagens', quando: 'Falar com o Operador', rotulo: 'Conversas', icone: 'conversa' },
+  // (extra) A aba Operador do Gestor (também no menu de abas).
+  { permissao: 'analisar_devolucoes', href: '/operador', quando: 'Acompanhar o operador', rotulo: 'Operador', icone: 'pessoa' },
   // (extra, E29) O que foi apagado, de onde o Gestor restaura.
   { permissao: 'administrar', href: '/fluxo/apagadas', quando: 'Apagou algo por engano', rotulo: 'Apagadas', icone: 'lixeira' },
 ];

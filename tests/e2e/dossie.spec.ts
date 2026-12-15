@@ -17,7 +17,7 @@ test('dossiê de provas (extra): o botão só aparece depois da conferência e b
   // Antes da conferência a rota também recusa (409), mesmo chamada direto.
   const antes = await page.request.get(`/api/devolucoes/${d.codigo}/dossie`);
   expect(antes.status()).toBe(409);
-  expect(await antes.text()).toContain('ainda não foi concluída');
+  expect(await antes.text()).toContain('enviada para análise');
 
   await conferirDevolucao(page, d.codigo, ['BOM']);
   const botao = secao.getByRole('link', { name: ROTULO });

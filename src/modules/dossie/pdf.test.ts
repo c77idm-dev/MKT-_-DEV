@@ -602,3 +602,13 @@ describe('devolução nova (extra, E34): as 12 fotos do pacote em grupos, a do g
     expect(capa).toContain('Provas da conferência desta devolução: fotos do pacote e de cada unidade e um quadro do Vídeo de Prova.');
   });
 });
+
+describe('sem "Guardei" ainda (extra): o marco é o envio para análise', () => {
+  it('conferidaEm nulo e enviadaAnaliseEm preenchido: "Enviada para análise" no lugar de "Fim da conferência: —"', async () => {
+    const dados = dadosTeste({ conferidaEm: null, status: 'AGUARDANDO_ANALISE', enviadaAnaliseEm: new Date('2026-11-19T13:30:00Z') });
+    const r = await gerarPdfDossie(dados, midiasTeste());
+    const texto = (await paginasDoPdf(r.bytes)).join('\n');
+    expect(texto).toContain('Enviada para análise');
+    expect(texto).not.toContain('Fim da conferência: —');
+  });
+});

@@ -128,7 +128,7 @@ export default async function PaginaAnalise({ searchParams }: { searchParams: Pr
               </>
             ) : (
               <>
-                <SecaoAnalise devolucaoId={selecionada.id} codigo={selecionada.codigo} />
+                <SecaoAnalise devolucaoId={selecionada.id} codigo={selecionada.codigo} comDossie />
                 <SecaoHistorico devolucaoId={selecionada.id} codigo={selecionada.codigo} />
               </>
             )}

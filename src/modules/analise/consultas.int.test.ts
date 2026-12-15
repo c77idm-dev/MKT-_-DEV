@@ -41,6 +41,20 @@ afterAll(async () => {
 });
 
 describe('filaDeAnalise e contagemParaDecidir', () => {
+  it('(extra) o cartão traz quem enviou para análise (id e nome)', async () => {
+    await v2('AGUARDANDO_ANALISE');
+    const fila = await filaDeAnalise(db, await escopo(A));
+    expect(fila.paraDecidir[0]).toMatchObject({ enviadaPorId: opA.id, enviadaPorNome: opA.nome });
+  });
+
+  it('(extra) a decidida traz quem decidiu (id e nome); a não decidida, nulos', async () => {
+    await v2('AGUARDANDO_GUARDAR');
+    await v2('AGUARDANDO_ANALISE');
+    const fila = await filaDeAnalise(db, await escopo(A));
+    expect(fila.aguardandoGuardar[0]).toMatchObject({ analisadaPorId: gestor.id, analisadaPorNome: gestor.nome });
+    expect(fila.paraDecidir[0]).toMatchObject({ analisadaPorId: null, analisadaPorNome: null });
+  });
+
   it('só a empresa do escopo; urgentes do ML primeiro, depois a enviada há mais tempo; apagada fora', async () => {
     const velha = await v2('AGUARDANDO_ANALISE');
     const nova = await v2('AGUARDANDO_ANALISE');

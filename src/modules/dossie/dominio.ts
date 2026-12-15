@@ -2,7 +2,7 @@
  * Dossiê de provas (PDF) (extra, aprovado pelo usuário em 19/11/2026): tudo da devolução num arquivo só, para anexar na
  * resposta ao ML. Sem imports de servidor: a tela usa o caminho e o nome do arquivo.
  */
-import type { Canal, DestinoItem, MotivoItem, StatusItem } from '@/modules/devolucoes/dominio';
+import type { Canal, DestinoItem, MotivoItem, StatusDevolucao, StatusItem } from '@/modules/devolucoes/dominio';
 import type { FotoDoPacoteV2, SituacaoProcessamento, TipoEvidencia } from '@/modules/midia/dominio';
 
 /** DEV- e 6 ou mais dígitos (o banco completa com zeros até 6). */
@@ -66,8 +66,17 @@ export function ehDossieV2(d: { fluxoVersao?: number }): boolean {
   return d.fluxoVersao === 2;
 }
 
-export const MENSAGEM_CONFERENCIA_PENDENTE =
-  'A conferência desta devolução ainda não foi concluída. O dossiê de provas fica disponível depois dela.';
+export const MENSAGEM_CONFERENCIA_PENDENTE = 'O dossiê de provas fica disponível depois que a conferência for enviada para análise.';
+
+const STATUS_COM_DOSSIE_APOS_ENVIO: readonly StatusDevolucao[] = ['AGUARDANDO_ANALISE', 'AGUARDANDO_GUARDAR', 'AGUARDANDO_NF', 'CONCLUIDA'];
+
+/**
+ * (extra) O dossiê sai com a conferência concluída (fluxo antigo) ou, no fluxo novo, assim que ela foi enviada para
+ * análise: lá `conferidaEm` só vem no "Guardei". Uma correção pedida (volta a EM_CONFERENCIA) fecha de novo até o reenvio.
+ */
+export function podeGerarDossie(d: { status: StatusDevolucao; conferidaEm: Date | null; enviadaAnaliseEm: Date | null }): boolean {
+  return d.conferidaEm !== null || (d.enviadaAnaliseEm !== null && STATUS_COM_DOSSIE_APOS_ENVIO.includes(d.status));
+}
 
 export type LeituraCodigo = 'confere' | 'nao_confere' | 'nao_lido' | 'sem_referencia';
 export const ROTULO_LEITURA: Record<LeituraCodigo, string> = {
@@ -163,6 +172,9 @@ export type DadosDossie = {
   recebidaEm: Date | null;
   conferenciaIniciadaEm: Date | null;
   conferidaEm: Date | null;
+  /** (extra) Para liberar o dossiê a partir do envio para análise (`podeGerarDossie`). */
+  status: StatusDevolucao;
+  enviadaAnaliseEm: Date | null;
   /** (extra, E34) 1 = fluxo antigo (Fotos 1 a 4); 2 = as 12 fotos por pacote. Ausente: 1. */
   fluxoVersao?: number;
   unidades: UnidadeDossie[];

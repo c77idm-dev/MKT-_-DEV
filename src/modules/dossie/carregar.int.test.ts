@@ -6,6 +6,7 @@ import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoV2, criarEmpresaTeste, criarUsuarioDaEmpresa, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { criarDevolucaoChegada } from '../../../tests/helpers/fabricas-conferencia';
 import { devolucaoComProvasTeste, EAN_DOSSIE, evidenciaComArquivo, jpegTeste } from '../../../tests/helpers/fabricas-dossie-banco';
+import { devolucaoV2Teste } from '@/modules/analise/apoio-testes';
 import { carregarDossie } from './carregar';
 
 const { db, sql } = criarDbTeste();
@@ -93,7 +94,7 @@ describe('carregarDossie (extra)', () => {
     expect(Object.keys(d!).sort()).toEqual(
       [
         'id', 'codigo', 'canal', 'empresa', 'pedidos', 'reclamacaoId', 'devolucaoExternaId', 'contaML', 'motivoReclamacaoML',
-        'rastreio', 'transportadora', 'motivoCliente', 'recebidaEm', 'conferenciaIniciadaEm', 'conferidaEm', 'fluxoVersao', 'unidades',
+        'rastreio', 'transportadora', 'motivoCliente', 'recebidaEm', 'conferenciaIniciadaEm', 'conferidaEm', 'status', 'enviadaAnaliseEm', 'fluxoVersao', 'unidades',
         'evidencias', 'geradoEm',
       ].sort(),
     );
@@ -165,5 +166,16 @@ describe('carregarDossie: devolução nova (extra, E34)', () => {
     expect(await carregarDossie(db, d.codigo, deFora, GERACAO)).toBeNull();
     expect(await carregarDossie(db, d.codigo, operador, GERACAO)).toMatchObject({ id: d.id, codigo: d.codigo });
     expect(await carregarDossie(db, d.codigo, gestor, GERACAO)).toMatchObject({ id: d.id });
+  });
+});
+
+describe('carregarDossie (extra): devolução enviada para análise', () => {
+  it('traz o status e o envio (conferidaEm ainda vazio: só vem no "Guardei")', async () => {
+    const operador = await criarUsuarioTeste(db, 'OPERADOR');
+    const empresaId = await criarEmpresaTeste(db);
+    const dev = await devolucaoV2Teste(db, { status: 'AGUARDANDO_ANALISE', empresaId, criador: operador, operador, gestor });
+    const d = await carregarDossie(db, dev.codigo, gestor, GERACAO);
+    expect(d).toMatchObject({ status: 'AGUARDANDO_ANALISE', conferidaEm: null });
+    expect(d!.enviadaAnaliseEm).toBeInstanceOf(Date);
   });
 });
