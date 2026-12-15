@@ -89,8 +89,8 @@ function validarArquivoEUnidade(meta: MetadadosEnvio, tamanho: number | undefine
  * retirada existente e visível, e do acesso do usuário (fora do acesso = 404, a mesma resposta da inexistente). Depois, a
  * lista fechada do `fluxo_versao` da retirada (`tiposAceitosRetiradaPorFluxo`): fora dela, 409.
  * - fluxo 1: as regras de hoje (`validarArquivoEUnidade` + `autorizarEnvioRetiradaV1`);
- * - fluxo 2: a etiqueta e o GUARDADO sem item, as 12 com item; o resto (arquivo, situação, item da retirada) no autorizador
- *   da Frente A (`autorizarEnvioRetiradaV2`).
+ * - fluxo 2: a etiqueta e o GUARDADO sem item, as 12 e (extra, 11/12) o Vídeo de Prova com item; o resto (arquivo, situação,
+ *   item da retirada) no autorizador da Frente A (`autorizarEnvioRetiradaV2`).
  */
 async function autorizarEnvioRetirada(
   db: DbOuTx,
@@ -117,9 +117,15 @@ async function autorizarEnvioRetirada(
     return autorizarEnvioRetiradaV2(db, meta, tamanho, usuario);
   }
   // Fluxo 1: os tipos que só o fluxo 2 aceita (as 12 e o GUARDADO) são recusados como fora da lista; os demais seguem as
-  // regras de hoje, com as mesmas mensagens.
+  // regras de hoje, com as mesmas mensagens. (extra, 11/12) O vídeo, que o fluxo 2 passou a aceitar por item, continua recusado
+  // no fluxo 1 pela regra de hoje (`autorizarEnvioRetiradaV1`, 400), sem mudar a resposta.
   const soDoFluxo2 = tiposAceitosRetiradaPorFluxo(FLUXO_RETIRADA_E35);
-  if (r.fluxoVersao === FLUXO_RETIRADA_ANTIGO && (soDoFluxo2.semItem.includes(meta.tipo) || soDoFluxo2.comItem.includes(meta.tipo)) && !semItem.includes(meta.tipo)) {
+  if (
+    r.fluxoVersao === FLUXO_RETIRADA_ANTIGO &&
+    meta.tipo !== 'VIDEO_PROVA' &&
+    (soDoFluxo2.semItem.includes(meta.tipo) || soDoFluxo2.comItem.includes(meta.tipo)) &&
+    !semItem.includes(meta.tipo)
+  ) {
     throw new ErroEnvio(409, 'Este tipo de foto não vale para esta retirada.');
   }
   validarArquivoEUnidade(meta, tamanho);

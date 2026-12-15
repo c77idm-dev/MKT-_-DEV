@@ -198,3 +198,36 @@ describe('EtiquetaAmarela: o pedido que não está no sistema, lido no ML (extra
     expect(screen.queryByRole('button', { name: 'Criar a devolução e dar chegada' })).toBeNull();
   });
 });
+
+describe('EtiquetaAmarela: pedido de outra empresa (extra, 11/12)', () => {
+  const MENSAGEM = `O pedido ${PEDIDO} é da empresa GENERAL, não da IDMSHOP. Peça ao Gestor para mudar a empresa desta retirada (Corrigir › Mudar de empresa).`;
+
+  it('o Operador vê de quem é o pedido, sem atalho', async () => {
+    render(<EtiquetaAmarela retiradaId="r1" acoes={acoesDe({ tipo: 'outra_empresa_ml', mensagem: MENSAGEM, dona: 'GENERAL', podeMudar: false })} />);
+    await procurarPedido();
+    const aviso = screen.getByTestId('pedido-de-outra-empresa');
+    expect(aviso.textContent).toContain('Este pedido é da empresa GENERAL');
+    expect(aviso.textContent).toContain(MENSAGEM);
+    expect(within(aviso).queryByRole('button')).toBeNull();
+    expect(document.activeElement).toBe(aviso);
+  });
+
+  it('o Gestor ganha o atalho: abre o Corrigir e leva o foco ao "Nova empresa"', async () => {
+    const corrigir = document.createElement('details');
+    corrigir.id = 'corrigir';
+    const campo = document.createElement('select');
+    campo.id = 'mudar-empresa-destino';
+    corrigir.appendChild(campo);
+    document.body.appendChild(corrigir);
+    Element.prototype.scrollIntoView = vi.fn();
+    try {
+      render(<EtiquetaAmarela retiradaId="r1" acoes={acoesDe({ tipo: 'outra_empresa_ml', mensagem: MENSAGEM, dona: 'GENERAL', podeMudar: true })} />);
+      await procurarPedido();
+      fireEvent.click(within(screen.getByTestId('pedido-de-outra-empresa')).getByRole('button', { name: 'Mudar a empresa desta retirada (Corrigir)' }));
+      expect(corrigir.open).toBe(true);
+      expect(document.activeElement).toBe(campo);
+    } finally {
+      corrigir.remove();
+    }
+  });
+});

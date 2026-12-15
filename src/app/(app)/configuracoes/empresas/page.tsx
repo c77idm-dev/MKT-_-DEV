@@ -28,7 +28,8 @@ export default async function PaginaEmpresas() {
         <h1 className="text-xl font-bold">Empresas (extra)</h1>
         <p className="text-sm text-texto-2">
           Cada conta do Mercado Livre é uma empresa. Os Operadores trabalham nas empresas liberadas em Usuários; o Gestor e o Fiscal veem todas.
-          Lotes e NF ainda reúnem todas as empresas.
+          Lotes e NF ainda reúnem todas as empresas. O código da sacola do Full é o que o armazém escreve à mão na sacola (ex.: IDMS): o
+          Operador escolhe a empresa da retirada por ele (extra).
         </p>
       </div>
       <section aria-labelledby="titulo-nova-empresa" className={`${CARTAO} flex flex-col gap-3`}>
@@ -53,8 +54,8 @@ export default async function PaginaEmpresas() {
                   {e.aClassificar && <Selo texto="Dados antigos sem conta" tom="atencao" />}
                 </div>
                 <p className="text-sm text-texto-2">
-                  {e.contaNome ? `Conta do ML: ${e.contaNome}` : 'Sem conta do ML'} · {e.operadores}{' '}
-                  {e.operadores === 1 ? 'Operador vinculado' : 'Operadores vinculados'}
+                  {e.contaNome ? `Conta do ML: ${e.contaNome}` : 'Sem conta do ML'} · {e.codigoSacola ? `Sacola ${e.codigoSacola}` : 'Sem código da sacola'} ·{' '}
+                  {e.operadores} {e.operadores === 1 ? 'Operador vinculado' : 'Operadores vinculados'}
                 </p>
                 {e.aClassificar ? (
                   <p className="text-sm text-texto-2">

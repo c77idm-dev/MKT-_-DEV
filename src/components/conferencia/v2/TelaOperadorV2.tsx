@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ListaErros } from '@/components/ListaErros';
 import { ALERTA_ATENCAO, BOTAO_PERIGO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, LINK_VOLTAR } from '@/components/estilos';
 import { comprimirFoto } from '@/components/midia/comprimirFoto';
@@ -71,6 +71,8 @@ type Props = {
   itens: ItemConferencia[];
   evidencias: EvidenciaServidor[];
   videoObrigatorio: VideoObrigatorio;
+  /** (extra, 11/12) O quadro "Motivo do cliente" (montado no servidor), logo abaixo do código. */
+  quadroMotivo?: ReactNode;
   acoes: AcoesOperadorV2;
 };
 
@@ -111,7 +113,7 @@ const iguais = (a: EntradaItemV2, b: EntradaItemV2) =>
  * - decidida: a decisão do Gestor, a foto do produto guardado e "Guardei no estoque"; editar depois da decisão avisa o Gestor
  *   e bloqueia o "Guardei" até ele confirmar; passou do dia da decisão, o aviso é vermelho.
  */
-export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObrigatorio, acoes }: Props) {
+export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObrigatorio, quadroMotivo, acoes }: Props) {
   const router = useRouter();
   const atualizar = useCallback(() => {
     if (navigator.onLine) router.refresh();
@@ -375,6 +377,7 @@ export function TelaOperadorV2({ modo, devolucao, itens, evidencias, videoObriga
         <p className="break-words text-sm text-texto-2">{`${empresa}${canal}${produto} · ${itens.length} un.`}</p>
         {devolucao.rastreio && <p className="break-all font-mono text-xs text-texto-2">{devolucao.rastreio}</p>}
       </div>
+      {quadroMotivo}
 
       {modo === 'conferencia' && devolucao.correcaoPedidaMotivo && (
         <p role="note" className={`${ALERTA_ATENCAO} lg:col-span-2`}>

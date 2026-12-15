@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import type { RespostaAcao } from '@/components/conferencia/tipos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
+import { pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { destinoDepoisDaRetiradaV2 } from '@/modules/bancada/dominio';
@@ -16,9 +17,16 @@ import { fichasDasDevolucoes, type FichaVenda } from '@/modules/mercado-livre/fi
 import { listarItensRetirada, type ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { apagarRetirada, reabrirRetirada, trocarDestinoItemRetirada } from '@/modules/retiradas/correcoes';
 import { ehCodigoRetirada } from '@/modules/retiradas/dominio';
+import { MENSAGEM_PEDIDO_VAZIO, mensagemPedidoDeOutraEmpresa } from '@/modules/retiradas/empresa-da-sacola';
+import { mudarEmpresaDaRetirada } from '@/modules/retiradas/mudar-empresa';
+import { corrigirPedidoDoItem } from '@/modules/retiradas/pedido-gestor';
 import { enviarRetiradaParaAnalise, ErroPendenciasRetirada } from '@/modules/retiradas/enviar-analise';
 import { ErroRetirada } from '@/modules/retiradas/erros';
 import { guardarRetirada } from '@/modules/retiradas/guardar';
+import { contaDaRetirada, lerReclamacaoDoItemNaHora, motivosDosItensDaRetirada, type MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
+import { obterFila } from '@/modules/fila/fila';
+import { adiantarBuscaDosPedidos } from '@/modules/mercado-livre/pedidos-reclamacoes';
+import { mensagemDoErro } from '@/lib/log';
 import {
   alterarQuantidade,
   biparProduto,
@@ -29,6 +37,7 @@ import {
   itensSemDefeito,
   juntarItem,
   darChegadaPelaEtiquetaAmarela,
+  informarPedidoDoItem,
   marcarSemDefeito,
   procurarPelaEtiquetaAmarela,
   processoDaRetirada,
@@ -51,6 +60,8 @@ export type ResultadoAcaoRetirada =
       escolher?: { codigo: string; candidatos: ProdutoCandidato[] };
       /** (extra) O item que a leitura somou ou criou (o aviso "Somado: …" não depende do EAN guardado: o SKU não é um EAN). */
       somadoItemId?: string;
+      /** (extra, 14/12) O "Motivo do cliente" de cada item com o pedido da etiqueta amarela (pelo id do item). */
+      motivos?: Record<string, MotivoDoItem>;
     }
   | { ok: false; mensagem: string };
 
@@ -77,11 +88,21 @@ export type ResultadoEtiquetaAmarela =
   /** `criada` (extra, 08/12): a devolução nasceu agora, pelo pedido do ML, junto com a chegada. */
   | { tipo: 'chegada'; codigos: string[]; mensagem: string; criada?: boolean }
   | { tipo: 'aviso'; titulo: string; mensagem: string; codigos: string[] }
+  /**
+   * (extra, 11/12) O pedido é de outra empresa que a pessoa acessa: a retirada foi aberta na empresa errada. `podeMudar`: quem
+   * vê o atalho para o "Mudar de empresa" do Corrigir (o Gestor).
+   */
+  | { tipo: 'outra_empresa_ml'; mensagem: string; dona: string; podeMudar: boolean }
   | { tipo: 'erro'; mensagem: string };
 
 const MENSAGEM_MUDOU = 'A situação desta devolução mudou agora. Procure o pedido de novo.';
 
-async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoEtiquetaAmarelaML, criada = false): Promise<ResultadoEtiquetaAmarela> {
+async function respostaDaEtiqueta(
+  db: ReturnType<typeof obterDb>,
+  r: ResultadoEtiquetaAmarelaML,
+  usuario: UsuarioSessao,
+  criada = false,
+): Promise<ResultadoEtiquetaAmarela> {
   switch (r.tipo) {
     case 'escolher': {
       const fichas = await fichasDasDevolucoes(db, r.ids);
@@ -137,6 +158,13 @@ async function respostaDaEtiqueta(db: ReturnType<typeof obterDb>, r: ResultadoEt
         tipo: 'erro',
         mensagem: `O pedido ${r.pedido} não é da conta ${r.empresa} no Mercado Livre. Confira o número na etiqueta amarela e a empresa da retirada.`,
       };
+    case 'pedido_de_outra_empresa':
+      return {
+        tipo: 'outra_empresa_ml',
+        mensagem: mensagemPedidoDeOutraEmpresa(r.pedido, r.dona.nome, r.empresa),
+        dona: r.dona.nome,
+        podeMudar: pode(usuario.perfil, 'administrar'),
+      };
     case 'ml_indisponivel':
       return { tipo: 'erro', mensagem: 'O Mercado Livre não respondeu agora. Tente de novo em 1 minuto.' };
   }
@@ -156,12 +184,13 @@ async function exigirRetiradaDaPessoa(retiradaId: string, usuario: UsuarioSessao
 }
 
 async function naEtiqueta(
+  usuario: UsuarioSessao,
   fazer: (db: ReturnType<typeof obterDb>) => Promise<ResultadoEtiquetaAmarelaML>,
   criada = false,
 ): Promise<ResultadoEtiquetaAmarela> {
   const db = obterDb();
   try {
-    return await respostaDaEtiqueta(db, await fazer(db), criada);
+    return await respostaDaEtiqueta(db, await fazer(db), usuario, criada);
   } catch (erro) {
     if (erro instanceof ErroRetirada || erro instanceof ErroDevolucao) return { tipo: 'erro', mensagem: erro.message };
     throw erro;
@@ -171,7 +200,7 @@ async function naEtiqueta(
 /** (extra, E27) "Etiqueta amarela": procura o número do pedido impresso na etiqueta. Nada é registrado. */
 export async function procurarEtiquetaAmarelaAcao(retiradaId: string, numero: string): Promise<ResultadoEtiquetaAmarela> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return naEtiqueta(async (db) => {
+  return naEtiqueta(usuario, async (db) => {
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     return procurarPelaEtiquetaAmarela(db, String(retiradaId), String(numero ?? ''), usuario);
   });
@@ -180,7 +209,7 @@ export async function procurarEtiquetaAmarelaAcao(retiradaId: string, numero: st
 /** (extra, E27) "Dar chegada nesta devolução": a chegada da devolução tocada, pela retirada. */
 export async function darChegadaEtiquetaAmarelaAcao(retiradaId: string, devolucaoId: string, codigoLido: string): Promise<ResultadoEtiquetaAmarela> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return naEtiqueta(async (db) => {
+  return naEtiqueta(usuario, async (db) => {
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     return darChegadaPelaEtiquetaAmarela(db, String(retiradaId), { devolucaoId: String(devolucaoId), codigoLido: String(codigoLido ?? '') }, usuario);
   });
@@ -192,7 +221,7 @@ export async function darChegadaEtiquetaAmarelaAcao(retiradaId: string, devoluca
  */
 export async function criarPeloPedidoMLEtiquetaAmarelaAcao(retiradaId: string, numero: string): Promise<ResultadoEtiquetaAmarela> {
   const usuario = await exigirPermissao('operar_devolucoes');
-  return naEtiqueta(async (db) => {
+  return naEtiqueta(usuario, async (db) => {
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     return criarPeloPedidoMLEDarChegada(db, String(retiradaId), String(numero ?? ''), usuario);
   }, true);
@@ -209,7 +238,9 @@ async function executar(
     await exigirRetiradaDaPessoa(retiradaId, usuario);
     const pedirDescricao = await fazer(db);
     const [itens, semDefeito] = await Promise.all([listarItensRetirada(db, String(retiradaId)), itensSemDefeito(db, String(retiradaId))]);
-    return pedirDescricao ? { ok: true, itens, semDefeito, pedirDescricao } : { ok: true, itens, semDefeito };
+    // (extra, 14/12) Só quando algum item tem o pedido da etiqueta amarela (a tela só mostra o motivo do pedido atual do item).
+    const motivos = itens.some((i) => i.pedidoMl) ? { motivos: await motivosDosItensDaRetirada(db, usuario, String(retiradaId)) } : {};
+    return pedirDescricao ? { ok: true, itens, semDefeito, ...motivos, pedirDescricao } : { ok: true, itens, semDefeito, ...motivos };
   } catch (erro) {
     if (erro instanceof ErroRetirada) return { ok: false, mensagem: erro.message };
     throw erro;
@@ -309,6 +340,37 @@ export async function semDefeitoAcao(retiradaId: string, itemId: string, semDefe
   );
 }
 
+/**
+ * (extra, 14/12) "Pedido da etiqueta amarela" do item (vazio tira o pedido). A reclamação do pedido volta em `motivos`. Sem
+ * reclamação achada e com a busca das antigas ainda andando na conta da empresa, a busca dessa conta é adiantada (a tela não
+ * espera: diz que a busca ainda está terminando). (extra, 14/12) Achada e ainda sem as mensagens com a mediação ou sem o chat do
+ * pós-venda: lidas na hora, com até ~8 s de espera.
+ */
+export async function pedidoDoItemAcao(retiradaId: string, itemId: string, pedido: string): Promise<ResultadoAcaoRetirada> {
+  const usuario = await exigirPermissao('operar_devolucoes');
+  const r = await executar(retiradaId, usuario, async (db) => {
+    await informarPedidoDoItem(db, { retiradaId: String(retiradaId), itemId: String(itemId), pedido: typeof pedido === 'string' ? pedido : null }, usuario);
+    // (extra, 14/12) A reclamação do pedido ainda sem as mensagens novas ou sem o chat: lê na hora (até ~8 s, nunca falha).
+    if (typeof pedido === 'string' && pedido.trim()) await lerReclamacaoDoItemNaHora(db, usuario, String(retiradaId), String(itemId));
+  });
+  if (r.ok) await adiantarSeAindaBuscando(String(retiradaId), r.motivos?.[String(itemId)], usuario);
+  return r;
+}
+
+/**
+ * (extra, 14/12) O pedido informado não achou a reclamação e a busca das antigas ainda não terminou na conta da empresa:
+ * adianta a vez da busca. A tela não espera; uma falha só vai ao log (a varredura pede de novo em até 15 min).
+ */
+async function adiantarSeAindaBuscando(retiradaId: string, doItem: MotivoDoItem | undefined, usuario: UsuarioSessao): Promise<void> {
+  if (doItem?.tipo !== 'nao_achado' || !doItem.buscando) return;
+  try {
+    const db = obterDb();
+    await adiantarBuscaDosPedidos(db, obterFila(), await contaDaRetirada(db, usuario, retiradaId), new Date());
+  } catch (erro) {
+    console.error(JSON.stringify({ nivel: 'erro', origem: 'retirada', contexto: 'adiantar a busca dos pedidos', mensagem: mensagemDoErro(erro) }));
+  }
+}
+
 async function empresaDaRetirada(retiradaId: string, usuario: UsuarioSessao): Promise<string | null> {
   return (await processoDaRetirada(obterDb(), usuario, String(retiradaId)))?.empresaId ?? null;
 }
@@ -398,6 +460,49 @@ export async function trocarDestinoRetiradaAcao(retiradaId: string, codigo: stri
   // A planilha Volta ao armazém e a lista de Estoque Problema das retiradas mudam.
   revalidatePath('/fluxo', 'layout');
   redirect(`/fluxo/retiradas-full/${codigo}?ok=destino_trocado`);
+}
+
+/**
+ * (extra, 11/12) "Mudar de empresa" (Gestor): a empresa destino (`empresaId`) e o motivo. A lista das retiradas, a planilha
+ * Volta ao armazém e as contagens mudam de empresa: revalida o Fluxo inteiro e volta à retirada com a confirmação.
+ */
+export async function mudarEmpresaRetiradaAcao(retiradaId: string, codigo: string, _anterior: EstadoCorrigirRetirada, dados: FormData): Promise<EstadoCorrigirRetirada> {
+  const usuario = await exigirPermissao('administrar');
+  if (!ehCodigoRetirada(codigo)) return RETIRADA_NAO_ENCONTRADA;
+  const empresaId = textoDoForm(dados, 'empresaId');
+  if (!empresaId) return { erros: ['Escolha a empresa.'] };
+  const recusa = await corrigirRetirada(async () => {
+    await mudarEmpresaDaRetirada(obterDb(), { retiradaId: String(retiradaId), empresaId, motivo: textoDoForm(dados, 'motivo') }, usuario);
+  });
+  if (recusa) return recusa;
+  revalidatePath('/fluxo', 'layout');
+  revalidatePath('/bancada');
+  redirect(`/fluxo/retiradas-full/${codigo}?ok=empresa_alterada`);
+}
+
+/**
+ * (extra, 14/12) O Gestor informa, troca ou tira o pedido da etiqueta amarela de um item em qualquer situação da retirada
+ * (Corrigir). `pedido` vazio tira. Sem reclamação achada e a busca das antigas ainda andando, adianta a busca, como na tela do
+ * Operador. Volta à retirada com a confirmação.
+ */
+export async function pedidoDoItemGestorAcao(retiradaId: string, codigo: string, _anterior: EstadoCorrigirRetirada, dados: FormData): Promise<EstadoCorrigirRetirada> {
+  const usuario = await exigirPermissao('administrar');
+  if (!ehCodigoRetirada(codigo)) return RETIRADA_NAO_ENCONTRADA;
+  const itemId = textoDoForm(dados, 'item');
+  const tirar = textoDoForm(dados, 'tirar') === '1';
+  const pedido = tirar ? '' : textoDoForm(dados, 'pedido');
+  if (!tirar && !pedido.trim()) return { erros: [MENSAGEM_PEDIDO_VAZIO] };
+  const recusa = await corrigirRetirada(async () => {
+    await corrigirPedidoDoItem(obterDb(), { retiradaId: String(retiradaId), itemId, pedido }, usuario);
+  });
+  if (recusa) return recusa;
+  if (!tirar) {
+    await lerReclamacaoDoItemNaHora(obterDb(), usuario, String(retiradaId), itemId);
+    const motivos = await motivosDosItensDaRetirada(obterDb(), usuario, String(retiradaId));
+    await adiantarSeAindaBuscando(String(retiradaId), motivos[itemId], usuario);
+  }
+  revalidatePath('/fluxo', 'layout');
+  redirect(`/fluxo/retiradas-full/${codigo}?ok=${tirar ? 'pedido_tirado' : 'pedido_salvo'}`);
 }
 
 /** Item 8: apagar esconde (90 dias em Apagadas). A retirada some: a tela vai para a lista, com o aviso. */

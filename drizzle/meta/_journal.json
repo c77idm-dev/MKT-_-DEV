@@ -225,6 +225,55 @@
       "when": 1796928558847,
       "tag": "0031_codigo_lido_tipo",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796995599828,
+      "tag": "0032_catalogo_ml_empresas",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797000690286,
+      "tag": "0033_produtos_ean_sem_zeros",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797020180778,
+      "tag": "0034_mensagens_comprador",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797062210868,
+      "tag": "0035_empresas_codigo_sacola",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797226656838,
+      "tag": "0036_retirada_pedido_reclamacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797237515698,
+      "tag": "0037_reclamacao_mensagens_mediador",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797237520099,
+      "tag": "0038_limpar_motivos_reclamacao",
+      "breakpoints": true
     }
   ]
 }

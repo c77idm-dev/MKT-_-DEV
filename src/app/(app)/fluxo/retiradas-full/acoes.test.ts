@@ -14,17 +14,21 @@ vi.mock('@/db', () => ({ obterDb: () => ({}) }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: vi.fn(async () => ({ id: 'u1', perfil: 'OPERADOR' })) }));
 const criarRetirada = vi.hoisted(() => vi.fn());
 vi.mock('@/modules/retiradas/retiradas', () => ({ criarRetirada }));
+const acharEmpresaPeloPedido = vi.hoisted(() => vi.fn());
+vi.mock('@/modules/retiradas/empresa-pelo-pedido', () => ({ acharEmpresaPeloPedido }));
 
-import { criarRetiradaAcao } from './acoes';
+import { criarRetiradaAcao, procurarEmpresaPeloPedidoAcao } from './acoes';
 
 beforeEach(() => {
   ordem.length = 0;
   criarRetirada.mockReset();
+  acharEmpresaPeloPedido.mockReset();
 });
 
-function formulario(codigo: string): FormData {
+function formulario(codigo: string, empresaId: string | null = 'empresa-teste'): FormData {
   const dados = new FormData();
   dados.set('codigoEtiqueta', codigo);
+  if (empresaId) dados.set('empresaId', empresaId);
   return dados;
 }
 
@@ -40,5 +44,23 @@ describe('criarRetiradaAcao', () => {
     criarRetirada.mockRejectedValue(new ErroRetirada('Leia ou digite o código da etiqueta.'));
     expect(await criarRetiradaAcao({ erro: null }, formulario(''))).toEqual({ erro: 'Leia ou digite o código da etiqueta.' });
     expect(ordem).toEqual([]);
+  });
+
+  it('(extra, 11/12) sem a empresa escolhida na tela, nada é criado (a empresa ativa do topo não vale)', async () => {
+    expect(await criarRetiradaAcao({ erro: null }, formulario('FULL123', null))).toEqual({ erro: 'Escolha a empresa da retirada antes de abrir.' });
+    expect(criarRetirada).not.toHaveBeenCalled();
+  });
+});
+
+describe('procurarEmpresaPeloPedidoAcao (extra, 11/12)', () => {
+  it('achada: a empresa vai para a tela; senão, a mensagem', async () => {
+    const empresa = { id: 'g', nome: 'GENERAL', codigoSacola: 'IDMS' };
+    acharEmpresaPeloPedido.mockResolvedValueOnce({ tipo: 'achada', pedido: '2000019276477104', empresa });
+    expect(await procurarEmpresaPeloPedidoAcao('2000019276477104')).toEqual({ tipo: 'achada', pedido: '2000019276477104', empresa });
+    acharEmpresaPeloPedido.mockResolvedValueOnce({ tipo: 'nao_e_pedido' });
+    expect(await procurarEmpresaPeloPedidoAcao('1000087064940')).toEqual({
+      tipo: 'sem_empresa',
+      mensagem: 'Esse é o número do triage (o do QR). Digite o ID do pedido, o número que começa com 2000.',
+    });
   });
 });

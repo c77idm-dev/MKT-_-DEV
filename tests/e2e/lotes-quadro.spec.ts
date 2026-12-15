@@ -3,10 +3,11 @@ import { ehCelular, entrarComo, semRolagemLateral } from './apoio';
 import { prepararLote } from './apoio-lotes';
 import { USUARIOS_E2E } from './dados';
 
-test('a coluna 5 do quadro mostra os lotes por fornecedor e a devolução mostra o seu lote', async ({ page }, testInfo) => {
+test('a etapa 5 (celular) e Lotes e Remessas (computador) mostram os lotes por fornecedor e a devolução mostra o seu lote', async ({ page }, testInfo) => {
   const lote = await prepararLote({ unidades: 1 });
   await entrarComo(page, USUARIOS_E2E.fiscal);
-  await page.goto(ehCelular(testInfo) ? '/fluxo?etapa=5' : '/fluxo?visao=quadro');
+  // (extra, 11/12) Sem o Quadro no computador: lá os lotes ficam em "Lotes e Remessas".
+  await page.goto(ehCelular(testInfo) ? '/fluxo?etapa=5' : '/lotes');
   const cartao = page.getByRole('link', { name: new RegExp(`^${lote.codigo}`) }).first();
   await expect(cartao).toContainText(lote.fornecedor);
   await semRolagemLateral(page);

@@ -1,7 +1,7 @@
 /**
  * (extra, E35, integração §12.5) A jornada inteira da Retirada do Full no fluxo novo, tudo pela tela, no celular e no
  * computador, com o servidor ligado na chave (`npm run test:e2e:v2r`): o Operador abre a retirada pelo Receber pacote, bipa
- * dois produtos, fotografa a etiqueta e as 12 de cada item e envia; o Gestor decide em /fluxo/analise (um item no Estoque Bom,
+ * dois produtos, fotografa a etiqueta e as 12 de cada item, grava o Vídeo de Prova de cada item ((extra, 11/12)) e envia; o Gestor decide em /fluxo/analise (um item no Estoque Bom,
  * o outro no Estoque Problema); o Operador tira a foto do guardado e toca em "Guardei no estoque"; a planilha "Volta ao
  * armazém" traz só o Bom e a lista "Estoque Problema das retiradas" só o outro; o Histórico do Gestor e a linha do tempo da
  * retirada mostram tudo; e a conversa da retirada vai e volta entre os dois.
@@ -12,8 +12,8 @@ import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { FLUXO_DAS_RETIRADAS, FLUXO_RETIRADA_E35 } from '../../src/modules/retiradas/dominio';
 import { hojeEmBrasilia } from '../../src/modules/volta-armazem/dominio';
 import { criarProdutoTeste } from '../helpers/fabricas';
-import { abrirHistorico, abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral } from './apoio';
-import { esperarEnviada, fotoDeTeste, ROTULOS_DAS_12_FOTOS, tirarFotoV2 } from './apoio-conferencia';
+import { abrirHistorico, abrirReceberPacote, aguardarHidratacao, codigoUnico, comBanco, entrarComo, semRolagemLateral, abrirRetiradaNaEmpresa } from './apoio';
+import { esperarEnviada, fotoDeTeste, ROTULOS_DAS_12_FOTOS, tirarFotoV2, videoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
 test.use({ permissions: ['camera'], launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } });
@@ -60,21 +60,22 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
     await criarProdutoTeste(db, { sku: codigoUnico('SKUV'), ean: eanProblema, descricao: problema });
   });
 
-  // 1. Operador: Receber pacote › "Do armazém do ML (Full)" abre a retirada, já no fluxo novo.
+  // 1. Operador: Receber pacote › "É retirada do Full" abre a retirada, já no fluxo novo.
   await entrarComo(page, USUARIOS_E2E.operador);
   await abrirReceberPacote(page);
   await page.getByLabel('Código de Rastreamento').fill(codigoUnico('FULLJR'));
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
-  const botaoFull = page.getByRole('button', { name: 'Do armazém do ML (Full)' });
+  const botaoFull = page.getByRole('button', { name: 'É retirada do Full' });
   await expect(botaoFull).toBeVisible();
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await botaoFull.click();
+  await abrirRetiradaNaEmpresa(page);
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const codigo = page.url().split('/').pop()!;
   const criada = await retiradaNoBanco(codigo);
   expect(criada.fluxoVersao).toBe(FLUXO_RETIRADA_E35);
   const empresaId = criada.empresaId!;
-  await expect(page.getByText('Isto não é devolução. Bipe os itens, fotografe e envie para o Gestor analisar.')).toBeVisible();
+  await expect(page.getByText('Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução. Bipe os itens, fotografe, grave o vídeo e envie para o Gestor analisar.')).toBeVisible();
   await page.waitForLoadState('networkidle');
 
   // Bipa os dois produtos.
@@ -87,7 +88,7 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
     await expect(page.getByRole('article', { name: descricao })).toBeVisible();
   }
 
-  // A etiqueta da retirada e as 12 de cada item.
+  // A etiqueta da retirada, as 12 e (extra, 11/12) o Vídeo de Prova de cada item.
   await page.getByLabel('Tirar Foto da etiqueta', { exact: true }).setInputFiles(await fotoDeTeste('etiqueta-jornada.jpg'));
   await esperarEnviada(page, 'Foto da etiqueta');
   for (const descricao of [bom, problema]) {
@@ -96,8 +97,12 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
     await expect(painel).toBeVisible();
     for (const rotulo of ROTULOS_DAS_12_FOTOS) await tirarFotoV2(page, rotulo);
     await expect(painel).toContainText('Fotos 12 de 12');
+    await expect(painel.getByRole('region', { name: 'Vídeo de Prova' })).toContainText('Obrigatório nesta retirada.');
+    await painel.getByLabel('Escolher arquivo de vídeo').setInputFiles(videoDeTeste());
+    await esperarEnviada(page, 'Vídeo de Prova');
     await painel.getByRole('button', { name: 'Voltar aos itens' }).click();
     await expect(page.getByRole('article', { name: descricao })).toContainText('Fotos 12 de 12');
+    await expect(page.getByRole('article', { name: descricao })).toContainText('Vídeo de Prova: enviado');
   }
   await semRolagemLateral(page);
 
@@ -127,6 +132,8 @@ test('jornada da Retirada do Full no fluxo novo: Operador envia, Gestor decide, 
   const painel = page.getByRole('complementary', { name: `Decisão da ${codigo}` });
   await expect(painel.getByTestId('secao-analise-retirada')).toBeVisible();
   await expect(painel.getByText('12/12 fotos prontas.')).toHaveCount(2);
+  // (extra, 11/12) O Vídeo de Prova de cada item também está na análise.
+  await expect(painel.getByTestId(/^video-analise-/)).toHaveCount(2);
   await expect(painel.getByRole('link', { name: 'Ampliar a foto Etiqueta da retirada' })).toBeVisible();
   const ajustar = painel.getByText('Ajustar por item');
   await aguardarHidratacao(ajustar);

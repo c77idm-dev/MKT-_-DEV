@@ -1,10 +1,11 @@
+import type { AnuncioJson } from '@/conectores/marketplace/mercadolivre/esquemas';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { asc, eq } from 'drizzle-orm';
 import { ErroML } from '@/conectores/marketplace/mercadolivre/cliente';
 import { ErroReclamacaoSemDevolucao } from '@/conectores/marketplace/mercadolivre/conector';
 import { EXTRAS_VAZIOS } from '@/conectores/marketplace/mercadolivre/mapeamento';
-import type { ConectorMercadoLivre, DadosDevolucaoML, ReclamacaoAtualizada, VendaML } from '@/conectores/marketplace/mercadolivre/tipos';
+import type { ConectorMercadoLivre, DadosDevolucaoML, MensagemCompradorML, ReclamacaoAtualizada, VendaML } from '@/conectores/marketplace/mercadolivre/tipos';
 import type { DevolucaoExterna, ResultadoConferencia } from '@/conectores/marketplace/tipos';
 import type { TokensML } from '@/conectores/marketplace/mercadolivre/oauth';
 import type { DbOuTx } from '@/db/client';
@@ -124,6 +125,23 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
   readonly vendas = new Map<string, VendaML>();
   readonly consultasVenda: string[] = [];
   falhaNaVenda: unknown = null;
+  /** (extra, 11/12) As mensagens do comprador por reclamação, as consultas feitas e a falha a lançar nelas. Sem entrada: []. */
+  readonly mensagens = new Map<string, MensagemCompradorML[]>();
+  readonly consultasMensagens: string[] = [];
+  falhaNasMensagens: unknown = null;
+  /**
+   * (extra, 14/12) A busca das reclamações antigas: o pedido de cada reclamação (sem entrada, o `pedidoId` da reclamação
+   * guardada; sem ela, 404), as consultas feitas e a falha a lançar (uma vez por reclamação em `falhasNoPedido`).
+   */
+  readonly pedidosDasReclamacoes = new Map<string, string | null>();
+  readonly consultasPedido: string[] = [];
+  readonly falhasNoPedido = new Map<string, unknown>();
+  /** (extra, 14/12) O chat do pós-venda por pedido (sem entrada: []), as consultas feitas e a falha a lançar nelas. */
+  readonly chats = new Map<string, MensagemCompradorML[]>();
+  readonly consultasChat: string[] = [];
+  falhaNoChat: unknown = null;
+  /** (extra, 14/12) Falha das mensagens só de uma reclamação (a de `falhaNasMensagens` vale para todas). */
+  readonly falhasNasMensagensDe = new Map<string, unknown>();
 
   guardar(dados: DadosDevolucaoML): this {
     this.reclamacoes.set(dados.reclamacaoId, dados);
@@ -142,11 +160,46 @@ export class ConectorMLMemoria implements ConectorMercadoLivre {
     return this.motivos.get(motivoId) ?? null;
   }
 
+  async obterMensagensComprador(reclamacaoId: string): Promise<MensagemCompradorML[]> {
+    this.consultasMensagens.push(reclamacaoId);
+    if (this.falhaNasMensagens) throw this.falhaNasMensagens;
+    const falha = this.falhasNasMensagensDe.get(reclamacaoId);
+    if (falha !== undefined) throw falha;
+    return this.mensagens.get(reclamacaoId) ?? [];
+  }
+
+  async obterChatPosVenda(pedidoId: string): Promise<MensagemCompradorML[]> {
+    this.consultasChat.push(pedidoId);
+    if (this.falhaNoChat) throw this.falhaNoChat;
+    return this.chats.get(pedidoId) ?? [];
+  }
+
+  async obterPedidoDaReclamacao(reclamacaoId: string): Promise<string | null> {
+    this.consultasPedido.push(reclamacaoId);
+    const falha = this.falhasNoPedido.get(reclamacaoId);
+    if (falha !== undefined) throw falha;
+    if (this.pedidosDasReclamacoes.has(reclamacaoId)) return this.pedidosDasReclamacoes.get(reclamacaoId) ?? null;
+    const dados = this.reclamacoes.get(reclamacaoId);
+    if (!dados) throw new ErroML(404, '{"message":"not_found"}', `/post-purchase/v1/claims/${reclamacaoId}`);
+    return dados.pedidoId ?? null;
+  }
+
   async obterVenda(pedidoId: string): Promise<VendaML | null> {
     this.consultasVenda.push(pedidoId);
     if (this.falhaNaVenda) throw this.falhaNaVenda;
     return this.vendas.get(pedidoId) ?? null;
   }
+
+  /** (extra, catálogo do ML) Não usado pelos testes que usam este conector; os do catálogo usam o falso. */
+  /* eslint-disable @typescript-eslint/no-unused-vars */
+  async buscarAnunciosDaConta(_status: 'active' | 'paused', _opcoes?: { aoChamar?: () => Promise<void> }): Promise<{ ids: string[]; total: number }> {
+    return { ids: [], total: 0 };
+  }
+
+  async lerAnunciosEmLote(_ids: string[]): Promise<{ anuncios: AnuncioJson[]; falhas: number }> {
+    return { anuncios: [], falhas: 0 };
+  }
+  /* eslint-enable @typescript-eslint/no-unused-vars */
 
   async obter(reclamacaoId: string): Promise<DevolucaoExterna> {
     const dados = await this.obterReclamacao(reclamacaoId);

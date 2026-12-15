@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CartaoDevolucao } from './CartaoDevolucao';
-import { rotuloTotal, type ColunaFluxo } from './QuadroFluxo';
+import { rotuloTotal, type ColunaFluxo } from './coluna-fluxo';
 import { BOTAO_SECUNDARIO, VAZIO } from './estilos';
 
 /**

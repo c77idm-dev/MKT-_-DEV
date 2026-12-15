@@ -18,4 +18,6 @@ export const ROTULOS_RETIRADAS: Record<string, string> = {
   retirada_full_editada_pelo_operador: 'Operador refez fotos da retirada',
   retirada_full_correcao_pedida: 'Gestor pediu correção da retirada ao Operador',
   retirada_full_guardada: 'Operador guardou a retirada no estoque',
+  // (extra, 14/12) O pedido da etiqueta amarela do item (liga o item à reclamação do cliente).
+  retirada_full_pedido_ml_alterado: 'Pedido da etiqueta amarela do item',
 };

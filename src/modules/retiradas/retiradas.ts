@@ -41,7 +41,9 @@ import {
 import { contarChegadasEtiquetaAmarela } from './consultas';
 import { ErroRetirada } from './erros';
 import { finalizarRetirada } from './guardar';
-import { dadosDaDevolucaoDoPedido, lerPedidoNoML, type LeituraPedidoML } from './pedido-ml';
+import { MENSAGEM_NAO_E_PEDIDO, MENSAGEM_PEDIDO_VAZIO, reconhecerPedidoDaEtiqueta, type EmpresaDaRetiradaNova } from './empresa-da-sacola';
+import { donaDoPedidoEntreAsOutras } from './empresa-pelo-pedido';
+import { dadosDaDevolucaoDoPedido, lerPedidoNoML, pedidoInteiroDoCodigo, type LeituraPedidoML } from './pedido-ml';
 import { exigirTransicaoRetirada } from './transicoes';
 
 /** (extra, E35, R2) Cada caminho recusa o fluxo que não é o dele, com a mensagem pronta para a tela. */
@@ -140,15 +142,33 @@ export type ResultadoEtiquetaAmarelaML =
   | ResultadoRecebimento
   | { tipo: 'pedido_no_ml'; codigoLido: string; venda: VendaML }
   | { tipo: 'pedido_fora_da_conta'; pedido: string; empresa: string }
+  /**
+   * (extra, 11/12) O pedido não é da conta da empresa da retirada, mas é de outra empresa que a pessoa acessa: a retirada foi
+   * aberta na empresa errada (o Gestor muda a empresa dela no Corrigir).
+   */
+  | { tipo: 'pedido_de_outra_empresa'; pedido: string; empresa: string; dona: EmpresaDaRetiradaNova }
   | { tipo: 'ml_indisponivel'; pedido: string };
 
-/** (extra, 08/12) A leitura no ML que não achou a venda, como resposta; sem conta do ML, a "não encontrada" de antes. */
-function semVendaNoML(leitura: Exclude<LeituraPedidoML, { tipo: 'achado' }>, codigo: string): ResultadoEtiquetaAmarelaML {
+/**
+ * (extra, 08/12) A leitura no ML que não achou a venda, como resposta; sem conta do ML, a "não encontrada" de antes.
+ * (extra, 11/12) O pedido que não é da conta da empresa da retirada é procurado nas outras empresas que a pessoa acessa: a
+ * resposta diz de quem é.
+ */
+async function semVendaNoML(
+  db: DbOuTx,
+  usuario: UsuarioSessao,
+  empresaId: string,
+  leitura: Exclude<LeituraPedidoML, { tipo: 'achado' }>,
+  codigo: string,
+): Promise<ResultadoEtiquetaAmarelaML> {
   switch (leitura.tipo) {
     case 'sem_conta':
       return { tipo: 'nao_encontrada', rastreio: codigo };
-    case 'fora_da_conta':
+    case 'fora_da_conta': {
+      const dona = await donaDoPedidoEntreAsOutras(db, usuario, pedidoInteiroDoCodigo(codigo), empresaId);
+      if (dona) return { tipo: 'pedido_de_outra_empresa', pedido: pedidoInteiroDoCodigo(codigo), empresa: leitura.empresa, dona };
       return { tipo: 'pedido_fora_da_conta', pedido: codigo, empresa: leitura.empresa };
+    }
     case 'indisponivel':
       return { tipo: 'ml_indisponivel', pedido: codigo };
   }
@@ -168,7 +188,7 @@ export async function procurarPelaEtiquetaAmarela(db: DbOuTx, retiradaId: string
   const r = await procurarPeloPedidoML(db, numeroBruto, usuario, empresaId ? { ativaId: empresaId } : undefined);
   if (r.tipo !== 'nao_encontrada' || !empresaId) return r;
   const leitura = await lerPedidoNoML(db, empresaId, r.rastreio);
-  return leitura.tipo === 'achado' ? { tipo: 'pedido_no_ml', codigoLido: r.rastreio, venda: leitura.venda } : semVendaNoML(leitura, r.rastreio);
+  return leitura.tipo === 'achado' ? { tipo: 'pedido_no_ml', codigoLido: r.rastreio, venda: leitura.venda } : semVendaNoML(db, usuario, empresaId, leitura, r.rastreio);
 }
 
 /**
@@ -198,7 +218,7 @@ export async function criarPeloPedidoMLEDarChegada(
   const { empresaId } = await travarAberta(db, retiradaId, usuario, false);
   if (!empresaId) return { tipo: 'nao_encontrada', rastreio: codigo };
   const leitura = await lerPedidoNoML(db, empresaId, codigo);
-  if (leitura.tipo !== 'achado') return semVendaNoML(leitura, codigo);
+  if (leitura.tipo !== 'achado') return semVendaNoML(db, usuario, empresaId, leitura, codigo);
   const { venda } = leitura;
   const dados = dadosDaDevolucaoDoPedido(venda);
   return db.transaction(async (tx): Promise<ResultadoEtiquetaAmarelaML> => {
@@ -550,6 +570,8 @@ export async function juntarItem(db: Db, retiradaId: string, itemId: string, usu
         ...(igual ? {} : { destino: null, motivo: null, observacao: null, entrouNaPlanilhaEm: null }),
         // (extra, E35, §3.3) Só fica "Sem defeito" se as duas linhas eram.
         semDefeito: ficando.semDefeito && saindo.semDefeito,
+        // (extra, 14/12) O pedido da etiqueta amarela não se perde: fica o da linha que fica, senão o da que sai.
+        pedidoMl: ficando.pedidoMl ?? saindo.pedidoMl,
       })
       .where(eq(itensRetiradaFull.id, ficando.id));
     await registrarEvento(tx, {
@@ -595,8 +617,11 @@ async function juntarFotoDoItem(tx: DbOuTx, ficandoId: string, saindoId: string)
     .where(eq(evidencias.itemRetiradaId, saindoId));
 }
 
-/** (extra, E35) As fotos do item no fluxo novo (as 12) e a foto opcional do fluxo antigo (que uma retirada reaberta pode ter). */
-const FOTOS_DO_ITEM_JUNTAVEIS: readonly TipoEvidencia[] = [...FOTOS_DO_PACOTE_V2, 'FOTO_3_PRODUTO'];
+/**
+ * (extra, E35) As fotos do item no fluxo novo (as 12) e a foto opcional do fluxo antigo (que uma retirada reaberta pode ter).
+ * (extra, 11/12) E o Vídeo de Prova do item: segue a mesma regra (um por item), sem sumir em cascata com a linha que sai.
+ */
+const FOTOS_DO_ITEM_JUNTAVEIS: readonly TipoEvidencia[] = [...FOTOS_DO_PACOTE_V2, 'FOTO_3_PRODUTO', 'VIDEO_PROVA'];
 
 /**
  * (extra, E35, §3.3) Fluxo novo: para cada tipo de foto, a da linha que fica vence; a que falta é movida da linha que sai; as
@@ -808,6 +833,68 @@ export async function marcarSemDefeito(db: Db, p: { retiradaId: string; itemId: 
       .update(itensRetiradaFull)
       .set({ semDefeito: p.semDefeito === true })
       .where(eq(itensRetiradaFull.id, p.itemId));
+  });
+}
+
+/**
+ * (extra, 14/12) O pedido da etiqueta amarela informado para um item: vazio (ou null) = tirar o pedido; o número do QR (o
+ * triage) e qualquer outro texto são recusados com a mesma explicação da empresa pelo pedido. Também usado pelo Gestor
+ * (`pedido-gestor.ts`).
+ */
+export function lerPedidoInformado(informado: string | null): string | null {
+  const bruto = (informado ?? '').trim();
+  if (bruto === '') return null;
+  const lido = reconhecerPedidoDaEtiqueta(bruto);
+  if (lido.tipo === 'vazio') throw new ErroRetirada(MENSAGEM_PEDIDO_VAZIO);
+  if (lido.tipo === 'nao_e_pedido') throw new ErroRetirada(MENSAGEM_NAO_E_PEDIDO);
+  return lido.pedido;
+}
+
+/**
+ * (extra, 14/12) Grava o pedido do item (a retirada já travada e conferida por quem chama). Muda só se for diferente; o
+ * histórico guarda o antes e o depois (`retirada_full_pedido_ml_alterado`), com quem mudou. Devolve se mudou.
+ */
+export async function gravarPedidoDoItem(
+  tx: DbOuTx,
+  p: { retiradaId: string; itemId: string; pedido: string | null },
+  usuario: UsuarioSessao,
+  agora: Date,
+  extra: Record<string, unknown> = {},
+): Promise<boolean> {
+  await itemDaRetirada(tx, p.retiradaId, p.itemId);
+  const [atual] = await tx.select({ pedidoMl: itensRetiradaFull.pedidoMl }).from(itensRetiradaFull).where(eq(itensRetiradaFull.id, p.itemId));
+  const antes = atual?.pedidoMl ?? null;
+  if (antes === p.pedido) return false;
+  await tx.update(itensRetiradaFull).set({ pedidoMl: p.pedido }).where(eq(itensRetiradaFull.id, p.itemId));
+  await registrarEvento(tx, {
+    entidade: 'retirada_full',
+    entidadeId: p.retiradaId,
+    acao: 'retirada_full_pedido_ml_alterado',
+    de: antes,
+    para: p.pedido,
+    usuarioId: usuario.id,
+    em: agora,
+    dados: { itemId: p.itemId, antes, depois: p.pedido, ...extra },
+  });
+  return true;
+}
+
+/**
+ * (extra, 14/12) "Pedido da etiqueta amarela" do item pelo Operador (fluxo novo, retirada Aberta): o ID do pedido do ML impresso
+ * na etiqueta amarela do produto (2000 + 12 dígitos), para mostrar o que o cliente reclamou. `pedido` null (ou vazio) tira o
+ * pedido. Depois da Aberta, só o Gestor muda (`corrigirPedidoDoItem`). Devolve se mudou.
+ */
+export async function informarPedidoDoItem(
+  db: Db,
+  p: { retiradaId: string; itemId: string; pedido: string | null },
+  usuario: UsuarioSessao,
+  agora: Date = new Date(),
+): Promise<boolean> {
+  exigirOperador(usuario);
+  const pedido = lerPedidoInformado(p.pedido);
+  return db.transaction(async (tx) => {
+    exigirFluxo(await travarAberta(tx, p.retiradaId, usuario), FLUXO_RETIRADA_E35);
+    return gravarPedidoDoItem(tx, { retiradaId: p.retiradaId, itemId: p.itemId, pedido }, usuario, agora);
   });
 }
 

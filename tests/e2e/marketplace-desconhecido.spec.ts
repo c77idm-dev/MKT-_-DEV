@@ -70,7 +70,7 @@ test('a escolha do marketplace: sete botões grandes, nenhum rola para o lado, e
   await page.waitForTimeout(TRAVA_MS);
   await grupo.getByRole('button', { name: 'Voltar' }).click();
   await expect(grupo).toHaveCount(0);
-  await expect(pergunta.getByRole('button', { name: 'Do armazém do ML (Full)' })).toBeVisible();
+  await expect(pergunta.getByRole('button', { name: 'É retirada do Full' })).toBeVisible();
   await expect(pergunta.getByRole('button', { name: 'Devolução de cliente' })).toBeVisible();
   expect(await canalDe(rastreio)).toBeUndefined();
 });

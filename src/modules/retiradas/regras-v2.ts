@@ -1,8 +1,10 @@
 /**
  * (extra, E35) Regras puras da retirada do Full no fluxo 2 (o mesmo processo da devolução): 12 fotos por item, o Gestor
- * decide Estoque Bom ou Estoque Problema por item. Também rodam no celular (a tela mostra o que falta antes de enviar), então
+ * decide Estoque Bom ou Estoque Problema por item ((extra, 11/12) e o Vídeo de Prova por item). Também rodam no celular (a tela mostra o que falta antes de enviar), então
  * este arquivo só importa vocabulário. Arquivo da Frente 0 (congelado); as frentes A e B usam.
  */
+import { videoExigido } from '@/modules/conferencia/regras';
+import type { VideoObrigatorio } from '@/modules/configuracoes/dominio';
 import { DESTINOS_ITEM, type DestinoItem, type MotivoItem } from '@/modules/devolucoes/dominio';
 import { FOTOS_DO_PACOTE_V2, type FotoDoPacoteV2, type TipoEvidencia } from '@/modules/midia/dominio';
 import { MOTIVOS_PROBLEMA_RETIRADA, TAMANHO_OBSERVACAO } from './dominio';
@@ -23,27 +25,46 @@ export type ItemParaEnvio = {
   /** Como a tela chama o item na lista do que falta, ex.: "Item 2 (SKU 123)". */
   rotulo: string;
   semDefeito: boolean;
-  /** As fotos que contam (o chamador tira as que falharam ou foram apagadas). */
+  /** As fotos e o Vídeo de Prova que contam (o chamador tira os que falharam ou foram apagados). */
   fotos: { tipo: TipoEvidencia }[];
 };
 
 /**
- * O que ainda falta para "Enviar para o Gestor analisar" (plano §9.1 e R3): a foto da etiqueta da retirada e, em cada item,
- * as 12 (sem o Defeito se "Sem defeito"). Sem item bipado: pede o produto, salvo a retirada só com chegadas da etiqueta
- * amarela (D19), que não vai ao Gestor: o Operador conclui direto ("Concluir retirada", com a foto da etiqueta).
- * Que todas estejam PRONTAS (e não processando) é conferido no servidor, no envio.
+ * (extra, 11/12) O Vídeo de Prova de cada item da retirada segue a configuração "Vídeo de Prova obrigatório", com a mesma regra
+ * da devolução (`videoExigido`). Com "Só quando houver problema", a devolução pede o vídeo pela unidade ausente ou em Estoque
+ * Problema; na retirada do fluxo 2 o Operador não marca nem uma nem outra (quem decide o estoque é o Gestor, depois do envio),
+ * então nesse modo o vídeo fica opcional. Com "Sempre", todo item precisa do seu vídeo.
  */
-export function pendenciasDoEnvioRetirada(e: { fotoEtiqueta: boolean; itens: ItemParaEnvio[]; chegadasEtiquetaAmarela: number }): string[] {
+export function videoExigidoNaRetirada(config: VideoObrigatorio): boolean {
+  return videoExigido(config, []);
+}
+
+/**
+ * O que ainda falta para "Enviar para o Gestor analisar" (plano §9.1 e R3): a foto da etiqueta da retirada e, em cada item,
+ * as 12 (sem o Defeito se "Sem defeito") e, (extra, 11/12) quando a configuração exige, o Vídeo de Prova do item. Sem item
+ * bipado: pede o produto, salvo a retirada só com chegadas da etiqueta amarela (D19), que não vai ao Gestor: o Operador
+ * conclui direto ("Concluir retirada", com a foto da etiqueta). Que as fotos estejam PRONTAS (e não processando) é conferido
+ * no servidor, no envio; o vídeo, como na devolução, só precisa ter subido (a conversão é demorada).
+ */
+export function pendenciasDoEnvioRetirada(e: {
+  fotoEtiqueta: boolean;
+  itens: ItemParaEnvio[];
+  chegadasEtiquetaAmarela: number;
+  videoObrigatorio: VideoObrigatorio;
+}): string[] {
   const falta: string[] = [];
+  const exigeVideo = videoExigidoNaRetirada(e.videoObrigatorio);
   if (!e.fotoEtiqueta) falta.push('Etiqueta da retirada');
   if (e.itens.length === 0 && e.chegadasEtiquetaAmarela < 1) falta.push('Bipe pelo menos 1 produto');
   for (const i of e.itens) {
     const tem = new Set(i.fotos.map((f) => f.tipo));
     const faltando = fotosExigidasDoItem({ semDefeito: i.semDefeito }).filter((t) => !tem.has(t));
-    if (faltando.length === 0) continue;
-    const quantas = faltando.length === 1 ? 'falta 1 foto' : `faltam ${faltando.length} fotos`;
-    const dica = faltando.includes('PROD_DEFEITO') ? ' (a do Defeito pode ser dispensada com "Sem defeito")' : '';
-    falta.push(`${i.rotulo}: ${quantas}${dica}`);
+    if (faltando.length > 0) {
+      const quantas = faltando.length === 1 ? 'falta 1 foto' : `faltam ${faltando.length} fotos`;
+      const dica = faltando.includes('PROD_DEFEITO') ? ' (a do Defeito pode ser dispensada com "Sem defeito")' : '';
+      falta.push(`${i.rotulo}: ${quantas}${dica}`);
+    }
+    if (exigeVideo && !tem.has('VIDEO_PROVA')) falta.push(`${i.rotulo}: falta o Vídeo de Prova`);
   }
   return falta;
 }

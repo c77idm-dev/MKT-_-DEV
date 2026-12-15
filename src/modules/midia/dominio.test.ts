@@ -66,14 +66,17 @@ describe('(extra, E35) tiposAceitosRetiradaPorFluxo: lista fechada por fluxo da 
     expect(tiposAceitosRetiradaPorFluxo(1)).toEqual({ semItem: ['FOTO_1_ETIQUETA'], comItem: ['FOTO_3_PRODUTO'] });
   });
 
-  it('v2: a etiqueta e o GUARDADO sem item; as 12 com item', () => {
-    expect(tiposAceitosRetiradaPorFluxo(2)).toEqual({ semItem: ['FOTO_1_ETIQUETA', 'GUARDADO'], comItem: [...FOTOS_DO_PACOTE_V2] });
+  it('v2: a etiqueta e o GUARDADO sem item; as 12 e o Vídeo de Prova com item ((extra, 11/12) vídeo por item)', () => {
+    expect(tiposAceitosRetiradaPorFluxo(2)).toEqual({ semItem: ['FOTO_1_ETIQUETA', 'GUARDADO'], comItem: [...FOTOS_DO_PACOTE_V2, 'VIDEO_PROVA'] });
   });
 
-  it('nenhum fluxo aceita vídeo, EXTRA nem CHAT (o chat tem autorizador próprio); outro fluxo = nada', () => {
+  it('(extra, 11/12) o vídeo só no fluxo 2 e só com item; nenhum fluxo aceita EXTRA nem CHAT (o chat tem autorizador próprio); outro fluxo = nada', () => {
+    expect(tiposAceitosRetiradaPorFluxo(1).semItem).not.toContain('VIDEO_PROVA');
+    expect(tiposAceitosRetiradaPorFluxo(1).comItem).not.toContain('VIDEO_PROVA');
+    expect(tiposAceitosRetiradaPorFluxo(2).semItem).not.toContain('VIDEO_PROVA');
     for (const f of [1, 2]) {
       const { semItem, comItem } = tiposAceitosRetiradaPorFluxo(f);
-      for (const t of ['VIDEO_PROVA', 'EXTRA', 'CHAT', 'FOTO_2_EMBALAGEM', 'FOTO_4_CODIGO_SERIAL'] as const) {
+      for (const t of ['EXTRA', 'CHAT', 'FOTO_2_EMBALAGEM', 'FOTO_4_CODIGO_SERIAL'] as const) {
         expect([...semItem, ...comItem]).not.toContain(t);
       }
     }

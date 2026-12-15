@@ -13,6 +13,8 @@ const BASE: RetiradaLista = {
   concluidaEm: new Date('2026-11-16T16:00:00Z'),
   recebidaPorNome: 'Ana',
   totalItens: 3,
+  empresaNome: 'GENERAL',
+  codigoSacola: 'IDMS',
 };
 
 afterEach(cleanup);
@@ -27,6 +29,8 @@ describe('CartaoRetirada (lista "Retiradas do Full")', () => {
     expect(link.textContent).toContain('Etiqueta: FULL123');
     expect(link.textContent).toContain('3 itens');
     expect(link.textContent).toContain('Recebida por Ana');
+    // (extra, 11/12) A empresa com o código da sacola.
+    expect(link.textContent).toContain('Empresa: GENERAL · sacola IDMS');
     expect(link.textContent).toContain('16/11');
   });
 

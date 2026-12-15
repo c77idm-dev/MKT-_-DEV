@@ -110,10 +110,16 @@ export const itensRetiradaFull = pgTable(
     observacao: text('observacao'),
     /** (extra, E35) "Sem defeito" do item no fluxo 2: dispensa a foto do Defeito daquele item (sobrevive a recarregar). */
     semDefeito: boolean('sem_defeito').notNull().default(false),
+    /**
+     * (extra, 14/12) "Pedido da etiqueta amarela" do item (fluxo 2): o ID do pedido do ML (2000 + 12 dígitos) impresso na
+     * etiqueta amarela do produto que voltou do Full. Opcional; liga o item à reclamação do cliente (o motivo e o que ele disse).
+     */
+    pedidoMl: text('pedido_ml'),
     criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index('itens_retirada_full_retirada_idx').on(t.retiradaId),
+    check('itens_retirada_full_pedido_ml', sql`"pedido_ml" is null or "pedido_ml" ~ '^2000[0-9]{12}$'`),
     // (extra, E30) Sem UNIQUE por produto/EAN: o item dividido tem duas linhas do mesmo produto (uma por destino).
     // A inclusão por EAN soma na linha existente sob a trava da retirada (FOR UPDATE).
     check(

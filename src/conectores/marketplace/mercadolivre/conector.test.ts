@@ -9,7 +9,8 @@ import motivos from '../../../../tests/fixtures/ml/doc/motivos.json';
 import notaVenda from '../../../../tests/fixtures/ml/doc/nota-venda.json';
 import pedido from '../../../../tests/fixtures/ml/doc/pedido.json';
 import reclamacao from '../../../../tests/fixtures/ml/doc/reclamacao.json';
-import { criarClienteML } from './cliente';
+import { ErroBitbrain } from '../bitbrain/cliente';
+import { criarClienteML, type ClienteML } from './cliente';
 import { ConectorML, corpoRevisaoComProblema, ErroReclamacaoSemDevolucao } from './conector';
 import { ErroMotivoIndisponivel } from './erros';
 
@@ -290,5 +291,44 @@ describe('ConectorML.obterVenda (extra, etiqueta amarela pelo pedido do ML)', ()
     await expect(limite.conector.obterVenda('2000008003035430')).rejects.toMatchObject({ name: 'ErroML', status: 429 });
     const fora = comResposta(json({ message: 'internal', status: 503 }, 503));
     await expect(fora.conector.obterVenda('2000008003035430')).rejects.toMatchObject({ name: 'ErroML', status: 503 });
+  });
+});
+
+describe('ConectorML.obterReclamacao: anúncio com SKU e GTIN das variações (extra, catálogo)', () => {
+  it('lê o anúncio com include_attributes=all', async () => {
+    const { conector, fetchFn } = montar(ROTAS_RECLAMACAO);
+    await conector.obterReclamacao('5292183123');
+    const urls = fetchFn.mock.calls.map(([entrada]) => String(entrada));
+    expect(urls.find((u) => u.includes('/items/MLB3456789012'))).toMatch(/\/items\/MLB3456789012\?include_attributes=all$/);
+  });
+
+  it('(extra) a rota do Bitbrain recusa o parâmetro: relê o anúncio sem ele e a devolução sincroniza', async () => {
+    const { fetchFn } = montar(ROTAS_RECLAMACAO);
+    const direto = criarClienteML({ accessToken: 'TOKEN', fetchFn });
+    const pedidos: string[] = [];
+    const cliente: ClienteML = {
+      ...direto,
+      get: async (caminho, cabecalhos) => {
+        pedidos.push(caminho);
+        if (caminho.includes('include_attributes')) throw new ErroBitbrain(403, 'caminho', 'loja', '/items/MLB3456789012');
+        return direto.get(caminho, cabecalhos);
+      },
+    };
+    const dados = await new ConectorML({ sellerId: '123456789', cliente }).obterReclamacao('5292183123');
+    expect(pedidos.filter((c) => c.startsWith('/items/'))).toEqual(['/items/MLB3456789012?include_attributes=all', '/items/MLB3456789012']);
+    expect(dados.devolucao).toMatchObject({ itens: [{ sku: 'fone-01', ean: '7891234567888' }] });
+  });
+
+  it('(extra) outra recusa da rota do Bitbrain (token) continua subindo', async () => {
+    const { fetchFn } = montar(ROTAS_RECLAMACAO);
+    const direto = criarClienteML({ accessToken: 'TOKEN', fetchFn });
+    const cliente: ClienteML = {
+      ...direto,
+      get: async (caminho, cabecalhos) => {
+        if (caminho.startsWith('/items/')) throw new ErroBitbrain(401, 'token', 'loja');
+        return direto.get(caminho, cabecalhos);
+      },
+    };
+    await expect(new ConectorML({ sellerId: '123456789', cliente }).obterReclamacao('5292183123')).rejects.toMatchObject({ name: 'ErroBitbrain', motivo: 'token' });
   });
 });

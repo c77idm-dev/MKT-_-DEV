@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { FotoAmpliada } from '@/components/FotoAmpliada';
 import type { ReactNode } from 'react';
 import { BotaoDossie } from '@/components/dossie/BotaoDossie';
 import { ALERTA_ATENCAO, BOTAO_PRIMARIO, CARTAO } from '@/components/estilos';
@@ -45,10 +46,10 @@ function Galeria({ d, links }: { d: DadosConferencia; links: Map<string, string>
           <li key={e.id} className="flex flex-col gap-1 rounded-lg border border-borda p-2">
             <span className="text-sm font-semibold">{nome}</span>
             {url && e.tipo !== 'VIDEO_PROVA' && (
-              <a href={url} target="_blank" rel="noopener" className="block">
+              <FotoAmpliada url={url} titulo={`${nome} · ${d.codigo}`} className="block">
                 {/* eslint-disable-next-line @next/next/no-img-element -- link temporário de 10 min: não passa pelo otimizador */}
                 <img src={url} alt={`${nome} da ${d.codigo}`} className="aspect-square w-full rounded-md object-cover" />
-              </a>
+              </FotoAmpliada>
             )}
             {url && e.tipo === 'VIDEO_PROVA' && (
               <video controls preload="metadata" src={url} aria-label={`${nome} da ${d.codigo}`} className="aspect-video w-full rounded-md bg-black" />

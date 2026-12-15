@@ -182,3 +182,14 @@ export async function abrirMenuAcoes(page: Page): Promise<Locator> {
   await expect(menu).toBeVisible();
   return menu;
 }
+
+/**
+ * (extra, 11/12) Depois de "É retirada do Full" (Bancada) ou "Continuar" (atalho Retirada do Full), "De qual empresa é esta
+ * sacola?": o Operador dos e2e só abre retiradas na empresa dos e2e, que já vem escolhida; o botão vale 0,7 s depois de aparecer.
+ */
+export async function abrirRetiradaNaEmpresa(page: Page, nome = 'Empresa Teste') {
+  const botao = page.getByRole('button', { name: `Abrir retirada na ${nome}` });
+  await expect(botao).toBeVisible();
+  await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
+  await botao.click();
+}

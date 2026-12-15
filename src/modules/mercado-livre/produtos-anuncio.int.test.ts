@@ -7,6 +7,7 @@ import { listarEventos } from '@/modules/historico/eventos';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarFornecedorTeste, criarProdutoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 import { dadosDevolucaoMLTeste, devolucaoExternaTeste } from '../../../tests/helpers/fabricas-ml';
+import { cadastrarProdutosDosAnuncios, eanSemZerosIgual } from './produtos-anuncio';
 import { aplicarReclamacao, type ResultadoAplicacao } from './sincronizar';
 
 /** Produtos do ML (extra, emenda E22): a sincronização cadastra o SKU que falta e completa só os campos vazios. */
@@ -208,5 +209,90 @@ describe('produtos do ML na sincronização (extra)', () => {
     expect(r).toMatchObject({ acao: 'criada' });
     expect(await db.select().from(produtos)).toEqual([]);
     expect(await ligacoes(idDa(r))).toEqual([['FONE-01', null]]);
+  });
+});
+
+describe('produtos do ML pelo catálogo (extra)', () => {
+  it('origem do catálogo vai para o evento; SKU novo de anúncio sem título vem em semTitulo', async () => {
+    const r = await cadastrarProdutosDosAnuncios(db, [anuncio({ sku: 'cat-1' }), anuncio({ sku: 'cat-2', descricao: null, ean: null })], AGORA, { catalogo: 'megadino' });
+    expect(r.criados).toEqual(['CAT-1']);
+    expect(r.semTitulo).toEqual(['CAT-2']);
+    const p = await produtoDoSku('CAT-1');
+    const [e] = await listarEventos(db, 'produto', p.id);
+    expect(e.dados).toMatchObject({ catalogo: 'megadino' });
+    expect(e.dados).not.toHaveProperty('reclamacaoId');
+  });
+
+  it('produtoPorSku traz também o produto que já existia sem mudança', async () => {
+    const existente = await criarProdutoTeste(db, { sku: 'JA-1', descricao: 'Já cadastrado', ean: EAN });
+    const r = await cadastrarProdutosDosAnuncios(db, [anuncio({ sku: 'ja-1', ean: EAN, fotoUrl: null }), anuncio({ sku: 'novo-1', ean: null })], AGORA, { catalogo: 'x' });
+    expect(r.criados).toEqual(['NOVO-1']);
+    expect(r.produtoPorSku.get('JA-1')).toBe(existente);
+    expect(r.produtoPorSku.get('NOVO-1')).toBe((await produtoDoSku('NOVO-1')).id);
+  });
+
+  it('EAN já usado por outro produto: o produto entra sem EAN e conta em eanRepetido', async () => {
+    await criarProdutoTeste(db, { sku: 'DONO', descricao: 'Dono do EAN', ean: EAN });
+    const r = await cadastrarProdutosDosAnuncios(db, [anuncio({ sku: 'segundo', ean: EAN })], AGORA, { catalogo: 'x' });
+    expect(r.criados).toEqual(['SEGUNDO']);
+    expect(r.eanRepetido).toEqual([{ sku: 'SEGUNDO', skuDono: 'DONO', ean: EAN, titulo: 'Fone de Ouvido Bluetooth', tituloDono: 'Dono do EAN' }]);
+    expect((await produtoDoSku('SEGUNDO')).ean).toBeNull();
+  });
+
+  it('a procura do dono do EAN usa o índice de expressão produtos_ean_sem_zeros_idx (a expressão da consulta é a do índice)', async () => {
+    const consulta = db.select({ id: produtos.id }).from(produtos).where(eanSemZerosIgual(`0${EAN}`)).toSQL();
+    const plano = await sql.begin(async (t) => {
+      // Tabela de teste vazia: sem isto o planejador prefere ler a tabela inteira mesmo com o índice certo.
+      await t.unsafe('set local enable_seqscan = off');
+      return t.unsafe(`explain ${consulta.sql}`, consulta.params as string[]);
+    });
+    expect(plano.map((l) => l['QUERY PLAN']).join('\n')).toContain('produtos_ean_sem_zeros_idx');
+  });
+
+  it('dois SKUs com o mesmo GTIN em transações ao mesmo tempo: a segunda espera a trava do EAN e só a primeira fica com o código', async () => {
+    let soltar = () => {};
+    const segurar = new Promise<void>((ok) => (soltar = ok));
+    let avisar = () => {};
+    const primeiraGravou = new Promise<void>((ok) => (avisar = ok));
+    const primeira = db.transaction(async (tx) => {
+      const r = await cadastrarProdutosDosAnuncios(tx, [anuncio({ sku: 'kit-a' })], AGORA, { catalogo: 'conta-a' });
+      avisar();
+      await segurar; // a transação fica aberta, com o KIT-A gravado e ainda sem commit
+      return r;
+    });
+    await primeiraGravou;
+    let segundaTerminou = false;
+    // O mesmo GTIN com um zero à esquerda: a trava é pelo EAN sem zeros, como a comparação.
+    const segunda = db
+      .transaction((tx) => cadastrarProdutosDosAnuncios(tx, [anuncio({ sku: 'kit-b', ean: `0${EAN}` })], AGORA, { catalogo: 'conta-b' }))
+      .finally(() => (segundaTerminou = true));
+    await new Promise((ok) => setTimeout(ok, 400));
+    const esperou = !segundaTerminou;
+    soltar();
+    const [a, b] = await Promise.all([primeira, segunda]);
+    expect(esperou).toBe(true);
+    expect(a.eanRepetido).toEqual([]);
+    expect(b.eanRepetido).toMatchObject([{ sku: 'KIT-B', skuDono: 'KIT-A', ean: `0${EAN}` }]);
+    expect((await produtoDoSku('KIT-A')).ean).toBe(EAN);
+    expect((await produtoDoSku('KIT-B')).ean).toBeNull();
+  });
+
+  it('lote com vários EANs: pede as travas em ordem estável (ordenadas, sem repetir), antes de procurar o dono', async () => {
+    const pedidos: string[] = [];
+    await db.transaction(async (tx) => {
+      const executar = tx.execute.bind(tx);
+      tx.execute = ((consulta: Parameters<typeof executar>[0]) => {
+        const lida = db.select({ x: consulta as never }).from(produtos).toSQL();
+        if (lida.sql.includes('pg_advisory_xact_lock')) pedidos.push(String(lida.params[0]));
+        return executar(consulta);
+      }) as typeof tx.execute;
+      await cadastrarProdutosDosAnuncios(
+        tx,
+        [anuncio({ sku: 'z-1', ean: '7891234567895' }), anuncio({ sku: 'a-1', ean: '0007891000100103' }), anuncio({ sku: 'm-1', ean: '07891234567895' }), anuncio({ sku: 's-1', ean: null })],
+        AGORA,
+        { catalogo: 'x' },
+      );
+    });
+    expect(pedidos).toEqual(['produtos.ean:7891000100103', 'produtos.ean:7891234567895']);
   });
 });

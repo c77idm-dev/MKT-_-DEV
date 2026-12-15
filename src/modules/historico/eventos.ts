@@ -27,6 +27,7 @@ export type EntidadeHistorico =
   | 'retirada_full'
   /** Integração Bitbrain: a conta (id = empresa do Bitbrain). */
   | 'conta_bitbrain'
+  | 'catalogo_ml'
   /** Produtos do ML (extra, emenda E22): o produto cadastrado ou completado pelo anúncio (id = id do produto). */
   | 'produto'
   /** (extra, E34) A empresa (cadastro). */

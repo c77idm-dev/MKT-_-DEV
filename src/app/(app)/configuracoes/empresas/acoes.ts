@@ -11,7 +11,13 @@ import { alterarEmpresa, criarEmpresa, definirEmpresaAtiva } from '@/modules/emp
 export type EstadoEmpresa = { erros: string[]; ok: string | null; versao: number };
 
 function dadosDoForm(dados: FormData) {
-  return { nome: textoDoForm(dados, 'nome'), cnpj: textoDoForm(dados, 'cnpj'), contaBitbrain: textoDoForm(dados, 'contaBitbrain') };
+  return {
+    nome: textoDoForm(dados, 'nome'),
+    cnpj: textoDoForm(dados, 'cnpj'),
+    contaBitbrain: textoDoForm(dados, 'contaBitbrain'),
+    // (extra, 11/12) O código escrito na sacola do Full (vazio tira).
+    codigoSacola: textoDoForm(dados, 'codigoSacola'),
+  };
 }
 
 async function executar(anterior: EstadoEmpresa, fazer: () => Promise<string>, novaVersao = false): Promise<EstadoEmpresa> {

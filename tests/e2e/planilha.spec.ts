@@ -7,8 +7,8 @@ import { aguardarHidratacao, codigoUnico, comBanco, ehCelular, entrarComo, semRo
 import { USUARIOS_E2E } from './dados';
 
 /**
- * Emenda E33 (extra): a Planilha do Gestor em /fluxo no computador (cartões, busca, período, filtros, ordenação, paginação)
- * e o Quadro como aba. No celular nada muda: as etapas continuam e a planilha não aparece. Cada teste cria os próprios dados
+ * Emenda E33 (extra): a Planilha do Gestor em /fluxo no computador (cartões, busca, período, filtros, ordenação, paginação).
+ * O Quadro como aba saiu em 11/12/2026 (pedido do Nathan). No celular nada muda: as etapas continuam e a planilha não aparece. Cada teste cria os próprios dados
  * e isola a lista pela busca (um SKU único), porque o banco é o mesmo nos dois projetos.
  */
 
@@ -77,10 +77,8 @@ test.describe('Planilha do Gestor (computador)', () => {
     await entrarComo(page, USUARIOS_E2E.gestor);
     await abrirPlanilha(page, '/fluxo');
     await expect(page).toHaveURL(/\/fluxo$/);
-    await expect(page.getByRole('navigation', { name: 'Visão do fluxo' }).getByRole('link', { name: 'Planilha' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    // (extra, 11/12) Sem as abas "Quadro | Planilha": a Planilha é a única visão do computador.
+    await expect(page.getByRole('navigation', { name: 'Visão do fluxo' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'O que você quer fazer?' })).toBeVisible();
     // Colunas do pedido, sem Valor.
     const tabela = page.getByRole('table', { name: 'Devoluções e retiradas do Full' });
@@ -110,6 +108,7 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(cartoes.getByRole('link', { name: /^Pendentes\s*16$/ })).toBeVisible();
     await expect(cartoes.getByRole('link', { name: /^Em andamento\s*1$/ })).toBeVisible();
     await expect(cartoes.getByRole('link', { name: /^Concluídas\s*1$/ })).toBeVisible();
+    await expect(cartoes.getByRole('link', { name: /^Canceladas e extraviadas\s*0$/ })).toBeVisible();
 
     // Paginação no servidor.
     await page.getByRole('navigation', { name: 'Páginas' }).getByRole('link', { name: 'Próxima' }).click();
@@ -141,7 +140,41 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(linhas(page).first()).toContainText(d.retiradaConferida);
   });
 
-  test('(extra) coluna Produto: nome do cadastro, título do anúncio, traço; nome longo cortado com o texto inteiro no title; a busca acha pelo nome; o cartão do Quadro mostra o nome', async ({
+  test('(extra, 11/12) o cartão "Canceladas e extraviadas" conta e filtra as duas; "Concluídas" fica só com o que terminou', async ({ page }) => {
+    const marca = codigoUnico('CANC');
+    const d = await comBanco(async (db) => {
+      const operador = await usuarioPorEmail(db, USUARIOS_E2E.operador.email);
+      const criar = async (status: 'CONCLUIDA' | 'CANCELADA' | 'EXTRAVIADA', n: number) => {
+        const dev = await criarDevolucaoTeste(db, operador, { itens: [{ sku: `${marca}-${n}`, quantidade: 1 }] });
+        await db.update(devolucoes).set({ status }).where(eq(devolucoes.id, dev.id));
+        return dev.codigo;
+      };
+      return { concluida: await criar('CONCLUIDA', 1), cancelada: await criar('CANCELADA', 2), extraviada: await criar('EXTRAVIADA', 3) };
+    });
+    await entrarComo(page, USUARIOS_E2E.gestor);
+    await abrirPlanilha(page, `/fluxo?q=${marca}`);
+    const cartoes = page.getByRole('list', { name: 'Resumo por situação' });
+    await expect(cartoes.getByRole('link', { name: /^Total\s*3$/ })).toBeVisible();
+    await expect(cartoes.getByRole('link', { name: /^Concluídas\s*1$/ })).toBeVisible();
+    const canceladas = cartoes.getByRole('link', { name: /^Canceladas e extraviadas\s*2$/ });
+    await expect(canceladas).toHaveAttribute('title', 'Devoluções canceladas ou extraviadas: encerradas sem resolver');
+    await semRolagemLateral(page);
+
+    await canceladas.click();
+    await expect(page).toHaveURL(/grupo=canceladas/);
+    await expect(cartoes.getByRole('link', { name: /^Canceladas e extraviadas/ })).toHaveAttribute('aria-current', 'true');
+    await expect(linhas(page)).toHaveCount(2);
+    await expect(page.locator('tbody')).toContainText(d.cancelada);
+    await expect(page.locator('tbody')).toContainText(d.extraviada);
+    await expect(page.locator('tbody')).not.toContainText(d.concluida);
+
+    await cartoes.getByRole('link', { name: /^Concluídas/ }).click();
+    await expect(page).toHaveURL(/grupo=concluidas/);
+    await expect(linhas(page)).toHaveCount(1);
+    await expect(linhas(page).first()).toContainText(d.concluida);
+  });
+
+  test('(extra) coluna Produto: nome do cadastro, título do anúncio, traço; nome longo cortado com o texto inteiro no title; a busca acha pelo nome', async ({
     page,
   }) => {
     const marca = codigoUnico('PROD');
@@ -191,16 +224,7 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(linhas(page)).toHaveCount(1);
     await expect(linhas(page).first()).toContainText(d.soAnuncio);
     await expect(page.getByRole('searchbox', { name: 'Buscar na planilha' })).toHaveAttribute('placeholder', /produto/);
-
-    // Quadro: o cartão mostra o mesmo nome, numa linha, com o texto inteiro no title.
-    await page.goto('/fluxo?visao=quadro');
-    await expect(page.getByRole('heading', { level: 1, name: 'Devoluções', exact: true })).toBeVisible();
-    const cartao = page.getByRole('link', { name: new RegExp(d.comCadastro) });
-    await expect(cartao).toBeVisible();
-    const nomeNoCartao = cartao.locator('span[title]', { hasText: nomeLongo });
-    await expect(nomeNoCartao).toHaveAttribute('title', nomeLongo);
-    expect(await nomeNoCartao.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
-    await expect(page.getByRole('link', { name: new RegExp(d.soAnuncio) }).getByText(tituloAnuncio)).toBeVisible();
+    // (extra, 11/12) O cartão com o nome cortado ficou só no celular (o Quadro do computador saiu); ver CartaoDevolucao.test.tsx.
   });
 
   test('busca por SKU e por ref, mostra o primeiro SKU com +N, a quantidade e o canal', async ({ page }) => {
@@ -407,21 +431,21 @@ test.describe('Planilha do Gestor (computador)', () => {
     await expect(linhas(page).first()).toBeVisible();
   });
 
-  test('a aba Quadro mostra o quadro por etapas e a aba Planilha volta; o menu de ações fica no topo e as faixas de alerta não ocupam o Fluxo (item 3)', async ({ page }) => {
+  test('(extra, 11/12) sem a escolha "Quadro | Planilha": o endereço antigo do Quadro cai na Planilha com os filtros; o menu de ações fica no topo e as faixas de alerta não ocupam o Fluxo (item 3)', async ({ page }) => {
     await entrarComo(page, USUARIOS_E2E.gestor);
     await abrirPlanilha(page, '/fluxo');
-    const abas = page.getByRole('navigation', { name: 'Visão do fluxo' });
-    await abas.getByRole('link', { name: 'Quadro' }).click();
-    await expect(page).toHaveURL(/\/fluxo\?visao=quadro$/);
-    await expect(abas.getByRole('link', { name: 'Quadro' })).toHaveAttribute('aria-current', 'page');
-    await expect(page.locator('section[aria-labelledby^="coluna-"]')).toHaveCount(5);
-    await expect(page.getByRole('table', { name: 'Devoluções e retiradas do Full' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Visão do fluxo' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Quadro', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'O que você quer fazer?' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Alertas' })).toHaveCount(0);
     await semRolagemLateral(page);
-    await abas.getByRole('link', { name: 'Planilha' }).click();
+    await page.goto('/fluxo?visao=quadro');
+    await expect(page).toHaveURL(/\/fluxo$/);
     await expect(page.getByRole('table', { name: 'Devoluções e retiradas do Full' })).toBeVisible();
     await expect(page.locator('section[aria-labelledby^="coluna-"]')).toHaveCount(0);
+    await page.goto('/fluxo?q=abc&visao=quadro&tipo=retirada');
+    await expect(page).toHaveURL(/\/fluxo\?q=abc&tipo=retirada$/);
+    await expect(page.getByRole('searchbox', { name: 'Buscar na planilha' })).toHaveValue('abc');
   });
 });
 
@@ -436,8 +460,9 @@ test.describe('Planilha: celular e Operador', () => {
     await expect(page.getByRole('navigation', { name: 'Visão do fluxo' })).toBeHidden();
     await expect(page.getByRole('list', { name: 'Resumo por situação' })).toBeHidden();
     await semRolagemLateral(page);
-    // Com o estado da planilha na URL, o celular segue igual.
+    // Com o estado da planilha na URL, o celular segue igual (o `visao` antigo sai do endereço).
     await page.goto('/fluxo?q=abc&tipo=retirada&visao=quadro');
+    await expect(page).toHaveURL(/\/fluxo\?q=abc&tipo=retirada$/);
     await expect(page.getByRole('navigation', { name: 'Etapas' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'Devoluções e retiradas do Full' })).toBeHidden();
     await semRolagemLateral(page);

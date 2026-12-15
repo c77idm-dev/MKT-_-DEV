@@ -162,9 +162,13 @@ describe('vendas_ml pelos conectores de verdade sobre os falsos (E27)', () => {
       /^\/shipments\/\d+$/,
       /^\/post-purchase\/v1\/claims\/\d+\/affects-reputation$/,
       /^\/post-purchase\/v1\/claims\/reasons\/[A-Z0-9]+$/,
+      // (extra, 11/12) As mensagens do comprador ("O que o cliente disse"), lidas à parte.
+      /^\/post-purchase\/v1\/claims\/\d+\/messages$/,
+      // (extra, 14/12) O chat do pós-venda do pacote; o pedido é lido de novo para o pack_id (mesmo pedido, nenhum outro).
+      /^\/messages\/packs\/\d+\/sellers\/\d+$/,
     ];
     expect(chamadas.filter((c) => !formatos.some((f) => f.test(c)))).toEqual([]);
-    expect(chamadas.filter((c) => c.startsWith('/orders/'))).toEqual([`/orders/${ids.pedidos[0]}`]);
+    expect([...new Set(chamadas.filter((c) => c.startsWith('/orders/')))]).toEqual([`/orders/${ids.pedidos[0]}`]);
   });
 
   it('modo bitbrain (Bitbrain falso): o pedido sem dados pessoais grava a venda com a conta', async () => {

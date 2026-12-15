@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { itensRetiradaFull, retiradasFull } from '../../src/db/schema';
 import { criarRetirada } from '../../src/modules/retiradas/retiradas';
 import { criarProdutoTeste, empresaPadraoTeste } from '../helpers/fabricas';
-import { abrirHistorico, abrirMenuAcoes, abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail } from './apoio';
+import { abrirHistorico, abrirMenuAcoes, abrirReceberPacote, codigoUnico, comBanco, entrarComo, paginaNaoEncontrada, semRolagemLateral, usuarioPorEmail, abrirRetiradaNaEmpresa } from './apoio';
 import { esperarEnviada, fotoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
 
@@ -34,13 +34,14 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
   await abrirReceberPacote(page);
   await page.getByLabel('Código de Rastreamento').fill(etiqueta);
   await page.getByRole('button', { name: 'Registrar chegada' }).click();
-  const botaoFull = page.getByRole('button', { name: 'Do armazém do ML (Full)' });
+  const botaoFull = page.getByRole('button', { name: 'É retirada do Full' });
   await expect(botaoFull).toBeVisible();
   await expect(page.getByRole('button', { name: 'Devolução de cliente' })).toBeVisible();
   expect((await botaoFull.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await semRolagemLateral(page);
   await page.waitForTimeout(800); // trava do toque duplo (0,7 s)
   await botaoFull.click();
+  await abrirRetiradaNaEmpresa(page);
 
   await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
   const codigo = page.url().split('/').pop()!;
@@ -48,7 +49,7 @@ test('retirada do Full: do "De onde veio este pacote?" (E29) até Conferida (mel
   // fluxo novo, então volta ao antigo aqui (como as retiradas abertas antes do deploy). O fluxo novo: retirada-v2-operador.
   await comBanco((db) => db.update(retiradasFull).set({ fluxoVersao: 1 }).where(eq(retiradasFull.codigo, codigo)));
   await page.reload();
-  await expect(page.getByText('Isto não é devolução. Confira os itens e guarde no estoque.')).toBeVisible();
+  await expect(page.getByText('Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução. Confira os itens e guarde no estoque.')).toBeVisible();
   await page.waitForLoadState('networkidle');
 
   // A câmera falsa abre e fecha pelo leitor do produto.
@@ -164,15 +165,12 @@ test('a retirada aparece na lista "Retiradas do Full" e não nas devoluções', 
   await expect(cartao).toContainText(`Recebida por ${USUARIOS_E2E.operador.nome}`);
   await semRolagemLateral(page);
 
-  // A busca e o quadro são de quem acompanha (E29).
+  // A busca é de quem acompanha (E29).
   await page.context().clearCookies();
   await entrarComo(page, USUARIOS_E2E.gestor);
   await page.goto(`/fluxo/busca?rastreio=${etiqueta}`);
   await expect(page.getByText('Nenhuma devolução encontrada.')).toBeVisible();
-  // (E33) A Planilha lista as retiradas por desenho; o Quadro por etapas (devoluções) é que não as mostra.
-  await page.goto('/fluxo?visao=quadro');
-  await expect(page.getByText(codigo)).toHaveCount(0);
-  await expect(page.getByText(etiqueta)).toHaveCount(0);
+  // (E33) A Planilha lista as retiradas por desenho (o Quadro por etapas, que não as mostrava, saiu em 11/12).
 });
 
 test('o Fiscal vê a lista e a retirada, mas não abre nem confere', async ({ page }) => {
@@ -182,7 +180,7 @@ test('o Fiscal vê a lista e a retirada, mas não abre nem confere', async ({ pa
   // (extra) O Fiscal não passa pelo Recebimento: chega às retiradas pelo menu "O que você quer fazer?" do Fluxo,
   // que mostra só as ações de quem acompanha (E34: com Análise, Histórico e Conversas), sem as do Gestor.
   const menu = await abrirMenuAcoes(page);
-  const doFiscal = ['Retiradas do Full', 'Planilha Volta ao armazém', 'Análise', 'Histórico', 'Conversas'];
+  const doFiscal = ['Retiradas do Full', 'Planilha Volta ao armazém', 'Destinação Fiscal e Estoque', 'Análise', 'Histórico', 'Conversas'];
   await expect(menu.getByRole('link')).toHaveCount(doFiscal.length);
   for (const [i, nome] of doFiscal.entries()) await expect(menu.getByRole('link').nth(i)).toHaveAccessibleName(nome);
   await expect(menu.getByRole('link', { name: 'Receber pacote' })).toHaveCount(0);
@@ -215,7 +213,7 @@ test('o Gestor vê a retirada aberta sem conferir: sem bipar, sem concluir, com 
   await expect(page.getByRole('link', { name: '← Fluxo' })).toHaveAttribute('href', '/fluxo');
   await page.getByRole('link', { name: new RegExp(`^${codigo}`) }).click();
   await expect(page.getByRole('heading', { level: 1, name: codigo })).toBeVisible();
-  await expect(page.getByText('Isto não é devolução: é mercadoria da empresa voltando do Full.')).toBeVisible();
+  await expect(page.getByText('Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução.', { exact: true })).toBeVisible();
   await expect(page.getByText(/Confira os itens/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Concluir retirada' })).toHaveCount(0);
   await expect(page.getByLabel('EAN do produto')).toHaveCount(0);

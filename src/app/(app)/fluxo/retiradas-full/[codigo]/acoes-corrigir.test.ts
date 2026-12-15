@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   reabrir: vi.fn(),
   apagar: vi.fn(),
   trocar: vi.fn(),
+  mudarEmpresa: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidar }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirecionar }));
@@ -16,11 +17,12 @@ vi.mock('@/db', () => ({ obterDb: () => ({ db: true }) }));
 vi.mock('@/modules/auth/servidor', () => ({ exigirPermissao: mocks.exigir }));
 vi.mock('@/modules/retiradas/correcoes', () => ({ reabrirRetirada: mocks.reabrir, apagarRetirada: mocks.apagar, restaurarRetirada: vi.fn(), trocarDestinoItemRetirada: mocks.trocar }));
 vi.mock('@/modules/retiradas/retiradas', () => ({}));
+vi.mock('@/modules/retiradas/mudar-empresa', () => ({ mudarEmpresaDaRetirada: mocks.mudarEmpresa }));
 vi.mock('@/modules/retiradas/consultas', () => ({ listarItensRetirada: vi.fn() }));
 vi.mock('@/modules/mercado-livre/ficha-venda', () => ({ fichasDasDevolucoes: vi.fn() }));
 
 import { ErroRetirada } from '@/modules/retiradas/erros';
-import { apagarRetiradaAcao, reabrirRetiradaAcao, trocarDestinoRetiradaAcao } from './acoes';
+import { apagarRetiradaAcao, mudarEmpresaRetiradaAcao, reabrirRetiradaAcao, trocarDestinoRetiradaAcao } from './acoes';
 
 const GESTOR = { id: 'g1', perfil: 'GESTOR' };
 
@@ -77,5 +79,26 @@ describe('Corrigir (Gestor) na Retirada do Full (E29)', () => {
     mocks.trocar.mockRejectedValue(new ErroRetirada('Nada mudou: o item já está assim.'));
     expect(await trocarDestinoRetiradaAcao('r1', 'RF-000001', { erros: [] }, dados)).toEqual({ erros: ['Nada mudou: o item já está assim.'] });
     expect(await trocarDestinoRetiradaAcao('r1', '../x', { erros: [] }, dados)).toEqual({ erros: ['Retirada não encontrada.'] });
+  });
+
+  it('(extra, 11/12) mudar de empresa exige administrar, pede a empresa, passa o motivo e volta à retirada com a confirmação', async () => {
+    mocks.exigir.mockRejectedValueOnce(new Error('NEXT_NOT_FOUND'));
+    await expect(mudarEmpresaRetiradaAcao('r1', 'RF-000013', { erros: [] }, new FormData())).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(mocks.exigir).toHaveBeenLastCalledWith('administrar');
+    expect(mocks.mudarEmpresa).not.toHaveBeenCalled();
+
+    expect(await mudarEmpresaRetiradaAcao('r1', 'RF-000013', { erros: [] }, new FormData())).toEqual({ erros: ['Escolha a empresa.'] });
+    expect(mocks.mudarEmpresa).not.toHaveBeenCalled();
+
+    const dados = new FormData();
+    dados.set('empresaId', 'e2');
+    dados.set('motivo', 'Códigos da sacola trocados');
+    expect(await mudarEmpresaRetiradaAcao('r1', '../x', { erros: [] }, dados)).toEqual({ erros: ['Retirada não encontrada.'] });
+    await expect(mudarEmpresaRetiradaAcao('r1', 'RF-000013', { erros: [] }, dados)).rejects.toThrow('REDIRECT /fluxo/retiradas-full/RF-000013?ok=empresa_alterada');
+    expect(mocks.mudarEmpresa).toHaveBeenCalledWith({ db: true }, { retiradaId: 'r1', empresaId: 'e2', motivo: 'Códigos da sacola trocados' }, GESTOR);
+    expect(mocks.revalidar).toHaveBeenCalledWith('/fluxo', 'layout');
+
+    mocks.mudarEmpresa.mockRejectedValue(new ErroRetirada('A retirada já é da empresa GENERAL.'));
+    expect(await mudarEmpresaRetiradaAcao('r1', 'RF-000013', { erros: [] }, dados)).toEqual({ erros: ['A retirada já é da empresa GENERAL.'] });
   });
 });

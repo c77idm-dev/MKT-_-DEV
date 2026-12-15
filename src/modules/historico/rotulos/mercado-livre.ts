@@ -23,6 +23,7 @@ export const ROTULOS_MERCADO_LIVRE: Record<string, string> = {
   ml_conta_direta_desconectada: 'Conta voltou ao Bitbrain',
   // Produtos do ML (emenda E22, extra)
   ml_produto_criado: 'Produto cadastrado pelo anúncio do Mercado Livre',
+  ml_catalogo_pedido: 'Importação do catálogo do ML pedida',
   ml_produto_completado: 'Foto, EAN ou anúncio do produto preenchidos pelo Mercado Livre',
   contestacao_criada: 'Contestação criada',
   contestacao_revisada: 'Contestação revisada pelo Gestor',

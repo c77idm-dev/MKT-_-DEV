@@ -7,6 +7,8 @@ import { ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import { LIMITE_FOTOS_V2 } from '@/modules/midia/dominio';
 import type { ItemRetiradaVista } from '@/modules/retiradas/consultas';
 import { QUANTIDADE_MAXIMA } from '@/modules/retiradas/dominio';
+import type { MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
+import { PedidoDoItem } from './PedidoDoItem';
 
 type Props = {
   item: ItemRetiradaVista;
@@ -17,6 +19,10 @@ type Props = {
   /** Quantas o item precisa (11 com "Sem defeito"). */
   exigidas: number;
   semDefeito: boolean;
+  /**
+   * (extra, 11/12) O Vídeo de Prova do item: já enviado (ou na fila do aparelho), falta (a configuração o exige) ou opcional.
+   */
+  video: 'enviado' | 'falta' | 'opcional';
   /** Aberta: muda a quantidade, separa, junta, remove. Depois do envio, só as fotos. */
   editavel: boolean;
   /** Para guardar e conferida: a decisão do Gestor no item. */
@@ -30,6 +36,10 @@ type Props = {
   aoSeparar?: (quantidade: number) => void;
   aoJuntar?: () => void;
   aoRemover?: () => void;
+  /** (extra, 14/12) O que o cliente reclamou, quando o item tem o pedido da etiqueta amarela. */
+  motivo?: MotivoDoItem;
+  /** (extra, 14/12) Grava o pedido da etiqueta amarela (vazio tira); `depois` fecha o formulário. Só na Aberta. */
+  aoInformarPedido?: (pedido: string, depois: () => void) => void;
 };
 
 const BOTAO_PASSO =
@@ -86,7 +96,8 @@ function FormularioSeparar({
 
 /**
  * (extra, E35, §9.1) Um item da retirada do fluxo novo, em cartão: produto (ou descrição), EAN, quantidade, "Fotos n de 12"
- * (verde completo, âmbar faltando), "Fotografar". Na Aberta: − e +, "Separar unidades", "Juntar de volta" e "Remover" (segundo
+ * (verde completo, âmbar faltando), "Fotografar", (extra, 11/12) a situação do Vídeo de Prova do item e (extra, 14/12) o
+ * pedido da etiqueta amarela com o "Motivo do cliente". Na Aberta: − e +, "Separar unidades", "Juntar de volta" e "Remover" (segundo
  * toque). Sem destino na tela do Operador: quem decide é o Gestor; depois da decisão, o cartão mostra o destino.
  */
 export function ItemRetiradaV2(p: Props) {
@@ -95,6 +106,8 @@ export function ItemRetiradaV2(p: Props) {
   const [separando, setSeparando] = useState(false);
   const idTitulo = `item-${item.id}`;
   const completo = p.fotos >= p.exigidas;
+  // (extra, 11/12) O botão das fotos fica em destaque enquanto falta foto ou o vídeo exigido (os dois estão no painel).
+  const tudoPronto = completo && p.video !== 'falta';
   // (revisão da integração) Depois de "Separar unidades" as duas linhas têm a mesma descrição: o nome dos botões leva o rótulo do item.
   const alvo = `${p.rotulo}: ${item.descricao}`;
   return (
@@ -115,6 +128,17 @@ export function ItemRetiradaV2(p: Props) {
           {item.sku ? `${item.sku} · ` : ''}EAN {item.eanLido ?? '—'}
         </p>
       </div>
+
+      {/* (extra, 14/12) O pedido da etiqueta amarela e o que o cliente reclamou. */}
+      <PedidoDoItem
+        itemId={item.id}
+        alvo={alvo}
+        pedido={item.pedidoMl}
+        motivo={p.motivo}
+        editavel={p.editavel}
+        ocupado={p.ocupado}
+        aoSalvar={p.aoInformarPedido}
+      />
 
       {p.mostrarDecisao && item.destino && (
         <div className="flex flex-col gap-1" data-testid={`decisao-${item.id}`}>
@@ -178,10 +202,13 @@ export function ItemRetiradaV2(p: Props) {
           {`Fotos ${p.fotos} de ${LIMITE_FOTOS_V2}`}
           {p.semDefeito && <span className="font-normal text-texto-2"> · sem defeito</span>}
         </span>
-        <button type="button" onClick={p.aoFotografar} className={`${p.editavel && !completo ? BOTAO_PRIMARIO : BOTAO_SECUNDARIO} px-4 text-sm`}>
+        <button type="button" onClick={p.aoFotografar} className={`${p.editavel && !tudoPronto ? BOTAO_PRIMARIO : BOTAO_SECUNDARIO} px-4 text-sm`}>
           {p.rotuloFotos} <span className="sr-only">{alvo}</span>
         </button>
       </div>
+      <p className={`-mt-1 text-sm font-semibold ${p.video === 'enviado' ? 'text-bom' : p.video === 'falta' ? 'text-atencao' : 'text-texto-2'}`}>
+        {p.video === 'enviado' ? 'Vídeo de Prova: enviado' : p.video === 'falta' ? 'Vídeo de Prova: falta' : 'Vídeo de Prova: opcional'}
+      </p>
 
       {p.editavel && (item.quantidade >= 2 || p.podeJuntar) && !separando && (
         <div className="flex flex-wrap gap-2">

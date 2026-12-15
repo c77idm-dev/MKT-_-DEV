@@ -28,7 +28,7 @@ describe('cadastro de empresas', () => {
     await definirEmpresasDoUsuario(db, operador.id, [id], gestor, AGORA);
     const lista = await listarEmpresasCadastro(db, gestor);
     expect(lista).toEqual([
-      { id, nome: 'Loja Azul', cnpj: null, contaBitbrain: 'conta-1', contaNome: 'Conta Um', aClassificar: false, ativa: true, operadores: 1 },
+      { id, nome: 'Loja Azul', cnpj: null, contaBitbrain: 'conta-1', contaNome: 'Conta Um', codigoSacola: null, aClassificar: false, ativa: true, operadores: 1 },
     ]);
     expect((await contasSemEmpresa(db)).map((c) => c.conta)).toEqual(['conta-2']);
     const [evento] = await listarEventos(db, 'empresa', id);

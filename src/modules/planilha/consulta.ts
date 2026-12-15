@@ -222,6 +222,7 @@ export async function contarGrupos(db: DbOuTx, escopo: Escopo, p: ParametrosPlan
     PENDENTES: l?.PENDENTES ?? 0,
     EM_ANDAMENTO: l?.EM_ANDAMENTO ?? 0,
     CONCLUIDAS: l?.CONCLUIDAS ?? 0,
+    CANCELADAS: l?.CANCELADAS ?? 0,
     total: l?.total ?? 0,
   };
 }

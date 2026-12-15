@@ -3,6 +3,7 @@
 import { useActionState } from 'react';
 import { ListaErros } from '@/components/ListaErros';
 import { ALERTA_OK, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, ROTULO } from '@/components/estilos';
+import { TAMANHO_CODIGO_SACOLA } from '@/modules/empresas-cadastro/dominio';
 import type { EstadoEmpresa } from './acoes';
 
 type Acao = (anterior: EstadoEmpresa, dados: FormData) => Promise<EstadoEmpresa>;
@@ -10,9 +11,23 @@ type Conta = { conta: string; nome: string };
 
 const INICIAL: EstadoEmpresa = { erros: [], ok: null, versao: 0 };
 
-function Campos({ prefixo, nome, cnpj, conta, contas }: { prefixo: string; nome: string; cnpj: string; conta: string; contas: Conta[] }) {
+function Campos({
+  prefixo,
+  nome,
+  cnpj,
+  conta,
+  contas,
+  codigoSacola,
+}: {
+  prefixo: string;
+  nome: string;
+  cnpj: string;
+  conta: string;
+  contas: Conta[];
+  codigoSacola: string;
+}) {
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${prefixo}-nome`} className={ROTULO}>
           Nome
@@ -38,6 +53,27 @@ function Campos({ prefixo, nome, cnpj, conta, contas }: { prefixo: string; nome:
           ))}
         </select>
       </div>
+      {/* (extra, 11/12) O código que o armazém do Full escreve à mão na sacola: o Operador escolhe a empresa da retirada por ele. */}
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${prefixo}-sacola`} className={ROTULO}>
+          Código da sacola do Full (opcional)
+        </label>
+        <input
+          id={`${prefixo}-sacola`}
+          name="codigoSacola"
+          maxLength={TAMANHO_CODIGO_SACOLA}
+          defaultValue={codigoSacola}
+          autoComplete="off"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-describedby={`${prefixo}-sacola-dica`}
+          className={`${CAMPO} font-mono uppercase`}
+        />
+        <p id={`${prefixo}-sacola-dica`} className="text-xs text-texto-2">
+          O que vem escrito à mão na sacola (ex.: IDMS). Letras e números.
+        </p>
+      </div>
     </div>
   );
 }
@@ -58,7 +94,7 @@ export function FormularioNovaEmpresa({ acao, contas }: { acao: Acao; contas: Co
   const [estado, enviar, enviando] = useActionState(acao, INICIAL);
   return (
     <form key={estado.versao} action={enviar} className="flex flex-col gap-3">
-      <Campos prefixo="nova-empresa" nome="" cnpj="" conta="" contas={contas} />
+      <Campos prefixo="nova-empresa" nome="" cnpj="" conta="" contas={contas} codigoSacola="" />
       <Resultado estado={estado} id="erros-nova-empresa" />
       <button type="submit" disabled={enviando} className={`${BOTAO_PRIMARIO} sm:self-start`}>
         {enviando ? 'Criando…' : 'Criar empresa'}
@@ -67,14 +103,14 @@ export function FormularioNovaEmpresa({ acao, contas }: { acao: Acao; contas: Co
   );
 }
 
-/** (extra, E34) Editar uma empresa (nome, CNPJ e conta do ML) e desativar ou reativar. */
+/** (extra, E34) Editar uma empresa (nome, CNPJ, conta do ML e, extra 11/12, o código da sacola do Full) e desativar ou reativar. */
 export function FormularioEmpresa({
   empresa,
   contas,
   salvar,
   alternarAtiva,
 }: {
-  empresa: { id: string; nome: string; cnpj: string | null; contaBitbrain: string | null; ativa: boolean };
+  empresa: { id: string; nome: string; cnpj: string | null; contaBitbrain: string | null; codigoSacola: string | null; ativa: boolean };
   contas: Conta[];
   salvar: Acao;
   alternarAtiva: Acao;
@@ -84,7 +120,14 @@ export function FormularioEmpresa({
   return (
     <div className="flex flex-col gap-3">
       <form action={enviar} className="flex flex-col gap-3">
-        <Campos prefixo={`empresa-${empresa.id}`} nome={empresa.nome} cnpj={empresa.cnpj ?? ''} conta={empresa.contaBitbrain ?? ''} contas={contas} />
+        <Campos
+          prefixo={`empresa-${empresa.id}`}
+          nome={empresa.nome}
+          cnpj={empresa.cnpj ?? ''}
+          conta={empresa.contaBitbrain ?? ''}
+          contas={contas}
+          codigoSacola={empresa.codigoSacola ?? ''}
+        />
         <Resultado estado={estado} id={`erros-empresa-${empresa.id}`} />
         <button type="submit" disabled={enviando} aria-label={`Salvar ${empresa.nome}`} className={`${BOTAO_SECUNDARIO} sm:self-start`}>
           {enviando ? 'Salvando…' : 'Salvar'}

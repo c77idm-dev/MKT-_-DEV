@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { FotoAmpliada } from '@/components/FotoAmpliada';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AbrirPorAncora } from '@/components/AbrirPorAncora';
+import { AvisoOutraEmpresa } from '@/components/empresas/AvisoOutraEmpresa';
 import { HistoricoRecolhido } from '@/components/HistoricoRecolhido';
 import type { EvidenciaServidor } from '@/components/conferencia/estadoSlot';
 import { ALERTA_ATENCAO, CARTAO, LINK_VOLTAR, ROTULO } from '@/components/estilos';
@@ -16,17 +18,22 @@ import { primeiroValor, valorDaChave } from '@/lib/parametros';
 import { diasParaSumir, textoSomeEm } from '@/modules/apagadas/dominio';
 import { mostraOperacao, pode } from '@/modules/auth/permissoes';
 import { exigirPermissao } from '@/modules/auth/servidor';
+import { lerConfiguracao } from '@/modules/configuracoes/ler';
 import { exigirAcessoRetirada } from '@/modules/empresas/acesso';
+import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
 import { listarEventos, rotuloDaAcao } from '@/modules/historico/eventos';
 import { linksDasEvidencias } from '@/modules/midia/links-evidencias';
 import { guardaVencida, ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import { FOTOS_DO_PACOTE_V2, ROTULO_EVIDENCIA } from '@/modules/midia/dominio';
 import { obterRetirada } from '@/modules/retiradas/consultas';
-import { detalheDoEventoRetirada } from '@/modules/retiradas/historico';
+import { detalheDoEventoRetirada, ROTULOS_SO_DA_RETIRADA } from '@/modules/retiradas/historico';
 import { ehCodigoRetirada, FLUXO_RETIRADA_E35, ROTULO_SITUACAO_RETIRADA } from '@/modules/retiradas/dominio';
 import { processoDaRetirada } from '@/modules/retiradas/retiradas';
+import { nomeComSacola } from '@/modules/retiradas/empresa-da-sacola';
 import { rotuloDoItemRetirada } from '@/components/retiradas/rotuloItem';
+import { MotivoDoItemRetirada } from '@/components/retiradas/MotivoDoItemRetirada';
+import { motivosDosItensDaRetirada } from '@/modules/retiradas/motivo-do-pedido';
 import {
   apagarRetiradaAcao,
   biparAcao,
@@ -36,6 +43,9 @@ import {
   enviarParaAnaliseAcao,
   guardarAcao,
   juntarAcao,
+  mudarEmpresaRetiradaAcao,
+  pedidoDoItemGestorAcao,
+  pedidoDoItemAcao,
   criarPeloPedidoMLEtiquetaAmarelaAcao,
   darChegadaEtiquetaAmarelaAcao,
   procurarEtiquetaAmarelaAcao,
@@ -51,6 +61,7 @@ import { SecaoAnaliseRetirada } from './secoes/SecaoAnaliseRetirada';
 import { SecaoLinhaDoTempoRetirada } from './secoes/SecaoLinhaDoTempoRetirada';
 import { TelaRetirada } from './TelaRetirada';
 import { TelaRetiradaV2, type ModoRetiradaV2 } from './TelaRetiradaV2';
+import { AVISO_RETIRADA, AVISO_RETIRADA_FLUXO_ANTIGO } from '../aviso';
 
 type Props = { params: Promise<{ codigo: string }>; searchParams: Promise<{ ok?: string | string[] }> };
 
@@ -60,6 +71,11 @@ const MENSAGEM_OK: Record<string, string> = {
   // (extra, E35) No fluxo novo a retirada reaberta volta ao Operador, que envia de novo para o Gestor analisar.
   reaberta_v2: 'Retirada reaberta. O Operador corrige os itens e as fotos e envia de novo para o Gestor analisar.',
   destino_trocado: 'Destino do item trocado. A mudança ficou no histórico. (extra)',
+  // (extra, 14/12) O Gestor muda o pedido da etiqueta amarela do item em qualquer situação (Corrigir).
+  pedido_salvo: 'Pedido da etiqueta amarela do item salvo. A mudança ficou no histórico. (extra)',
+  pedido_tirado: 'Pedido da etiqueta amarela tirado do item. A mudança ficou no histórico. (extra)',
+  // (extra, 11/12) "Mudar de empresa", como o da devolução.
+  empresa_alterada: 'Empresa da retirada alterada. A mudança ficou no histórico. (extra)',
 };
 
 /** Na retirada as evidências são fotos (da etiqueta ou do item): o histórico fala de foto. */
@@ -94,10 +110,24 @@ function Foto({ url, alt, grade = false }: { url: string | undefined; alt: strin
   if (!url) return <span className="text-sm text-texto-2">Foto em processamento.</span>;
   // Na grade de 4 colunas a miniatura ocupa a coluna (em 390 px a coluna tem menos de 96 px).
   return (
-    <a href={url} target="_blank" rel="noreferrer" className={`inline-flex min-h-11 ${grade ? 'w-full' : 'w-fit'}`}>
+    <FotoAmpliada url={url} titulo={alt} className={`inline-flex min-h-11 ${grade ? 'w-full' : 'w-fit'}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- link temporário de 10 min: não passa pelo otimizador de imagens */}
       <img src={url} alt={alt} className={`${grade ? 'aspect-square w-full' : 'size-24'} rounded-lg object-cover`} />
-    </a>
+    </FotoAmpliada>
+  );
+}
+
+/** (extra, 11/12) O Vídeo de Prova de um item no só leitura: o player quando pronto, senão a situação. */
+function VideoDoItem({ url, situacao, rotulo }: { url: string | undefined; situacao: string; rotulo: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-[13px] font-semibold">{ROTULO_EVIDENCIA.VIDEO_PROVA}</span>
+      {url ? (
+        <video controls preload="metadata" src={url} aria-label={`${ROTULO_EVIDENCIA.VIDEO_PROVA} ${rotulo}`} className="aspect-video w-full rounded-lg bg-black" />
+      ) : (
+        <span className="text-sm text-texto-2">{situacao === 'PRONTA' ? 'Vídeo indisponível.' : 'Vídeo em processamento.'}</span>
+      )}
+    </div>
   );
 }
 
@@ -154,6 +184,15 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   const ok = valorDaChave(MENSAGEM_OK, v2 && chaveOk === 'reaberta' ? 'reaberta_v2' : chaveOk);
   const modo = v2 && mostraOperar && !apagada ? modoDoOperador(r.situacao) : null;
   const voltaParaBancada = mostraOperar && (v2 ? modo !== null : aberta);
+  // (extra, 11/12; E34 R9-8, como na devolução) Aberta com outra empresa ativa (que a pessoa acessa): avisa de quem é e oferece
+  // a troca. O Gestor também ganha as empresas do "Mudar de empresa" (ativas, fora do balde e diferentes da atual).
+  const { permitidas, ativa } = await empresasEAtiva(usuario);
+  const daRetirada = permitidas.find((e) => e.id === r.empresaId) ?? null;
+  const outraEmpresa = daRetirada && ativa && daRetirada.id !== ativa.id ? daRetirada : null;
+  const empresasParaMudar = {
+    atual: daRetirada?.nome ?? null,
+    opcoes: permitidas.filter((e) => e.ativa && !e.aClassificar && e.id !== r.empresaId).map((e) => ({ id: e.id, nome: e.nome })),
+  };
 
   const cabecalho = (
     <div className="flex flex-col gap-1">
@@ -170,7 +209,12 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       <p className="break-all text-sm text-texto-2">
         Retirada do Full · Etiqueta <span className="font-mono">{r.codigoEtiqueta}</span>
       </p>
+      {/* (extra, 11/12) A empresa da retirada com o código da sacola dela ("GENERAL · sacola IDMS"). */}
+      <p data-testid="empresa-no-cabecalho" className="text-sm font-semibold [overflow-wrap:anywhere]">
+        Empresa: {r.empresaNome ? nomeComSacola(r.empresaNome, r.codigoSacola) : 'A classificar'}
+      </p>
       {ok && <MensagemSucesso texto={ok} />}
+      {outraEmpresa && <AvisoOutraEmpresa empresa={outraEmpresa} voltar={`/fluxo/retiradas-full/${r.codigo}`} oQue="Esta retirada" />}
       {r.apagadaEm && (
         <div className={`${ALERTA_ATENCAO} flex flex-col`}>
           <p>
@@ -186,6 +230,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     </div>
   );
 
+  // (extra, 14/12) O "Motivo do cliente" dos itens com o pedido da etiqueta amarela (fluxo novo).
+  const motivos = v2 && r.itens.some((i) => i.pedidoMl) ? await motivosDosItensDaRetirada(db, usuario, r.id) : {};
+
   // (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido. Não aparece na apagada (ela volta por Apagadas).
   const corrigir = !apagada && (
     <>
@@ -196,10 +243,13 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       fluxoVersao={processo.fluxoVersao}
       perfil={usuario.perfil}
       itens={r.itens}
+      empresas={empresasParaMudar}
       acoes={{
         reabrir: reabrirRetiradaAcao.bind(null, r.id, r.codigo),
         apagar: apagarRetiradaAcao.bind(null, r.id, r.codigo),
         trocarDestino: trocarDestinoRetiradaAcao.bind(null, r.id, r.codigo),
+        mudarEmpresa: mudarEmpresaRetiradaAcao.bind(null, r.id, r.codigo),
+        pedido: pedidoDoItemGestorAcao.bind(null, r.id, r.codigo),
       }}
       />
     </>
@@ -219,7 +269,10 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     <ConversaRetirada retiradaId={r.id} codigo={r.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
   );
 
+
   if (modo) {
+    // (extra, 11/12) O Vídeo de Prova de cada item segue Configurações › Conferência e mídias, como na devolução.
+    const config = await lerConfiguracao(db);
     return (
       // (extra, 08/12) No computador (lg), mais larga: a TelaRetiradaV2 vira duas colunas.
       <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-6xl">
@@ -247,6 +300,8 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
           semDefeitoInicial={processo.semDefeito}
           chegadasEtiquetaAmarelaIniciais={r.chegadasEtiquetaAmarela}
           evidencias={evidencias}
+          videoObrigatorio={config.videoObrigatorio}
+          motivosIniciais={motivos}
           acoes={{
             bipar: biparAcao,
             quantidade: quantidadeAcao,
@@ -254,6 +309,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
             separar: separarAcao,
             juntar: juntarAcao,
             semDefeito: semDefeitoAcao,
+            pedido: pedidoDoItemAcao,
             concluir: concluirAcao,
             enviar: enviarParaAnaliseAcao,
             guardar: guardarAcao,
@@ -280,7 +336,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
       // (extra, 08/12) No computador (lg), mais larga; os itens em duas colunas.
       <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-5xl">
         {cabecalho}
-        <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">Isto não é devolução: é mercadoria da empresa voltando do Full.</p>
+        <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">{AVISO_RETIRADA}</p>
         {/* (extra, 08/12) No computador, os dados numa coluna estreita e os itens (ou a análise) ao lado; abaixo de lg o div é `contents`. */}
         <div className="contents lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start lg:gap-x-8">
           <section aria-labelledby="titulo-dados" className={CARTAO}>
@@ -309,7 +365,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
               )}
             </dl>
           </section>
-          {mostraOperar ? (
+          {/* (extra, 14/12) O Gestor e o Fiscal veem a análise; antes do primeiro envio ela não existe, e eles veem os itens (com
+              o pedido e o "Motivo do cliente"), como quem opera. */}
+          {mostraOperar || (!processo.enviadaAnaliseEm && !processo.analisadaEm) ? (
             <section aria-labelledby="titulo-itens" className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
               <h2 id="titulo-itens" className="text-base font-bold lg:col-span-2">
                 Itens ({unidades})
@@ -318,6 +376,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
               {r.itens.map((item, n) => {
                 const rotulo = rotuloDoItemRetirada(n + 1, { sku: item.sku, descricao: item.descricao });
                 const fotos = r.evidencias.filter((e) => e.itemId === item.id && valida(e) && (FOTOS_DO_PACOTE_V2 as readonly string[]).includes(e.tipo));
+                const video = r.evidencias.findLast((e) => e.itemId === item.id && valida(e) && e.tipo === 'VIDEO_PROVA');
                 return (
                   <article key={item.id} aria-labelledby={`item-${item.id}`} className={`${CARTAO} flex flex-col gap-2`}>
                     <p className="text-[13px] font-semibold text-texto-2">{rotulo}</p>
@@ -331,6 +390,13 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
                       Quantidade: <span className="font-bold">{item.quantidade}</span>
                       {semDefeito.has(item.id) && <span className="text-texto-2"> · sem defeito</span>}
                     </p>
+                    {/* (extra, 14/12) O pedido da etiqueta amarela e o que o cliente reclamou. */}
+                    {item.pedidoMl && (
+                      <p className="text-sm">
+                        Pedido da etiqueta amarela: <span className="break-all font-mono font-semibold">{item.pedidoMl}</span>
+                      </p>
+                    )}
+                    {motivos[item.id] && <MotivoDoItemRetirada motivo={motivos[item.id]} idItem={item.id} />}
                     <div className="flex flex-col gap-1" data-testid={`destino-${item.id}`}>
                       <span className="w-fit">
                         {item.destino ? <SeloDestino destino={item.destino} /> : <Selo texto="Aguardando a decisão do Gestor" tom="atencao" />}
@@ -338,6 +404,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
                       {item.destino === 'PROBLEMA' && item.motivo && <p className="text-sm">Motivo: {ROTULO_MOTIVO[item.motivo]}</p>}
                     </div>
                     <Fotos fotos={fotos} links={links} rotulo={`do ${rotulo.charAt(0).toLowerCase()}${rotulo.slice(1)}`} />
+                    {video && <VideoDoItem url={links.get(video.id)} situacao={video.situacao} rotulo={`do ${rotulo.charAt(0).toLowerCase()}${rotulo.slice(1)}`} />}
                   </article>
                 );
               })}
@@ -391,9 +458,9 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
     // (extra, 08/12) No computador (lg), mais larga; os itens em duas colunas.
     <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:max-w-5xl">
       {cabecalho}
-      {/* (E36) A instrução de conferir é para o Operador; o Gestor e o Fiscal só veem que não é devolução. */}
+      {/* (E36) A instrução de conferir é para o Operador; o Gestor e o Fiscal só veem o que é a retirada. */}
       <p className="rounded-lg bg-atencao-suave px-3 py-2 text-sm font-medium text-atencao">
-        {mostraOperar ? 'Isto não é devolução. Confira os itens e guarde no estoque.' : 'Isto não é devolução: é mercadoria da empresa voltando do Full.'}
+        {mostraOperar ? AVISO_RETIRADA_FLUXO_ANTIGO : AVISO_RETIRADA}
       </p>
       {/* (extra, 08/12) No computador, os dados numa coluna estreita e os itens ao lado; abaixo de lg o div é `contents`. */}
       <div className="contents lg:grid lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start lg:gap-x-8">
@@ -454,7 +521,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
         <ol className="flex flex-col gap-3">
           {eventos.map((e) => (
             <li key={e.id} className="flex flex-col text-sm">
-              <span className="font-semibold">{ROTULO_FOTO[e.acao] ?? rotuloDaAcao(e.acao)}</span>
+              <span className="font-semibold">{ROTULO_FOTO[e.acao] ?? ROTULOS_SO_DA_RETIRADA[e.acao] ?? rotuloDaAcao(e.acao)}</span>
               {(() => {
                 const detalhe = detalheDoEventoRetirada(e.acao, e.dados, (id) => r.itens.find((i) => i.id === id)?.descricao ?? null);
                 return detalhe ? <span className="break-words text-sm">{detalhe}</span> : null;

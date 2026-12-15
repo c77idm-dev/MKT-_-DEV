@@ -1,0 +1,68 @@
+[
+  {
+    "sender_role": "complainant",
+    "receiver_role": "respondent",
+    "message": "O fone liga, mas o lado esquerdo não sai som nenhum.",
+    "translated_message": null,
+    "date_created": "2026-11-17T10:05:00.000-03:00",
+    "last_updated": "2026-11-17T10:05:00.000-03:00",
+    "message_date": "2026-11-17T10:05:00.000-03:00",
+    "date_read": "2026-11-17T11:00:00.000-03:00",
+    "attachments": [
+      { "filename": "987654321_foto-fone.jpg", "original_filename": "foto-fone.jpg", "size": 120394, "date_created": "2026-11-17T10:05:00.000-03:00", "type": "image/jpeg" }
+    ],
+    "status": "available",
+    "stage": "claim",
+    "message_moderation": { "status": "clean", "reason": "", "source": "online", "date_moderated": "2026-11-17T10:05:01.000-03:00" },
+    "repeated": false,
+    "hash": "a1"
+  },
+  {
+    "sender_role": "respondent",
+    "receiver_role": "complainant",
+    "message": "Olá! Pode devolver pela etiqueta do Mercado Livre que analisamos.",
+    "translated_message": null,
+    "date_created": "2026-11-17T12:00:00.000-03:00",
+    "last_updated": "2026-11-17T12:00:00.000-03:00",
+    "message_date": "2026-11-17T12:00:00.000-03:00",
+    "date_read": null,
+    "attachments": [],
+    "status": "available",
+    "stage": "claim",
+    "message_moderation": { "status": "clean", "reason": "", "source": "online", "date_moderated": "2026-11-17T12:00:01.000-03:00" },
+    "repeated": false,
+    "hash": "a2"
+  },
+  {
+    "sender_role": "mediator",
+    "receiver_role": "complainant",
+    "message": "Mensagem do Mercado Livre para as duas partes.",
+    "translated_message": null,
+    "date_created": "2026-11-17T13:00:00.000-03:00",
+    "last_updated": "2026-11-17T13:00:00.000-03:00",
+    "message_date": "2026-11-17T13:00:00.000-03:00",
+    "date_read": null,
+    "attachments": [],
+    "status": "available",
+    "stage": "dispute",
+    "message_moderation": { "status": "clean", "reason": "", "source": "online", "date_moderated": "2026-11-17T13:00:01.000-03:00" },
+    "repeated": false,
+    "hash": "a3"
+  },
+  {
+    "sender_role": "complainant",
+    "receiver_role": "respondent",
+    "message": "Já tentei carregar de novo e continua sem som do lado esquerdo.",
+    "translated_message": null,
+    "date_created": "2026-11-18T09:30:00.000-03:00",
+    "last_updated": "2026-11-18T09:30:00.000-03:00",
+    "message_date": "2026-11-18T09:30:00.000-03:00",
+    "date_read": null,
+    "attachments": [],
+    "status": "available",
+    "stage": "claim",
+    "message_moderation": { "status": "clean", "reason": "", "source": "online", "date_moderated": "2026-11-18T09:30:01.000-03:00" },
+    "repeated": false,
+    "hash": "a4"
+  }
+]

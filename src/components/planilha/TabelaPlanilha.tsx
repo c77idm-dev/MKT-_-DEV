@@ -11,11 +11,11 @@ const TH = 'whitespace-nowrap px-2 py-3 text-left text-xs font-semibold uppercas
 
 /**
  * (extra, E34 D) Cor da bolinha do status: segue o grupo do cartão (Pendente âmbar, Em andamento azul, Concluída verde); Cancelada e
- * Extraviada, que caem em "Concluídas", ficam vermelhas, como o selo de antes.
+ * Extraviada (desde 11/12 no grupo próprio "Canceladas e extraviadas") ficam vermelhas, como o selo de antes.
  */
 export function corDoPonto(situacao: SituacaoPlanilha): CorPonto {
-  if (TOM_DA_SITUACAO[situacao] === 'erro') return 'erro';
   const grupo = GRUPO_DA_SITUACAO[situacao];
+  if (TOM_DA_SITUACAO[situacao] === 'erro' || grupo === 'CANCELADAS') return 'erro';
   return grupo === 'PENDENTES' ? 'atencao' : grupo === 'EM_ANDAMENTO' ? 'info' : 'bom';
 }
 

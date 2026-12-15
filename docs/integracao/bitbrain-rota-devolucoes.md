@@ -61,6 +61,62 @@ Nos JSON, devolver **só** os campos abaixo, mais o que já não é dado de pess
 ### Adendo (18/11, plano do sistema de devoluções, D9)
 - Em `/shipments/{id}`, mantenha também `logistic` só com `mode`, `type` e `direction`. Não é dado pessoal. Com `x-format-new: true`, o ML põe o tipo logístico (ex.: `fulfillment`, a venda Full) em `logistic.type`, e não em `logistic_type`. Sem esse campo, o sistema não sabe se a venda foi Full.
 
+### (extra, 11/12) Pedido: mensagens da reclamação
+**Liberado pelo Bitbrain em 12/12 (09:39 UTC).** Antes disso a rota respondia 403 `{"erro": "caminho não permitido"}` para este caminho, e o sistema de devoluções trata isso como "ainda não disponível" (não para a sincronização, não gera erro nem alerta; a conferência mostra só o motivo da reclamação). Com o caminho na lista, passou a funcionar sem mudança no sistema de devoluções.
+
+| # | Caminho (sem a query) | Observação |
+|---|---|---|
+| 15 | `/post-purchase/v1/claims/{id}/messages` | Sem query (qualquer parâmetro dá 403). `{id}` é o número da reclamação. |
+
+- **Para quê:** o Operador vê, durante a conferência, o defeito que o comprador relatou ("O que o cliente disse"), para testar o que o cliente reclamou.
+- **Só leitura:** um GET por reclamação com devolução, junto das leituras que a sincronização já faz (a reclamação, a devolução, a reputação...). Nada é escrito no ML.
+- **Campos usados:** de cada mensagem, só `sender_role` (o sistema fica com as do comprador, `complainant`, e (extra, 14/12) com as da mediação do ML, `mediator`; as da loja, `respondent`, não são guardadas), `message` (o texto) e `date_created` (ou `message_date`); `message_moderation.status` serve para pular a mensagem recusada pela moderação.
+- **(extra, 14/12) Mediação do ML:** na reclamação em mediação, a primeira mensagem do `mediator` repete a queixa do comprador (no caso real, o comprador só tinha falado no chat da compra e o motivo dizia "Chegou bem"). O sistema guarda as 10 mais recentes e sempre essa primeira da mediação. Nada muda na rota: os campos já liberados bastam.
+- **Dados pessoais:** devolver em cada mensagem **só** `sender_role`, `receiver_role`, `message`, `date_created`, `message_date`, `status`, `stage` e `message_moderation` só com `status`. **Sem `attachments`** (os nomes dos arquivos trazem o id do comprador) e sem o resto. O texto vai como o comprador escreveu (é o que o Operador precisa ler); o sistema de devoluções guarda no máximo as 10 mensagens mais recentes do comprador, com até 2000 caracteres cada, e mostra só o texto e a data.
+- **Teste a acrescentar no Bitbrain:** `/post-purchase/v1/claims/{id}/messages` responde a lista sem `attachments`; com query, 403.
+
+Texto para colar na sessão do Claude Code do Bitbrain:
+```
+Pedido novo na rota /integracao/devolucoes/ml (contrato docs/integracao/bitbrain-rota-devolucoes.md, seção
+"(extra, 11/12) Pedido: mensagens da reclamação"): libere o caminho 15, GET /post-purchase/v1/claims/{id}/messages,
+sem query, só leitura. Em cada mensagem da lista, devolva só sender_role, receiver_role, message, date_created,
+message_date, status, stage e message_moderation (só com status); tire attachments e o resto. Acrescente o teste:
+a lista sai sem attachments; com query, 403.
+```
+
+### (extra, 14/12) Pedido: chat do pós-venda (caminho 16)
+**Pedido novo ao Bitbrain, ainda não liberado.** Hoje a rota responde 403 `{"erro": "caminho não permitido"}` para este caminho, e o sistema de devoluções trata isso como "ainda não disponível" (não para a sincronização, não gera erro nem alerta; o quadro mostra só a reclamação). Quando o caminho entrar na lista, passa a funcionar sem mudança no sistema de devoluções.
+
+| # | Caminho (sem a query) | Observação |
+|---|---|---|
+| 16 | `/messages/packs/{pack_id}/sellers/{seller}` | A query tem de ser **exatamente** `tag=post_sale` e `mark_as_read=false` (em qualquer ordem, cada um uma vez). Sem `mark_as_read=false`, ou com outro parâmetro: 403. `{seller}` igual ao da empresa. `{pack_id}` é número. |
+
+- **Para quê:** no caso real (RF-000013), o comprador contou o defeito ("a máquina do kit não funciona") só no chat da compra, antes de abrir a reclamação; o motivo da reclamação dizia "Chegou bem". O quadro "Motivo do cliente" (conferência e item da Retirada do Full) passa a mostrar também o que o cliente escreveu no chat do pós-venda, em grupo separado ("Chat do pós-venda").
+- **Só leitura, sem marcar como lida:** `mark_as_read=false` é **obrigatório**. Sem ele o ML marca as mensagens como lidas para a loja, e o atendimento perde o aviso de mensagem nova. Por isso a rota recusa (403) o caminho sem esse parâmetro. Nada é escrito no ML.
+- **`pack_id`:** é o `pack_id` do pedido (`/orders/{id}`, caminho 7, já devolve). Pedido sem pacote (`pack_id` nulo): o próprio número do pedido.
+- **Quando o sistema lê:** um GET por reclamação com devolução, na sincronização (junto das outras leituras), e uma vez quando o Operador ou o Gestor informa o pedido da etiqueta amarela no item da Retirada do Full (se ainda não foi lido). Nunca em lote.
+- **Campos usados:** de cada mensagem, quem escreveu (só as do comprador ficam), o texto e a data; a mensagem barrada pela moderação é pulada. O sistema guarda no máximo as 10 mais recentes do comprador, com até 2000 caracteres cada, e mostra só o texto e a data.
+- **Dados pessoais:** devolver só `messages`, e em cada mensagem **só** `from_role` e `to_role` (`buyer` ou `seller`, no lugar de `from.user_id` e `to.user_id`: é `seller` quando o `user_id` é o `{seller}` do caminho), `text`, `message_date.created`, `status` e `message_moderation` só com `status`. **Sem `message_attachments`**, sem `from`/`to` com os ids, sem `paging`, `conversation_status` nem o resto. No `text`, trocar e-mails e telefones por `[removido]`.
+- **Teste a acrescentar no Bitbrain:** o caminho com `tag=post_sale&mark_as_read=false` responde só os campos acima, sem anexos, sem ids e com e-mail e telefone trocados; sem `mark_as_read=false`, com `mark_as_read=true`, com outro parâmetro ou com outro `{seller}`: 403.
+
+Texto para colar na sessão do Claude Code do Bitbrain:
+```
+Pedido novo na rota /integracao/devolucoes/ml (contrato docs/integracao/bitbrain-rota-devolucoes.md, seção
+"(extra, 14/12) Pedido: chat do pós-venda (caminho 16)"): libere o caminho 16,
+GET /messages/packs/{pack_id}/sellers/{seller}?tag=post_sale&mark_as_read=false, só leitura.
+- {seller} tem de ser o seller_id da empresa; {pack_id} é número.
+- A query tem de ser exatamente tag=post_sale e mark_as_read=false (cada um uma vez, em qualquer ordem). Sem
+  mark_as_read=false, com mark_as_read=true ou com qualquer outro parâmetro: 403 {"erro": "caminho não permitido"}, sem
+  chamar o ML. mark_as_read=false é obrigatório: sem ele o ML marca as mensagens como lidas para a loja.
+- Resposta: só {"messages": [...]}. Em cada mensagem, devolva só from_role e to_role ("buyer" ou "seller": "seller"
+  quando o user_id é o {seller} do caminho), text, message_date.created, status e message_moderation (só com status).
+  Tire message_attachments, from, to (os user_id), paging, conversation_status e o resto. No text, troque e-mails e
+  telefones por "[removido]".
+- No registro, como nos outros caminhos: a empresa, o caminho sem a query e o código HTTP.
+Acrescente os testes: a resposta sai só com esses campos, sem anexos, sem user_id e com e-mail e telefone trocados;
+sem mark_as_read=false, com mark_as_read=true, com outro parâmetro ou com outro seller: 403.
+```
+
 ### Limites e registro
 - **Respeitar o ritmo do ML** como as outras rotinas do Bitbrain. O sistema de devoluções faz cerca de 1 busca por conta a cada 15 minutos e algumas leituras por devolução nova ou alterada.
 - **No registro** vão só a empresa, o caminho **sem a query** e o código HTTP. Nunca o corpo nem o token.

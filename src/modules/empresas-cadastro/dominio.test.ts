@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { validarDadosEmpresa, validarVinculos } from './dominio';
+import { MENSAGEM_CODIGO_SACOLA, validarDadosEmpresa, validarVinculos } from './dominio';
 
 describe('validarDadosEmpresa (Configurações › Empresas, E34)', () => {
   it('nome de 2 a 60 letras, sem espaços sobrando', () => {
-    expect(validarDadosEmpresa({ nome: '  Loja Azul  ' })).toEqual({ dados: { nome: 'Loja Azul', cnpj: null, contaBitbrain: null }, erros: [] });
+    expect(validarDadosEmpresa({ nome: '  Loja Azul  ' })).toEqual({ dados: { nome: 'Loja Azul', cnpj: null, contaBitbrain: null, codigoSacola: null }, erros: [] });
     expect(validarDadosEmpresa({ nome: 'A' }).erros).toEqual(['Nome: de 2 a 60 caracteres.']);
     expect(validarDadosEmpresa({ nome: 'x'.repeat(61) }).erros).toEqual(['Nome: de 2 a 60 caracteres.']);
   });
@@ -17,6 +17,16 @@ describe('validarDadosEmpresa (Configurações › Empresas, E34)', () => {
   it('conta do ML: vazio desliga', () => {
     expect(validarDadosEmpresa({ nome: 'Loja', contaBitbrain: ' megadino ' }).dados?.contaBitbrain).toBe('megadino');
     expect(validarDadosEmpresa({ nome: 'Loja', contaBitbrain: '' }).dados?.contaBitbrain).toBeNull();
+  });
+});
+
+describe('código da sacola do Full (extra, 11/12)', () => {
+  it('opcional, em maiúsculas; letras e números, até 12, sem espaço', () => {
+    expect(validarDadosEmpresa({ nome: 'Loja', codigoSacola: ' idms ' }).dados?.codigoSacola).toBe('IDMS');
+    expect(validarDadosEmpresa({ nome: 'Loja', codigoSacola: '' }).dados?.codigoSacola).toBeNull();
+    expect(validarDadosEmpresa({ nome: 'Loja', codigoSacola: 'ID MS' }).erros).toEqual([MENSAGEM_CODIGO_SACOLA]);
+    expect(validarDadosEmpresa({ nome: 'Loja', codigoSacola: 'X'.repeat(13) }).erros).toEqual([MENSAGEM_CODIGO_SACOLA]);
+    expect(validarDadosEmpresa({ nome: 'Loja', codigoSacola: 'JOÃO' }).erros).toEqual([MENSAGEM_CODIGO_SACOLA]);
   });
 });
 

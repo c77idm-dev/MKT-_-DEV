@@ -105,6 +105,18 @@ function CartaoPedidoNoML({ pedido, ocupado, aoCriar }: { pedido: PedidoNoML; oc
   );
 }
 
+/**
+ * (extra, 11/12) O atalho do Gestor para o "Mudar de empresa": abre o "Corrigir (Gestor)" desta página (o `<details id="corrigir">`)
+ * e leva o foco ao campo "Nova empresa".
+ */
+function abrirMudarEmpresa() {
+  const corrigir = document.getElementById('corrigir');
+  if (corrigir instanceof HTMLDetailsElement) corrigir.open = true;
+  const campo = document.getElementById('mudar-empresa-destino');
+  (campo ?? corrigir)?.scrollIntoView({ block: 'center' });
+  campo?.focus();
+}
+
 function LinksDevolucoes({ codigos }: { codigos: string[] }) {
   return (
     <span className="flex flex-wrap gap-x-4">
@@ -249,6 +261,17 @@ export function EtiquetaAmarela({
               <p className="font-bold">{resultado.titulo}</p>
               <p>{resultado.mensagem}</p>
               <LinksDevolucoes codigos={resultado.codigos} />
+            </div>
+          )}
+          {resultado?.tipo === 'outra_empresa_ml' && (
+            <div ref={avisoRef} tabIndex={-1} role="alert" data-testid="pedido-de-outra-empresa" className={`${ALERTA_ATENCAO} flex flex-col gap-2`}>
+              <p className="font-bold">{`Este pedido é da empresa ${resultado.dona}`}</p>
+              <p>{resultado.mensagem}</p>
+              {resultado.podeMudar && (
+                <button type="button" onClick={abrirMudarEmpresa} className={`${BOTAO_SECUNDARIO} min-h-11 w-full`}>
+                  Mudar a empresa desta retirada (Corrigir)
+                </button>
+              )}
             </div>
           )}
           {resultado?.tipo === 'erro' && (

@@ -1,0 +1,58 @@
+{
+  "paging": { "limit": 10, "offset": 0, "total": 4 },
+  "conversation_status": { "path": "/packs/2000008003035430", "status": "active", "substatus": null, "status_date": "2026-11-16T12:00:00.000-03:00" },
+  "messages": [
+    {
+      "id": "0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e",
+      "site_id": "MLB",
+      "client_id": 123456,
+      "from": { "user_id": 987654321 },
+      "to": { "user_id": 123456789 },
+      "status": "available",
+      "subject": null,
+      "text": "Oi, a máquina chegou mas não liga. Testei em duas tomadas.",
+      "message_date": { "received": "2026-11-16T10:00:00.000-03:00", "available": "2026-11-16T10:00:00.000-03:00", "notified": "2026-11-16T10:00:01.000-03:00", "created": "2026-11-16T10:00:00.000-03:00", "read": null },
+      "message_moderation": { "status": "clean", "reason": null, "source": "online", "moderation_date": "2026-11-16T10:00:00.000-03:00" },
+      "message_attachments": []
+    },
+    {
+      "id": "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f",
+      "site_id": "MLB",
+      "client_id": 123456,
+      "from": { "user_id": 123456789 },
+      "to": { "user_id": 987654321 },
+      "status": "available",
+      "subject": null,
+      "text": "Olá! Pode mandar uma foto da máquina ligada na tomada?",
+      "message_date": { "received": "2026-11-16T11:00:00.000-03:00", "available": "2026-11-16T11:00:00.000-03:00", "notified": "2026-11-16T11:00:01.000-03:00", "created": "2026-11-16T11:00:00.000-03:00", "read": "2026-11-16T11:30:00.000-03:00" },
+      "message_moderation": { "status": "clean", "reason": null, "source": "online", "moderation_date": "2026-11-16T11:00:00.000-03:00" },
+      "message_attachments": []
+    },
+    {
+      "id": "2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a",
+      "site_id": "MLB",
+      "client_id": 123456,
+      "from": { "user_id": 987654321 },
+      "to": { "user_id": 123456789 },
+      "status": "available",
+      "subject": null,
+      "text": "Segue a foto. Meu telefone é 11 99999-0000.",
+      "message_date": { "received": "2026-11-16T12:00:00.000-03:00", "available": "2026-11-16T12:00:00.000-03:00", "notified": "2026-11-16T12:00:01.000-03:00", "created": "2026-11-16T12:00:00.000-03:00", "read": null },
+      "message_moderation": { "status": "clean", "reason": null, "source": "online", "moderation_date": "2026-11-16T12:00:00.000-03:00" },
+      "message_attachments": [{ "filename": "987654321_foto.jpg", "original_filename": "foto.jpg", "size": 120000, "type": "image/jpeg" }]
+    },
+    {
+      "id": "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b",
+      "site_id": "MLB",
+      "client_id": 123456,
+      "from": { "user_id": 987654321 },
+      "to": { "user_id": 123456789 },
+      "status": "moderated",
+      "subject": null,
+      "text": "Mensagem barrada pela moderação.",
+      "message_date": { "received": "2026-11-16T12:05:00.000-03:00", "available": null, "notified": null, "created": "2026-11-16T12:05:00.000-03:00", "read": null },
+      "message_moderation": { "status": "rejected", "reason": "out_of_place_language", "source": "online", "moderation_date": "2026-11-16T12:05:00.000-03:00" },
+      "message_attachments": []
+    }
+  ]
+}

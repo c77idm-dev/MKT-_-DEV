@@ -244,9 +244,11 @@ describe('consultarPlanilha (E33)', () => {
     });
     const concl = await criarDevolucaoTeste(db, operador, { canal: 'AMAZON' });
     const cancel = await criarDevolucaoTeste(db, operador, { canal: 'AMAZON' });
+    const extrav = await criarDevolucaoTeste(db, operador, { canal: 'SHOPEE' });
     await db.update(devolucoes).set({ status: 'EM_CONFERENCIA' }).where(eq(devolucoes.id, andamento.id));
     await db.update(devolucoes).set({ status: 'CONCLUIDA' }).where(eq(devolucoes.id, concl.id));
     await db.update(devolucoes).set({ status: 'CANCELADA' }).where(eq(devolucoes.id, cancel.id));
+    await db.update(devolucoes).set({ status: 'EXTRAVIADA' }).where(eq(devolucoes.id, extrav.id));
     const rfAberta = await criarRetiradaTeste(db, operador, {
       itens: [{ eanLido: '1', quantidade: 1 }],
     });
@@ -259,10 +261,14 @@ describe('consultarPlanilha (E33)', () => {
     expect(todos.contagem).toEqual({
       PENDENTES: 1,
       EM_ANDAMENTO: 2,
-      CONCLUIDAS: 3,
-      total: 6,
+      CONCLUIDAS: 2,
+      CANCELADAS: 2,
+      total: 7,
     });
-    expect(todos.contagem.PENDENTES + todos.contagem.EM_ANDAMENTO + todos.contagem.CONCLUIDAS).toBe(todos.contagem.total);
+    // O Total continua somando tudo.
+    expect(todos.contagem.PENDENTES + todos.contagem.EM_ANDAMENTO + todos.contagem.CONCLUIDAS + todos.contagem.CANCELADAS).toBe(
+      todos.contagem.total,
+    );
 
     const emAndamento = await consultar({ grupo: 'andamento' });
     expect(emAndamento.total).toBe(2);
@@ -271,12 +277,17 @@ describe('consultarPlanilha (E33)', () => {
     expect(emAndamento.contagem).toEqual({
       PENDENTES: 1,
       EM_ANDAMENTO: 2,
-      CONCLUIDAS: 3,
-      total: 6,
+      CONCLUIDAS: 2,
+      CANCELADAS: 2,
+      total: 7,
     });
 
+    // (extra, 11/12) "Concluídas" é só o que terminou de verdade; canceladas e extraviadas têm o cartão delas.
     const concluidas = await consultar({ grupo: 'concluidas' });
-    expect(concluidas.linhas.map((l) => l.codigo).sort()).toEqual([concl.codigo, cancel.codigo, rfConf.codigo].sort());
+    expect(concluidas.linhas.map((l) => l.codigo).sort()).toEqual([concl.codigo, rfConf.codigo].sort());
+    const canceladas = await consultar({ grupo: 'canceladas' });
+    expect(canceladas.total).toBe(2);
+    expect(canceladas.linhas.map((l) => l.codigo).sort()).toEqual([cancel.codigo, extrav.codigo].sort());
     expect(pend.codigo).toBeTruthy();
 
     // Os outros filtros mudam os cartões.
@@ -284,7 +295,8 @@ describe('consultarPlanilha (E33)', () => {
     expect(soAmazon.contagem).toEqual({
       PENDENTES: 0,
       EM_ANDAMENTO: 0,
-      CONCLUIDAS: 2,
+      CONCLUIDAS: 1,
+      CANCELADAS: 1,
       total: 2,
     });
   });
@@ -333,6 +345,7 @@ describe('consultarPlanilha (E33)', () => {
       PENDENTES: 0,
       EM_ANDAMENTO: 0,
       CONCLUIDAS: 0,
+      CANCELADAS: 0,
       total: 0,
     });
   });

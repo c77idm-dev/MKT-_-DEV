@@ -1,6 +1,7 @@
 import { FormularioDecisaoRetirada } from '@/components/analise/FormularioDecisaoRetirada';
 import { GaleriaAnalise, Miniatura } from '@/components/analise/GaleriaAnalise';
 import { Selo } from '@/components/Selo';
+import { MotivoDoItemRetirada } from '@/components/retiradas/MotivoDoItemRetirada';
 import { CARTAO } from '@/components/estilos';
 import { obterDb } from '@/db';
 import { formatarDataHora } from '@/lib/formatar';
@@ -11,12 +12,14 @@ import { usuarioAtual } from '@/modules/auth/servidor';
 import { ROTULO_DESTINO, ROTULO_MOTIVO } from '@/modules/devolucoes/dominio';
 import type { TomSelo } from '@/modules/devolucoes/selos';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
+import { ROTULO_SITUACAO_PROCESSAMENTO } from '@/modules/midia/dominio';
 import { FLUXO_RETIRADA_E35 } from '@/modules/retiradas/dominio';
+import { motivosDosItensDaRetirada, type MotivoDoItem } from '@/modules/retiradas/motivo-do-pedido';
 import { confirmarDecisaoRetiradaAcao, decidirRetiradaAcao, pedirCorrecaoRetiradaAcao } from '../../../analise/acoes-retirada';
 
 /**
  * (extra, E35) A análise do Gestor da retirada do fluxo 2, no detalhe da retirada e no painel de `/fluxo/analise?codigo=RF-…`
- * (plano §5 e §9.2): a foto da etiqueta, as 12 fotos de cada item, "Sem defeito", a decisão por item ("Todos para o Estoque
+ * (plano §5 e §9.2): a foto da etiqueta, as 12 fotos e (extra, 11/12) o Vídeo de Prova de cada item, (extra, 14/12) o "Motivo do cliente" do item com o pedido da etiqueta amarela, "Sem defeito", a decisão por item ("Todos para o Estoque
  * Bom/Problema", "Ajustar por item", observação), "Pedir correção" e "Manter a decisão". Botões só para `analisar_devolucoes`;
  * o Fiscal vê sem botões. Só aparece depois do primeiro envio ao Gestor.
  */
@@ -24,7 +27,24 @@ export type PropsSecaoAnaliseRetirada = { retiradaId: string; codigo: string };
 
 const TOM_DA_DECISAO: Record<ResumoDecisao, TomSelo> = { BOM: 'bom', PROBLEMA: 'erro', MISTA: 'atencao' };
 
-function Item({ i }: { i: ItemAnaliseRetirada }) {
+/** (extra, 11/12) O Vídeo de Prova do item: o player quando pronto; senão, a situação (ou "Sem vídeo"). */
+function VideoDoItem({ i }: { i: ItemAnaliseRetirada }) {
+  const v = i.video;
+  return (
+    <div className="flex flex-col gap-1.5" data-testid={`video-analise-${i.id}`}>
+      <h4 className="text-[13px] font-semibold">{v.rotulo}</h4>
+      {v.url ? (
+        <video controls preload="metadata" src={v.url} aria-label={`${v.rotulo} do ${i.rotulo}`} className="aspect-video w-full rounded-lg bg-black sm:max-w-md" />
+      ) : (
+        <p className="rounded-lg border border-dashed border-borda-forte bg-fundo px-3 py-2 text-[13px] text-texto-2">
+          {v.situacao ? ROTULO_SITUACAO_PROCESSAMENTO[v.situacao] : 'Sem vídeo'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Item({ i, motivo }: { i: ItemAnaliseRetirada; motivo?: MotivoDoItem }) {
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-borda p-2.5" data-testid={`item-analise-${i.id}`}>
       <div className="flex flex-col gap-0.5 text-sm">
@@ -47,8 +67,17 @@ function Item({ i }: { i: ItemAnaliseRetirada }) {
           </span>
         )}
         {i.observacao && <span className="text-[13px] [overflow-wrap:anywhere]">Obs. do Operador: {i.observacao}</span>}
+        {/* (extra, 14/12) O pedido da etiqueta amarela que o Operador informou. */}
+        {motivo && (
+          <span className="text-[13px] [overflow-wrap:anywhere]">
+            Pedido da etiqueta amarela: <span className="font-mono font-semibold">{motivo.pedido}</span>
+          </span>
+        )}
       </div>
+      {/* (extra, 14/12) O que o cliente reclamou (a reclamação do pedido), como na conferência. */}
+      {motivo && <MotivoDoItemRetirada motivo={motivo} idItem={`analise-${i.id}`} />}
       <GaleriaAnalise fotos={i.fotos} guardado={null} rotulo={`Fotos do ${i.rotulo}`} exigidas={i.fotosExigidas} />
+      <VideoDoItem i={i} />
     </li>
   );
 }
@@ -57,8 +86,10 @@ export async function SecaoAnaliseRetirada({ retiradaId }: PropsSecaoAnaliseReti
   const usuario = await usuarioAtual();
   if (!usuario) return null;
   let d: DetalheAnaliseRetirada;
+  let motivos: Record<string, MotivoDoItem>;
   try {
     d = await detalheDaAnaliseRetirada(obterDb(), usuario, retiradaId);
+    motivos = d.fluxoVersao === FLUXO_RETIRADA_E35 ? await motivosDosItensDaRetirada(obterDb(), usuario, retiradaId) : {};
   } catch (erro) {
     if (erro instanceof ErroEmpresa) return null;
     throw erro;
@@ -120,7 +151,7 @@ export async function SecaoAnaliseRetirada({ retiradaId }: PropsSecaoAnaliseReti
         <h3 className="text-[13px] font-semibold">Itens e fotos</h3>
         <ol className="flex flex-col gap-3">
           {d.itens.map((i) => (
-            <Item key={i.id} i={i} />
+            <Item key={i.id} i={i} motivo={motivos[i.id]} />
           ))}
         </ol>
       </div>

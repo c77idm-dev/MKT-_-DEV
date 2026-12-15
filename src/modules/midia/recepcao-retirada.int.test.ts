@@ -20,13 +20,15 @@ vi.mock('@/modules/retiradas/fotos', () => ({ autorizarEnvioRetiradaV2: vi.fn(as
 vi.mock('@/modules/retiradas/dados-versao', () => ({ aoMudarRetirada: vi.fn(async () => undefined) }));
 
 const { db, sql } = criarDbTeste();
+let fila: FilaMemoria;
 let empresa: string;
 let operador: UsuarioSessao;
 let deOutraEmpresa: UsuarioSessao;
 
 beforeEach(async () => {
   await limparTabelas(sql);
-  definirFilaParaTestes(new FilaMemoria());
+  fila = new FilaMemoria();
+  definirFilaParaTestes(fila);
   vi.mocked(autorizarEnvioRetiradaV2).mockClear();
   vi.mocked(aoMudarRetirada).mockClear();
   empresa = await empresaPadraoTeste(db);
@@ -57,6 +59,15 @@ describe('despachante do upload da retirada: fluxo 1 (o de hoje)', () => {
     }
   });
 
+  it('(extra, 11/12) o Vídeo de Prova continua recusado no fluxo 1, com a mensagem de hoje (400)', async () => {
+    const r = await criarRetiradaTeste(db, operador, { itens: [{ descricao: 'Item', quantidade: 1 }] });
+    for (const extra of [{ tipo: 'VIDEO_PROVA' as const, tipoConteudo: 'video/mp4' }]) {
+      const e = await recusa(autorizarEnvio(db, meta(r.id, extra), 1000, operador));
+      expect(e).toMatchObject({ status: 400, message: 'Na retirada do Full só vão a foto da etiqueta e a foto de cada item.' });
+    }
+    expect(autorizarEnvioRetiradaV2).not.toHaveBeenCalled();
+  });
+
   it('retirada de outra empresa = 404 igual à inexistente (D18)', async () => {
     const r = await criarRetiradaTeste(db, operador, { itens: [] });
     const fora = await recusa(autorizarEnvio(db, meta(r.id), 1000, deOutraEmpresa));
@@ -83,11 +94,19 @@ describe('despachante do upload da retirada: fluxo 2', () => {
     expect(vi.mocked(autorizarEnvioRetiradaV2).mock.calls[0][1]).toMatchObject({ retiradaId: r.id, tipo: 'PROD_FRENTE', itemId: r.itens[0] });
   });
 
-  it('fora da lista fechada do fluxo 2: Foto 3 antiga, vídeo, EXTRA e Foto 2 recusados com 409, sem chegar ao autorizador', async () => {
+  it('(extra, 11/12) o Vídeo de Prova com item vai ao autorizador v2; sem item é recusado (400)', async () => {
+    const r = await criarRetiradaV2(db, operador);
+    await autorizarEnvio(db, meta(r.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4', itemId: r.itens[0] }), 1000, operador);
+    expect(vi.mocked(autorizarEnvioRetiradaV2).mock.calls[0][1]).toMatchObject({ retiradaId: r.id, tipo: 'VIDEO_PROVA', itemId: r.itens[0] });
+    const semItem = await recusa(autorizarEnvio(db, meta(r.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4' }), 1000, operador));
+    expect(semItem).toMatchObject({ status: 400 });
+    expect(autorizarEnvioRetiradaV2).toHaveBeenCalledTimes(1);
+  });
+
+  it('fora da lista fechada do fluxo 2: Foto 3 antiga, EXTRA e Foto 2 recusados com 409, sem chegar ao autorizador', async () => {
     const r = await criarRetiradaV2(db, operador);
     for (const extra of [
       { tipo: 'FOTO_3_PRODUTO' as const, itemId: r.itens[0] },
-      { tipo: 'VIDEO_PROVA' as const, tipoConteudo: 'video/mp4' },
       { tipo: 'EXTRA' as const, itemId: r.itens[0] },
       { tipo: 'FOTO_2_EMBALAGEM' as const },
     ]) {
@@ -129,6 +148,26 @@ describe('despachante do upload da retirada: fluxo 2', () => {
     // Refazer a mesma vaga (retirada, tipo, item) apaga a anterior.
     await enviar({ tipo: 'PROD_VERSO', itemId: r.itens[1] });
     expect(await db.select().from(evidencias).where(eq(evidencias.itemRetiradaId, r.itens[1]))).toHaveLength(1);
+  });
+
+  it('(extra, 11/12) registrar o Vídeo de Prova do item: vai para item_retirada_id, conta como edição e entra na fila de conversão do vídeo', async () => {
+    const r = await criarRetiradaV2(db, operador);
+    const enviar = () =>
+      registrarRecebida(db, {
+        meta: meta(r.id, { tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4', nome: 'video.mp4', itemId: r.itens[0] }),
+        caminhoTemporario: `/tmp/${randomUUID()}`,
+        tamanho: 5_000_000,
+        sha256: 'c'.repeat(64),
+        usuario: operador,
+      });
+    const { evidenciaId } = await enviar();
+    const [e] = await db.select().from(evidencias).where(eq(evidencias.id, evidenciaId));
+    expect(e).toMatchObject({ retiradaId: r.id, itemRetiradaId: r.itens[0], devolucaoId: null, tipo: 'VIDEO_PROVA', tipoConteudo: 'video/mp4' });
+    expect(vi.mocked(aoMudarRetirada).mock.calls.map((c) => c[3].campo)).toEqual([`foto:VIDEO_PROVA:item ${r.itens[0]}`]);
+    expect(fila.enviadas.map((f) => [f.nome, f.dados])).toEqual([['midia.transcodificar', { evidenciaId }]]);
+    // Gravar de novo substitui o vídeo do mesmo item (um por item).
+    await enviar();
+    expect(await db.select().from(evidencias).where(eq(evidencias.itemRetiradaId, r.itens[0]))).toHaveLength(1);
   });
 
   it('registrar na retirada v1 não chama aoMudarRetirada', async () => {

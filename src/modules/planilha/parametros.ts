@@ -34,9 +34,20 @@ export type ParametrosPlanilha = {
   porPagina: PorPagina;
 };
 
-export type Visao = 'planilha' | 'quadro';
-export function lerVisao(parametros: ParametrosBusca): Visao {
-  return primeiroValor(parametros.visao) === 'quadro' ? 'quadro' : 'planilha';
+/**
+ * (extra, pedido do Nathan em 11/12/2026) A escolha "Quadro | Planilha" saiu: o Fluxo mostra só a Planilha no computador.
+ * Um endereço antigo com `?visao=` (o `/fluxo?visao=quadro` salvo ou compartilhado) vai para o mesmo endereço sem ele,
+ * com os outros filtros intactos. Devolve null quando não há `visao` na URL.
+ */
+export function urlSemVisao(parametros: ParametrosBusca): string | null {
+  if (parametros.visao === undefined) return null;
+  const url = new URLSearchParams();
+  for (const [chave, valor] of Object.entries(parametros)) {
+    if (chave === 'visao' || valor === undefined) continue;
+    for (const v of Array.isArray(valor) ? valor : [valor]) url.append(chave, v);
+  }
+  const texto = url.toString();
+  return texto ? `/fluxo?${texto}` : '/fluxo';
 }
 
 function dataValida(texto: string): string | undefined {

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { contasBitbrain, contasMarketplace, contestacoesCanal, devolucoes, notificacoesRecebidas, reclamacoesMl } from '@/db/schema';
+import { contasBitbrain, contasMarketplace, contestacoesCanal, devolucoes, eanRepetidoCatalogo, empresas, importacoesCatalogoMl, notificacoesRecebidas, produtoAnuncio, produtos, reclamacoesMl } from '@/db/schema';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
 import { criarDevolucaoTeste, criarUsuarioTeste } from '../../../tests/helpers/fabricas';
 
@@ -95,5 +95,52 @@ describe('tabelas do Mercado Livre (contrato §4.2)', () => {
     await db.insert(notificacoesRecebidas).values({ canal: 'mercado_livre', payload: {}, referenciaExterna: '5000000001' });
     const [aviso] = await db.select().from(notificacoesRecebidas);
     expect(aviso.referenciaExterna).toBe('5000000001');
+  });
+});
+
+describe('tabelas do catálogo do ML por empresa (extra, migração 0032)', () => {
+  async function empresaETestes() {
+    const [empresa] = await db.insert(empresas).values({ nome: 'Loja do Catálogo' }).returning();
+    const [outra] = await db.insert(empresas).values({ nome: 'Outra Loja' }).returning();
+    const [produto] = await db.insert(produtos).values({ sku: 'CAT-1', descricao: 'Produto' }).returning();
+    return { empresa, outra, produto };
+  }
+  const agora = new Date('2026-12-11T12:00:00Z');
+
+  it('produto_anuncio: recusa o mesmo (empresa, anúncio, variação), aceita o anúncio em outra empresa e recusa status fora do enum', async () => {
+    const { empresa, outra, produto } = await empresaETestes();
+    const base = { produtoId: produto.id, empresaId: empresa.id, mlItemId: 'MLB1', statusMl: 'active', lidoEm: agora };
+    const [l] = await db.insert(produtoAnuncio).values(base).returning();
+    expect(l).toMatchObject({ variacaoId: '', ausenteDesde: null });
+    const repetida = await db.insert(produtoAnuncio).values(base).catch((e: unknown) => e);
+    expect(restricao(repetida)).toBe('produto_anuncio_uq');
+    await db.insert(produtoAnuncio).values({ ...base, variacaoId: '10' });
+    await db.insert(produtoAnuncio).values({ ...base, empresaId: outra.id });
+    const ruim = await db.insert(produtoAnuncio).values({ ...base, mlItemId: 'MLB2', statusMl: 'closed' }).catch((e: unknown) => e);
+    expect(restricao(ruim)).toBe('produto_anuncio_status_ml');
+  });
+
+  it('apagar o produto apaga as ligações; empresa com ligação não se apaga', async () => {
+    const { empresa, produto } = await empresaETestes();
+    await db.insert(produtoAnuncio).values({ produtoId: produto.id, empresaId: empresa.id, mlItemId: 'MLB1', statusMl: 'paused', lidoEm: agora });
+    const empresaApagada = await db.delete(empresas).where(eq(empresas.id, empresa.id)).catch((e: unknown) => e);
+    expect(empresaApagada).toBeInstanceOf(Error);
+    await db.delete(produtos).where(eq(produtos.id, produto.id));
+    expect(await db.select().from(produtoAnuncio)).toEqual([]);
+  });
+
+  it('ean_repetido_catalogo: único por (empresa, SKU, SKU dono, EAN)', async () => {
+    const { empresa } = await empresaETestes();
+    const v = { empresaId: empresa.id, sku: 'B', skuDono: 'A', ean: '7891234567895', titulo: 'Kit', tituloDono: 'Unidade', vistoEm: agora };
+    await db.insert(eanRepetidoCatalogo).values(v);
+    expect(restricao(await db.insert(eanRepetidoCatalogo).values(v).catch((e: unknown) => e))).toBe('ean_repetido_catalogo_uq');
+  });
+
+  it('importacoes_catalogo_ml: grava, lê e recusa situação fora do enum', async () => {
+    await db.insert(importacoesCatalogoMl).values({ conta: 'megadino', situacao: 'NA_FILA', pedidaEm: agora });
+    const [l] = await db.select().from(importacoesCatalogoMl).where(eq(importacoesCatalogoMl.conta, 'megadino'));
+    expect(l).toMatchObject({ situacao: 'NA_FILA', total: null, lidos: 0, semEanRepetido: 0, ausentes: 0 });
+    const ruim = await db.insert(importacoesCatalogoMl).values({ conta: 'x', situacao: 'NADA' as 'ERRO', pedidaEm: agora }).catch((e: unknown) => e);
+    expect(ruim).toBeInstanceOf(Error);
   });
 });

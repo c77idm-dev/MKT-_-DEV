@@ -103,7 +103,7 @@ code { font-family: var(--mono); font-size: 13px; }
   <section aria-labelledby="t-caminho">
     <span class="rotulo">Como funciona</span>
     <h2 id="t-caminho">O caminho de uma devolução</h2>
-    <p class="sub">Toda devolução passa por 5 etapas, na mesma ordem. No celular, você escolhe a etapa no topo do Fluxo; no computador, as 5 aparecem lado a lado.</p>
+    <p class="sub">Toda devolução passa por 5 etapas, na mesma ordem. No celular, você escolhe a etapa no topo do Fluxo. No computador, o Fluxo mostra a Planilha: devoluções e retiradas do Full numa lista só, com filtro por etapa.</p>
     <ol class="trilha">
       <li><span class="num">1</span><div><h3>Pedidos Pendentes de Chegada</h3><p>A devolução foi cadastrada (à mão, por planilha ou pelo Mercado Livre) e o pacote ainda está a caminho.</p></div></li>
       <li><span class="num">2</span><div><h3>Pedidos Chegados - Aguardando Conferência</h3><p>O pacote chegou na bancada e foi bipado no Recebimento.</p></div></li>
@@ -154,7 +154,7 @@ code { font-family: var(--mono); font-size: 13px; }
     <div class="painel" role="tabpanel" id="p-cadastrar" aria-labelledby="a-cadastrar" hidden>
       <h3>Cadastrar uma devolução</h3><p class="quem">Operador e Gestor</p>
       <ol class="passos">
-        <li>No Fluxo, abra a etapa 1 e toque em <b class="btn">Nova devolução</b>.</li>
+        <li>No Fluxo, toque em <b class="btn">Nova devolução</b> (no computador, o botão fica no topo; no celular, no menu <b class="btn">O que você quer fazer?</b>).</li>
         <li>Preencha canal, pedido, rastreio e os produtos (pelo SKU do cadastro).</li>
         <li>Salve: ela nasce com um código como <code>DEV-000001</code> e fica em "Pendentes de Chegada".</li>
         <li>Para muitas de uma vez, use <b class="btn">Importar planilha</b> na mesma etapa. A planilha também pode trazer o "Motivo do cliente".</li>
@@ -168,10 +168,10 @@ code { font-family: var(--mono); font-size: 13px; }
         <li>Abra <b class="btn">Recebimento</b>.</li>
         <li>Toque em ler o código e aponte a câmera para a etiqueta de rastreio (ou digite o código).</li>
         <li>Achou: aparece "Chegada registrada" e a devolução vai para a etapa 2.</li>
-        <li>Não achou ("Rastreio não encontrado"): escolha
+        <li>Não achou: aparece "De onde veio este pacote?". Escolha
           <ul>
-            <li><b class="btn">Registrar pacote não identificado</b>: é devolução, mas sem cadastro. Tire a Foto 1 e a Foto 2; o Gestor identifica depois.</li>
-            <li><b class="btn">É retirada do Full (não é devolução)</b>: veja a aba "Retirada do Full".</li>
+            <li><b class="btn">Devolução de cliente</b>: escolha o marketplace; se não souber, toque em <b class="btn">Não sei</b> e o pacote fica como não identificado (Foto 1 e Foto 2; o Gestor identifica depois).</li>
+            <li><b class="btn">É retirada do Full</b>: é uma Retirada do Full; veja a aba "Retirada do Full".</li>
           </ul>
         </li>
       </ol>
@@ -181,6 +181,7 @@ code { font-family: var(--mono); font-size: 13px; }
       <h3>Conferir no celular</h3><p class="quem">Operador e Gestor</p>
       <ol class="passos">
         <li>Abra a devolução (etapa 2) e toque em <b class="btn">Iniciar conferência</b>. Ela fica presa com você até concluir ou desistir.</li>
+        <li>Leia o quadro <strong>Motivo do cliente</strong> no topo da tela (extra): o motivo da reclamação no Mercado Livre e, se for outro, o motivo anotado na devolução. Quando o ML trouxer, toque em <b class="btn">O que o cliente disse</b> para ler o que o comprador escreveu na reclamação; cada mensagem diz quem escreveu, "Cliente" ou "Mediação do ML" (a mediação do ML costuma repetir a queixa do cliente). Em <b class="btn">Chat do pós-venda</b> fica o que o cliente escreveu na conversa da compra (extra, 14/12). Teste o produto pelo que o cliente reclamou. Sem nada: "O cliente não informou o motivo." Vale no fluxo antigo e no novo.</li>
         <li><strong>Pacote:</strong> Foto 1 (etiqueta e declaração de conteúdo) e Foto 2 (embalagem por fora).</li>
         <li><strong>Cada unidade:</strong> Foto 3 (produto fora da caixa) e Foto 4 (código de barras, nº de série e lote). Leia o código de barras: se o produto não for o esperado, o sistema avisa.</li>
         <li>Preencha Nº de série (S/N), lote e validade quando houver.</li>
@@ -196,7 +197,7 @@ code { font-family: var(--mono); font-size: 13px; }
     <div class="painel" role="tabpanel" id="p-bom" aria-labelledby="a-bom" hidden>
       <h3>Estoque Bom: o que volta ao armazém</h3><p class="quem">Todos veem</p>
       <ol class="passos">
-        <li>No Fluxo, etapa 4, toque em <b class="btn">Planilha Volta ao armazém</b> (ou abra pelo Painel).</li>
+        <li>No Fluxo, abra o menu <b class="btn">O que você quer fazer?</b> e toque em <b class="btn">Planilha Volta ao armazém</b>. Para ver as duas listas da etapa 4 (Estoque Bom e Estoque Problema) no computador: o Fiscal toca em <b class="btn">Destinação Fiscal e Estoque</b> no mesmo menu; o Gestor abre o cartão <b class="btn">Destinação Fiscal e Estoque</b> em Configurações.</li>
         <li>Escolha o período: <b class="btn">Hoje</b>, <b class="btn">Últimos 7 dias</b>, <b class="btn">Este mês</b> ou as datas "De" e "Até".</li>
         <li>Confira os cartões: produto, quantidade, de onde veio (<code>DEV-…</code> ou <code>RF-…</code>) e a situação.</li>
         <li>Toque em <b class="btn">Baixar planilha</b> e use o arquivo para lançar a entrada no AnyMarket e no ERP.</li>
@@ -215,22 +216,35 @@ code { font-family: var(--mono); font-size: 13px; }
     </div>
 
     <div class="painel" role="tabpanel" id="p-full" aria-labelledby="a-full" hidden>
-      <h3>Retirada do Full (não é devolução)</h3><p class="quem">Operador e Gestor fazem; todos veem</p>
+      <h3>Retirada do Full</h3><p class="quem">Operador e Gestor fazem; todos veem</p>
       <ol class="passos">
-        <li>É mercadoria nossa voltando do armazém do Mercado Livre. No Recebimento, bipe a etiqueta; se aparecer "Rastreio não encontrado", toque em <b class="btn">É retirada do Full (não é devolução)</b>. Também dá para abrir direto pelo atalho <b class="btn">Retirada do Full</b> no Recebimento.</li>
-        <li>Abre uma retirada com um código como <code>RF-000001</code> e o aviso "Isto não é devolução".</li>
+        <li>São produtos voltando do armazém do Mercado Livre. Podem incluir devoluções de clientes que tinham ido para o Full, mas não têm reclamação nem NF de devolução. Ao receber, bipe a etiqueta; em "De onde veio este pacote?", toque em <b class="btn">É retirada do Full</b>.</li>
+        <li><strong>De qual empresa é esta sacola? (extra, 11/12)</strong> Antes de abrir, o sistema pergunta a empresa da retirada (a empresa do topo da tela não vale aqui). Dois jeitos:
+          <ul>
+            <li><b class="btn">Tem etiqueta amarela</b>: pegue um produto da sacola com a etiqueta amarela do ML e digite (ou leia) o <strong>ID do pedido</strong>, o número que começa com 2000 (ex.: 2000019276477104). Toque em <b class="btn">Procurar a empresa</b>: o sistema procura o pedido nas contas do Mercado Livre das empresas que você acessa e mostra <strong>Empresa: …</strong>. O QR code da etiqueta é o número do triage (começa com 1000) e não serve. Se o pedido não for de nenhuma empresa sua, ou o Mercado Livre não responder, escolha pelo código da sacola.</li>
+            <li><b class="btn">Sem etiqueta amarela</b>: toque no <strong>código escrito à mão na sacola</strong> (ex.: ISTIJO, IDMS, JK, POBE). A sacola sem código: <b class="btn">Sem código escrito</b>. Sem nenhum código cadastrado, a tela mostra a lista das empresas.</li>
+          </ul>
+          Confira a <strong>Empresa</strong> em destaque e toque em <b class="btn">Abrir retirada na …</b>. Quem trabalha numa empresa só já vê ela escolhida.</li>
+        <li>Abre uma retirada com um código como <code>RF-000001</code> e o aviso "Retirada do Full: produtos voltando do armazém do Mercado Livre (pode incluir devoluções de clientes). Não tem reclamação nem NF de devolução. Bipe os itens, fotografe, grave o vídeo e envie para o Gestor analisar."</li>
         <li>Tire a <strong>Foto da etiqueta</strong>.</li>
         <li>Bipe cada produto (<b class="btn">Ler código de barras</b>, ou digite o EAN e toque em <b class="btn">Somar</b>). Produto fora do cadastro pede uma descrição curta.</li>
-        <li>Ajuste as quantidades com − e +, e toque em <b class="btn">Concluir retirada</b>. Guarde os produtos no estoque.</li>
+        <li>Ajuste as quantidades com − e +. Em cada item, toque em <b class="btn">Fotografar</b>: tire as 12 fotos e, no quadro <strong>Vídeo de Prova</strong> logo abaixo, grave o vídeo do item (contínuo, sem cortes, mostrando o teste de funcionamento ou o defeito; 1080p, até 2 minutos, no máximo 300 MB). Com "Vídeo de Prova obrigatório: Sempre" (Configurações › Conferência e mídias), cada item precisa do seu vídeo; o cartão do item mostra "Vídeo de Prova: falta" até ele subir. (extra)</li>
+        <li><strong>Motivo do cliente no item (extra, 14/12):</strong> se o produto tem a etiqueta amarela, toque em <b class="btn">Tem etiqueta amarela? Informar o pedido</b> no item, leia ou digite o ID do pedido (começa com 2000) e toque em <b class="btn">Salvar pedido</b>: o item mostra o que o cliente reclamou. "Reclamação ainda não encontrada" quer dizer que o sistema ainda não achou a reclamação desse pedido. Depois que a retirada sai de Aberta, só o Gestor muda o pedido: em <b class="btn">Corrigir (Gestor) (extra)</b> › <strong>Pedido da etiqueta amarela dos itens</strong>, digite o pedido do item e toque em <b class="btn">Salvar pedido</b> (vale em qualquer situação, até na Conferida).</li>
+        <li>Toque em <b class="btn">Enviar para o Gestor analisar</b>. Se faltar alguma foto ou vídeo, a lista embaixo diz qual item. O Gestor vê as fotos e o vídeo de cada item antes de decidir. Depois que o Gestor decidir, guarde os produtos no estoque.</li>
         <li>Todas as retiradas ficam na lista <b class="btn">Retiradas do Full</b>, e os itens entram na planilha do Estoque Bom.</li>
+        <li><strong>Etiqueta amarela de outra empresa (extra, 11/12):</strong> dentro da retirada, se o pedido da etiqueta amarela for de outra empresa que você acessa, a tela diz "O pedido … é da empresa X, não da Y. Peça ao Gestor para mudar a empresa desta retirada (Corrigir › Mudar de empresa)". O Gestor tem o botão <b class="btn">Mudar a empresa desta retirada (Corrigir)</b>, que abre o Corrigir no "Mudar de empresa".</li>
+        <li>A empresa da retirada aparece no topo da tela e nos cartões da lista, com o código da sacola: "Empresa: GENERAL · sacola IDMS" (extra, 11/12).</li>
+        <li><strong>Código da sacola (Gestor, extra, 11/12):</strong> em Configurações › Empresas, cada empresa tem o campo <b class="btn">Código da sacola do Full (opcional)</b>: o código que o armazém escreve à mão na sacola (letras e números, até 12; o sistema grava em maiúsculas). Um código é de uma empresa só. Toque em <b class="btn">Salvar …</b>.</li>
+        <li><strong>Correção do Gestor:</strong> no fim da tela da retirada, em <b class="btn">Corrigir (Gestor) (extra)</b>, o Gestor reabre a retirada, troca o destino de um item da conferida ou apaga. <strong>Mudar de empresa (extra, 11/12):</strong> se a retirada foi aberta na empresa errada (por exemplo, os códigos da sacola foram confundidos), escolha a <b class="btn">Nova empresa</b>, escreva o <b class="btn">Motivo</b> e toque em <b class="btn">Mudar para …</b>. Vale em qualquer situação (Aberta, Aguardando análise, Aguardando guardar ou Conferida). Os itens, as fotos e a conversa vão junto; a retirada sai da lista da empresa antiga e passa para a da nova. O histórico mostra "Empresa mudada de X para Y — motivo". Não muda se a nova empresa já tiver outra retirada aberta com a mesma etiqueta: continue por ela ou apague uma das duas. As devoluções que chegaram pela etiqueta amarela dentro da retirada não mudam.</li>
       </ol>
     </div>
 
     <div class="painel" role="tabpanel" id="p-buscar" aria-labelledby="a-buscar" hidden>
       <h3>Buscar, alertas e falhas</h3><p class="quem">Todos (Falhas só o Gestor)</p>
       <ol class="passos">
-        <li><strong>Busca Avançada:</strong> no topo do Fluxo, toque em <b class="btn">Filtros</b> e procure por código DEV, pedido, rastreio, SKU, código de barras ou nº de série.</li>
-        <li><strong>Alertas:</strong> o bloco no topo do Fluxo mostra o que precisa de atenção (prazo do ML vencendo, NF rejeitada, unidade sem fornecedor…). Toque em <b class="btn">Ver todos os alertas</b> para a lista completa.</li>
+        <li><strong>Planilha (computador):</strong> os cartões do topo contam e filtram a lista: <b class="btn">Total</b>, <b class="btn">Pendentes</b>, <b class="btn">Em andamento</b>, <b class="btn">Concluídas</b> (concluídas e retiradas conferidas) e <b class="btn">Canceladas e extraviadas</b> (encerradas sem resolver). Clique num cartão para filtrar; clique de novo para limpar. A busca da Planilha acha por ref, NF, SKU, produto, pedido ou rastreio.</li>
+        <li><strong>Busca Avançada (celular):</strong> no topo do Fluxo, toque em <b class="btn">Filtros</b> e procure por código DEV, pedido, rastreio, SKU, código de barras ou nº de série.</li>
+        <li><strong>Alertas</strong> (Gestor e Fiscal): o botão <b class="btn">Alertas</b>, na barra de cima, mostra quantos há (prazo do ML vencendo, NF rejeitada, unidade sem fornecedor…). Toque nele para ver a lista.</li>
         <li><strong>Detalhe:</strong> toque em qualquer cartão para ver tudo da devolução: fotos, vídeo, motivo do cliente, NF, lote e o histórico de quem fez o quê e quando.</li>
         <li><strong>Aba Operador</strong> (extra, só o Gestor): tem as seções Hoje, Decidir (com Revisar), Agora, Esperando o operador, Feito e Conversas sem resposta. Os cartões da aba mostram quem enviou e quem decidiu. A página se atualiza sozinha a cada 20 segundos. O dossiê pode ser baixado assim que a conferência é enviada para análise: no cartão de Decidir da aba Operador, no painel de decisão da fila de análise (/fluxo/analise) e no detalhe da devolução.</li>
         <li><strong>Falhas</strong> (Gestor, em Configurações): tarefas automáticas que não deram certo depois de 5 tentativas, com <b class="btn">Tentar de novo</b>.</li>
