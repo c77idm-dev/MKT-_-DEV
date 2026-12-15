@@ -145,3 +145,15 @@ describe('lerEnv: ML_CONECTOR=bitbrain (integração de 18/11)', () => {
     });
   });
 });
+
+describe('lerEnv: SUPORTE_BITBRAIN (extra, E39)', () => {
+  it('padrão 0; 1 exige BITBRAIN_URL e BITBRAIN_TOKEN, mesmo com ML_CONECTOR=api', () => {
+    expect(lerEnv(BASE).SUPORTE_BITBRAIN).toBe('0');
+    expect(() => lerEnv({ ...BASE, SUPORTE_BITBRAIN: '1' })).toThrow(/SUPORTE_BITBRAIN: precisa de BITBRAIN_URL e BITBRAIN_TOKEN/);
+    expect(lerEnv({ ...BASE, SUPORTE_BITBRAIN: '1', BITBRAIN_URL: 'https://bb.exemplo.com.br', BITBRAIN_TOKEN: 'x' }).SUPORTE_BITBRAIN).toBe('1');
+  });
+
+  it('com SUPORTE_BITBRAIN=1, o Bitbrain falso também só vale com PERMITIR_FALSOS=1', () => {
+    expect(() => lerEnv({ ...BASE, SUPORTE_BITBRAIN: '1', BITBRAIN_URL: URL_BITBRAIN_FALSO, BITBRAIN_TOKEN: TOKEN_BITBRAIN_FALSO })).toThrow(/PERMITIR_FALSOS=1/);
+  });
+});

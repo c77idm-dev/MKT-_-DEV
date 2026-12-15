@@ -53,6 +53,8 @@ const esquema = z.object({
   BITBRAIN_ENTRADA_URL: opcional(),
   // (extra, fase 2) "1" = a única entrada é pelo Bitbrain (só vale com a entrada ligada e o endereço preenchido). "0", vazio ou ausente = como antes. Outro valor recusa, citando o nome.
   LOGIN_SO_PELO_BITBRAIN: lista(['0', '1'] as const, '0'),
+  // (extra, E39) "1" liga o Suporte do sistema pelo Bitbrain (exige BITBRAIN_URL e BITBRAIN_TOKEN). "0", vazio ou ausente = como antes.
+  SUPORTE_BITBRAIN: lista(['0', '1'] as const, '0'),
   // Focus NFe (Fase 4)
   EMISSOR_NFE: lista(['focus', 'falso'] as const, 'focus'),
   FOCUS_TOKEN_HOMOLOGACAO: opcional(),
@@ -122,6 +124,11 @@ function problemas(e: EnvLido): string[] {
     erros.push('CHAVE_CRIPTOGRAFIA: precisa ter 32 bytes em base64 (gere com: openssl rand -base64 32)');
   }
   if (e.ML_CONECTOR === 'bitbrain') erros.push(...problemasBitbrain(e));
+  // (extra, E39) O suporte usa a mesma URL e o mesmo token; com o conector bitbrain, a URL já foi conferida acima.
+  if (e.SUPORTE_BITBRAIN === '1') {
+    if (!e.BITBRAIN_URL || !e.BITBRAIN_TOKEN) erros.push('SUPORTE_BITBRAIN: precisa de BITBRAIN_URL e BITBRAIN_TOKEN');
+    else if (e.ML_CONECTOR !== 'bitbrain') erros.push(...problemasBitbrain(e));
+  }
   erros.push(...problemasEntradaBitbrain(e));
   return erros;
 }
