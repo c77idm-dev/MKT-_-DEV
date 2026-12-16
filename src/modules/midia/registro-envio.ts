@@ -4,7 +4,8 @@ import { evidencias } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { conferirConteudoDaFoto } from '@/modules/conferencia/conteudo-foto';
-import { ehFotoDoPacoteV2 } from './dominio';
+import { conferirConteudoDoVideo } from './conteudo-video';
+import { ehFoto, ehFotoDoPacoteV2 } from './dominio';
 import { sha256DoArquivo } from './hash';
 import { ErroEnvio, lerMetadados, registrarRecebida } from './recepcao';
 import { apagarTemporario } from './temporarios';
@@ -47,6 +48,14 @@ export async function registrarEnvio(
   if (ehFotoDoPacoteV2(meta.tipo) || meta.tipo === 'GUARDADO') {
     try {
       await conferirConteudoDaFoto(upload.storage.path);
+    } catch (erro) {
+      if (erro instanceof ErroEnvio) await apagarTemporario(upload.storage.path);
+      throw erro;
+    }
+  } else if (!ehFoto(meta.tipo)) {
+    // (segurança, M4) Vídeo (ex.: Vídeo de Prova): confere a assinatura antes de deixar o worker chamar o ffmpeg nele.
+    try {
+      await conferirConteudoDoVideo(upload.storage.path);
     } catch (erro) {
       if (erro instanceof ErroEnvio) await apagarTemporario(upload.storage.path);
       throw erro;

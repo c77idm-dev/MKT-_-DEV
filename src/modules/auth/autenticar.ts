@@ -30,7 +30,10 @@ export async function autenticarGestor(db: Db, email: string, senha: string, ago
     await verificarSenha(await obterHashFicticio(), senha);
     return { ok: false, motivo: 'credenciais' };
   }
-  return autenticar(db, email, senha, agora);
+  // (segurança, M2) A entrada de emergência não respeita o `bloqueadoAte` da conta: senão qualquer um, errando a senha de um
+  // Gestor, trancava a emergência (a única porta com "só pelo Bitbrain" e o Bitbrain fora do ar). O freio aqui é o limite por IP
+  // (20 falhas/15 min, aplicado nas ações) mais a lentidão do argon2; a conta certa do Gestor sempre entra pela emergência.
+  return autenticar(db, email, senha, agora, { respeitarBloqueio: false });
 }
 
 export async function autenticar(
@@ -38,7 +41,9 @@ export async function autenticar(
   email: string,
   senha: string,
   agora: Date = new Date(),
+  opcoes: { respeitarBloqueio?: boolean } = {},
 ): Promise<ResultadoLogin> {
+  const respeitarBloqueio = opcoes.respeitarBloqueio ?? true;
   const emailNormalizado = email.trim().toLowerCase();
   const [u] = await db.select().from(usuarios).where(eq(usuarios.email, emailNormalizado)).limit(1);
 
@@ -47,7 +52,7 @@ export async function autenticar(
     return { ok: false, motivo: 'credenciais' };
   }
 
-  if (u.bloqueadoAte && u.bloqueadoAte.getTime() > agora.getTime()) {
+  if (respeitarBloqueio && u.bloqueadoAte && u.bloqueadoAte.getTime() > agora.getTime()) {
     return { ok: false, motivo: 'bloqueado' };
   }
 
