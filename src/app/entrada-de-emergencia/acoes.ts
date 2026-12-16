@@ -35,7 +35,8 @@ export async function entrarEmergencia(_anterior: EstadoEmergencia, formulario: 
   const resultado = await autenticarGestor(db, email, senha);
   if (!resultado.ok) {
     limiteLoginPadrao().registrarFalha(ip);
-    return { erro: resultado.motivo === 'bloqueado' ? 'Acesso bloqueado por muitas tentativas. Tente de novo em 15 minutos.' : ERRO_CREDENCIAIS };
+    // (segurança) Mesmo erro para "credenciais" e "bloqueado": o aviso de bloqueio revelava quais e-mails são Gestores ativos.
+    return { erro: ERRO_CREDENCIAIS };
   }
   // Defesa em profundidade: autenticarGestor já recusa quem não é Gestor.
   if (resultado.usuario.perfil !== 'GESTOR') {

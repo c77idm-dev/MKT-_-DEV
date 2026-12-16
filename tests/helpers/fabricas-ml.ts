@@ -30,6 +30,7 @@ export function configMLTeste(mudancas: Partial<ConfigML> = {}): ConfigML {
     clientSecret: 'SEGREDO-TESTE',
     redirectUri: 'http://localhost/api/ml/retorno',
     usarPkce: false,
+    notificacoesSegredo: '',
     chaveBase64: CHAVE_TESTE,
     bitbrainUrl: '',
     bitbrainToken: '',

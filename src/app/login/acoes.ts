@@ -28,12 +28,9 @@ export async function entrar(_anterior: EstadoLogin, formulario: FormData): Prom
   const resultado = await autenticar(db, email, senha);
   if (!resultado.ok) {
     limiteLoginPadrao().registrarFalha(ip);
-    return {
-      erro:
-        resultado.motivo === 'bloqueado'
-          ? 'Acesso bloqueado por muitas tentativas. Tente de novo em 15 minutos.'
-          : 'E-mail ou senha incorretos.',
-    };
+    // (segurança) Mesmo erro para "credenciais" e "bloqueado": a mensagem de bloqueio revelava quais e-mails existem
+    // (e-mail falso = "credenciais"; e-mail real após 5 erros = "bloqueado"), o que permitia enumerar contas e Gestores.
+    return { erro: 'E-mail ou senha incorretos.' };
   }
 
   const { token, expiraEm } = await criarSessao(db, resultado.usuario.id);

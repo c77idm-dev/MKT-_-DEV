@@ -14,7 +14,7 @@ describe('configML', () => {
         ML_USAR_PKCE: 'true',
         CHAVE_CRIPTOGRAFIA: 'abc',
       }),
-    ).toEqual({ modo: 'api', clientId: '999', clientSecret: 's', redirectUri: 'https://x/api/ml/retorno', usarPkce: true, chaveBase64: 'abc', bitbrainUrl: '', bitbrainToken: '', permitirFalsos: false });
+    ).toEqual({ modo: 'api', clientId: '999', clientSecret: 's', redirectUri: 'https://x/api/ml/retorno', usarPkce: true, notificacoesSegredo: '', chaveBase64: 'abc', bitbrainUrl: '', bitbrainToken: '', permitirFalsos: false });
     expect(configML({ ML_USAR_PKCE: true }).usarPkce).toBe(true);
     expect(configML({ ML_USAR_PKCE: 'false' }).usarPkce).toBe(false);
   });

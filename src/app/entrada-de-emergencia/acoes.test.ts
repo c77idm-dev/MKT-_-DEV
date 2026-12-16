@@ -72,9 +72,9 @@ describe('entrarEmergencia (extra, fase 2)', () => {
     expect(autenticar).not.toHaveBeenCalled();
   });
 
-  it('usuário bloqueado por tentativas: a mensagem de bloqueio do login', async () => {
+  it('usuário bloqueado por tentativas: o mesmo erro genérico (não revela que a conta existe)', async () => {
     autenticar.mockResolvedValue({ ok: false, motivo: 'bloqueado' });
-    expect((await entrarEmergencia({ erro: null }, formulario('g@x', 'x'))).erro).toBe('Acesso bloqueado por muitas tentativas. Tente de novo em 15 minutos.');
+    expect((await entrarEmergencia({ erro: null }, formulario('g@x', 'x'))).erro).toBe('E-mail ou senha incorretos.');
   });
 
   it('com a chave desligada (ou sem a entrada configurada) recusa sem conferir a senha', async () => {
