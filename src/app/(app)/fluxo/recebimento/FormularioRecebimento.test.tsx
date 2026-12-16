@@ -790,7 +790,7 @@ describe('(E34) empresa no Recebimento', () => {
     expect(screen.queryByRole('group', { name: 'De qual empresa?' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Abrir retirada/ })).toBeNull(); // nada escolhido ainda
     passarTrava();
-    fireEvent.click(screen.getByRole('button', { name: 'Sem etiqueta amarela' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Não tenho etiqueta amarela' }));
     passarTrava();
     fireEvent.click(screen.getByRole('button', { name: 'IDMS' }));
     expect(screen.getByTestId('empresa-da-retirada-escolhida').textContent).toContain('Empresa B');
