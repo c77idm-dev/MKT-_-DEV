@@ -158,6 +158,8 @@ describe('/api/suporte (extra, E39)', () => {
   it('id fora de só dígitos dá 404', async () => {
     expect((await mensagens.GET(req('/api/suporte/pedidos/abc/mensagens'), params({ id: 'abc' }))).status).toBe(404);
     expect((await anexos.GET(req('/api/suporte/anexos/1e3'), params({ id: '1e3' }))).status).toBe(404);
+    // O id do anexo no Bitbrain é texto hex de 32: número dá 404 sem chamar o Bitbrain.
+    expect((await anexos.GET(req('/api/suporte/anexos/123'), params({ id: '123' }))).status).toBe(404);
   });
 
   it('o anexo vem com no-store e nosniff; foto inline', async () => {

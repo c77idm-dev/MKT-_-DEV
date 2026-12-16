@@ -39,8 +39,11 @@ export const esquemaPedidoResumo = z.object({
 });
 export type PedidoResumo = z.infer<typeof esquemaPedidoResumo>;
 
+/** O id do anexo no Bitbrain: texto com 32 caracteres hex (a chave do Suporte; Bitbrain `baf663f`). */
+export const ID_ANEXO = /^[0-9a-f]{32}$/;
+
 export const esquemaAnexoSuporte = z.object({
-  id: z.number().int().positive(),
+  id: z.string().regex(ID_ANEXO),
   nome: z.string(),
   tipo: z.string(),
   tamanho: z.number().int().nonnegative(),

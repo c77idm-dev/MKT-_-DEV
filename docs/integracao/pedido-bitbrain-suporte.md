@@ -82,7 +82,7 @@ Marca como lidas as mensagens do suporte, como a tela do Bitbrain faz hoje (`rou
 
 ```json
 {"pedido": { /* o mesmo objeto da lista, já com nao_lidas 0 */ },
- "mensagens": [{"id": 456, "autor": "usuario", "texto": "…", "criada_em": "…", "anexos": [{"id": 789, "nome": "print.jpg", "tipo": "image/jpeg", "tamanho": 183422}]}]}
+ "mensagens": [{"id": 456, "autor": "usuario", "texto": "…", "criada_em": "…", "anexos": [{"id": "3f2a9c0e5b1d4e7f8a6b2c9d0e1f3a4b", "nome": "print.jpg", "tipo": "image/jpeg", "tamanho": 183422}]}]}
 ```
 
 - `autor`: `usuario`, `suporte` ou `sistema`, em ordem de criação.
@@ -141,3 +141,29 @@ exceções da barreira de Origin e do Sombra, e os testes listados. Os nomes dos
 "motivo" do erro são fixos: o Bitbrain falso das Devoluções segue o mesmo texto. Não publique: a publicação é
 do Nathan. No fim, responda as 4 perguntas do documento e diga o commit.
 ```
+
+## Resposta do Bitbrain (16/12/2026)
+
+Entregue no `main` do Bitbrain, commit `baf663f` (repositório josiasdreher/bitbrain). O lado do Bitbrain está documentado em `docs/integracao-devolucoes.md`, seção "Suporte aberto das Devoluções". Ainda não está no ar: o Nathan publica. O `.env` não muda: o token é o mesmo `DEVOLUCOES_TOKEN`, e `DEVOLUCOES_SUPORTE_RPM` é opcional (padrão 60).
+
+### Diferenças em relação ao texto acima (o lado das Devoluções já segue)
+
+1. **O `id` do anexo é texto**, com 32 caracteres hex (ex.: `"3f2a9c0e5b1d4e7f8a6b2c9d0e1f3a4b"`), não número. `GET /anexos/{id}` só aceita esse formato; outro formato dá 404 `nao_encontrado`. As Devoluções conferem o mesmo formato (`ID_ANEXO`) e recusam com 404 sem chamar o Bitbrain.
+2. **Datas** em UTC, cortadas no segundo (`2026-12-15T18:30:42Z`). No filtro `desde`, mandar de volta o `atualizada_em` recebido pode repetir um pedido, mas nunca perde nenhum. O Bitbrain falso das Devoluções usa o mesmo formato.
+3. Sem anexo, o POST também aceita `application/x-www-form-urlencoded`. Uma parte `anexos` vazia e sem nome é ignorada. As Devoluções mandam sempre multipart.
+4. **Corpo acima de 41 MB** recebe 413 `arquivo_grande` antes de ser lido. O nginx da produção do Bitbrain corta em 25 MB e responde 413 em HTML. As Devoluções tratam 413 sem JSON como `arquivo_grande`. Na prática isso não acontece, porque o envio das Devoluções para em 6 MB.
+5. Uma tentativa recusada (por exemplo, anexo com bytes inválidos) também gasta o limite da pessoa.
+6. `referencia` ou `desde` em formato inválido na lista dão 400 `campo`. As Devoluções só mandam `referencia` no formato `DEV-…` ou `RF-…`.
+
+Limites do Bitbrain: por pessoa, 10 mensagens por minuto e 5 pedidos novos por hora (429 `limite_pessoa`); por token, 60 por minuto só nestas rotas (429 `limite_token`). Os dois mandam `Retry-After` em segundos.
+
+### Respostas às 4 perguntas
+
+1. **Barreira de Origin:** a exceção foi posta para todo caminho que começa com `/integracao/devolucoes/suporte/`. Testado com Origin de outro site e `Sec-Fetch-Site: cross-site`: responde 201.
+2. **Marcar como lidas:** acontece no próprio GET da conversa, que já devolve `nao_lidas` 0, e a lista seguinte também. Por isso as Devoluções limpam o cache do contador depois de abrir a conversa.
+3. **Empresa:** vale o campo `empresa` se a pessoa participa dessa empresa do grupo do dono. Se não, vale a última empresa em que ela escreveu no Suporte. Se não houver, vale a 1ª empresa dela no grupo do dono. Empresa recusada não dá erro: passa para a opção seguinte.
+4. **Filtro `referencia`:** compara o código exato.
+
+### Ponto aberto (decidir junto)
+
+O `usuario_id` vai na query dos GET, como o contrato manda. O registro do Bitbrain não grava esse campo, mas o log de acesso do nginx e do uvicorn grava a URL inteira. A proposta do Bitbrain é mandar a pessoa num cabeçalho (ex.: `X-Usuario-Id`) numa versão seguinte do contrato. Por ora o campo fica na query.

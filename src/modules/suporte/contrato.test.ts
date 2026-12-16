@@ -33,6 +33,14 @@ describe('contrato do suporte com o Bitbrain (extra, E39)', () => {
     expect(esquemaConversa.safeParse({ pedido: PEDIDO, mensagens: [{ ...msg, autor: 'robo' }] }).success).toBe(false);
   });
 
+  it('o id do anexo é texto com 32 caracteres hex (Bitbrain baf663f), não número', () => {
+    const anexo = { nome: 'a.pdf', tipo: 'application/pdf', tamanho: 10 };
+    const msg = (id: unknown) => ({ id: 1, autor: 'suporte', texto: '', criada_em: '2026-12-15T18:30:42Z', anexos: [{ id, ...anexo }] });
+    const pedido = { id: 1, tipo: 'duvida', titulo: 't', status: 'aberta', referencia: null, tela: null, nao_lidas: 0, atualizada_em: '2026-12-15T18:30:42Z' };
+    expect(esquemaConversa.safeParse({ pedido, mensagens: [msg('3f2a9c0e5b1d4e7f8a6b2c9d0e1f3a4b')] }).success).toBe(true);
+    expect(esquemaConversa.safeParse({ pedido, mensagens: [msg(3)] }).success).toBe(false);
+  });
+
   it('rótulos da tela', () => {
     expect(ROTULO_SITUACAO).toEqual({ aberta: 'Aberto', andamento: 'Em andamento', resolvida: 'Resolvido' });
     expect(ROTULO_TIPO).toEqual({ problema: 'Problema', melhoria: 'Melhoria', duvida: 'Dúvida' });

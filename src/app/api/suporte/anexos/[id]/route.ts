@@ -1,5 +1,5 @@
 import { baixarAnexo } from '@/modules/suporte/cliente';
-import { idValido, naoEncontrado, prepararSuporte, resposta, respostaDoErro } from '@/modules/suporte/http';
+import { idAnexoValido, naoEncontrado, prepararSuporte, resposta, respostaDoErro } from '@/modules/suporte/http';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +17,7 @@ const ARQUIVOS: Record<string, string> = {
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await prepararSuporte(request);
   if (!ctx.ok) return ctx.resposta;
-  const id = idValido((await params).id);
+  const id = idAnexoValido((await params).id);
   if (id === null) return naoEncontrado();
   let r: Response;
   try {

@@ -5,7 +5,7 @@ import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { consultaPermitida } from '@/modules/chat/limite-consulta';
 import { ErroSuporte, mensagemDoErro, type OpcoesSuporte } from './cliente';
 import { configSuporte } from './config';
-import { MAXIMO_TEXTO, TIPOS_SUPORTE, type TipoSuporte } from './contrato';
+import { ID_ANEXO, MAXIMO_TEXTO, TIPOS_SUPORTE, type TipoSuporte } from './contrato';
 import { bitbrainIdDoUsuario, conferirFotos, MENSAGEM_SEM_BITBRAIN } from './servidor';
 
 /** (extra, E39) O que as rotas /api/suporte/* têm em comum: conferências na mesma ordem, cabeçalhos e erros. */
@@ -49,6 +49,9 @@ export function respostaDoErro(e: unknown): Response {
 }
 
 export const idValido = (id: string): number | null => (/^\d{1,12}$/.test(id) ? Number(id) : null);
+
+/** O id do anexo: 32 caracteres hex; outro formato dá 404 sem chamar o Bitbrain. */
+export const idAnexoValido = (id: string): string | null => (ID_ANEXO.test(id) ? id : null);
 
 export function textoValido(v: FormDataEntryValue | null): string | null {
   return typeof v === 'string' && v.trim().length > 0 && [...v].length <= MAXIMO_TEXTO ? v.trim() : null;

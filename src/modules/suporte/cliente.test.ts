@@ -97,7 +97,23 @@ describe('cliente do suporte (extra, E39)', () => {
     expect((await erroDe(responderPedido({ ...O, fetchFn: campo }, '6', 1, { texto: 'oi', fotos: [] }))).motivo).toBe('campo');
   });
 
+  it('413 em HTML (nginx do Bitbrain corta em 25 MB): arquivo_grande', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const nginx: typeof fetch = async () => new Response('<html>413 Request Entity Too Large</html>', { status: 413, headers: { 'content-type': 'text/html' } });
+    expect((await erroDe(responderPedido({ ...O, fetchFn: nginx }, '6', 1, { texto: 'oi', fotos: [] }))).motivo).toBe('arquivo_grande');
+  });
+
+  it('o falso segue o Bitbrain: anexo com id hex de 32 e datas em UTC cortadas no segundo', async () => {
+    const jpeg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])], 'f.jpg', { type: 'image/jpeg' });
+    const { pedidoId } = await abrirPedido(O, '6', { tipo: 'duvida', texto: 'com foto', fotos: [jpeg] });
+    const c = await conversaDoPedido(O, '6', pedidoId);
+    expect(c.mensagens[0].anexos[0].id).toMatch(/^[0-9a-f]{32}$/);
+    expect(c.mensagens[0].criada_em).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(c.pedido.atualizada_em).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect((await baixarAnexo(O, '6', c.mensagens[0].anexos[0].id)).status).toBe(200);
+  });
+
   it('baixarAnexo de outro dono vira nao_encontrado', async () => {
-    expect((await erroDe(baixarAnexo(O, '6', 12345))).motivo).toBe('nao_encontrado');
+    expect((await erroDe(baixarAnexo(O, '6', '0123456789abcdef0123456789abcdef'))).motivo).toBe('nao_encontrado');
   });
 });

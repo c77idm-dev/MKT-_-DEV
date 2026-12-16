@@ -72,7 +72,8 @@ async function chamar(o: OpcoesSuporte, c: Chamada): Promise<Response> {
   if (r.ok) return r;
   const corpo: unknown = await r.json().catch(() => null);
   const lido = esquemaErro.safeParse(corpo);
-  const motivo = lido.success ? lido.data.motivo : undefined;
+  // 413 em HTML: o nginx do Bitbrain cortou o corpo antes do sistema (contrato do Bitbrain, item 4).
+  const motivo = lido.success ? lido.data.motivo : r.status === 413 ? 'arquivo_grande' : undefined;
   // Toda recusa vai ao log (caminho, código, motivo e tempo): um token trocado na VPS aparece no `docker logs`.
   console.error('Suporte do Bitbrain recusou', { caminho: `${CAMINHO_SUPORTE}${c.caminho}`, status: r.status, motivo, ms: Date.now() - inicio });
   // Token errado (401), barreira de Origin e "campo" numa consulta são falha de configuração ou do sistema, não da
@@ -120,6 +121,6 @@ export async function responderPedido(o: OpcoesSuporte, usuarioId: string, pedid
 }
 
 /** O anexo como veio (corpo e Content-Type); quem chama confere o tipo antes de repassar. */
-export async function baixarAnexo(o: OpcoesSuporte, usuarioId: string, anexoId: number): Promise<Response> {
+export async function baixarAnexo(o: OpcoesSuporte, usuarioId: string, anexoId: string): Promise<Response> {
   return chamar(o, { caminho: `/anexos/${anexoId}`, query: { usuario_id: usuarioId } });
 }

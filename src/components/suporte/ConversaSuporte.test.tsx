@@ -18,8 +18,8 @@ const conversa = (status: Conversa['pedido']['status'] = 'andamento'): Conversa 
       texto: 'Veja o relatório',
       criada_em: '2026-12-15T09:30:00.000Z',
       anexos: [
-        { id: 3, nome: 'relatorio.pdf', tipo: 'application/pdf', tamanho: 1_258_291 },
-        { id: 4, nome: 'video.mp4', tipo: 'video/mp4', tamanho: 10 },
+        { id: '3f2a9c0e5b1d4e7f8a6b2c9d0e1f3a4b', nome: 'relatorio.pdf', tipo: 'application/pdf', tamanho: 1_258_291 },
+        { id: '0123456789abcdef0123456789abcdef', nome: 'video.mp4', tipo: 'video/mp4', tamanho: 10 },
       ],
     },
     { id: 3, autor: 'sistema', texto: 'Pedido em andamento', criada_em: '2026-12-15T09:31:00.000Z', anexos: [] },
@@ -41,7 +41,7 @@ describe('ConversaSuporte (extra, E39)', () => {
     expect(screen.getByText('Suporte')).toBeTruthy();
     expect(screen.getByText('Pedido em andamento')).toBeTruthy();
     const baixar = screen.getByRole('link', { name: 'Baixar relatorio.pdf (PDF, 1,2 MB)' });
-    expect(baixar.getAttribute('href')).toBe('/api/suporte/anexos/3');
+    expect(baixar.getAttribute('href')).toBe('/api/suporte/anexos/3f2a9c0e5b1d4e7f8a6b2c9d0e1f3a4b');
     expect(screen.getByText('Anexo disponível só no Bitbrain')).toBeTruthy();
     expect(fetchMock.mock.calls[0][0]).toBe('/api/suporte/pedidos/7/mensagens');
   });

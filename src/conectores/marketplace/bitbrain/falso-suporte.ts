@@ -17,7 +17,7 @@ const LIMITE_ARQUIVO = 10 * 1024 * 1024;
 type Pedido = Omit<PedidoResumo, 'nao_lidas'> & { usuario: string; mensagens: MensagemSuporte[]; lidasAte: number };
 type Anexo = AnexoSuporte & { usuario: string; bytes: Uint8Array };
 
-const estado = { proximo: 1, pedidos: new Map<number, Pedido>(), anexos: new Map<number, Anexo>() };
+const estado = { proximo: 1, pedidos: new Map<number, Pedido>(), anexos: new Map<string, Anexo>() };
 
 export function zerarSuporteFalso(): void {
   estado.proximo = 1;
@@ -25,7 +25,10 @@ export function zerarSuporteFalso(): void {
   estado.anexos.clear();
 }
 
-const agora = () => new Date().toISOString();
+/** Como o Bitbrain: ISO 8601 em UTC, cortada no segundo ("2026-12-15T18:30:42Z"). */
+const agora = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+/** Como o Bitbrain: id do anexo em texto, 32 caracteres hex. */
+const idDeAnexo = () => crypto.randomUUID().replaceAll('-', '');
 const json = (corpo: unknown, status = 200, extras: Record<string, string> = {}) =>
   new Response(JSON.stringify(corpo), { status, headers: { 'content-type': 'application/json', ...extras } });
 const erro = (status: number, motivo: MotivoErroSuporte, texto: string, extras: Record<string, string> = {}) => json({ erro: texto, motivo }, status, extras);
@@ -57,7 +60,7 @@ async function lerAnexos(f: FormData, usuario: string): Promise<AnexoSuporte[] |
     const tipo = tipoPeloConteudo(bytes);
     if (!tipo) return erro(400, 'campo', 'tipo de arquivo não aceito');
     if (bytes.length > (tipo.startsWith('image/') ? LIMITE_FOTO : LIMITE_ARQUIVO)) return erro(413, 'arquivo_grande', 'arquivo grande demais');
-    const anexo: Anexo = { id: estado.proximo++, nome: a.name || 'anexo', tipo, tamanho: bytes.length, usuario, bytes };
+    const anexo: Anexo = { id: idDeAnexo(), nome: a.name || 'anexo', tipo, tamanho: bytes.length, usuario, bytes };
     estado.anexos.set(anexo.id, anexo);
     lidos.push({ id: anexo.id, nome: anexo.nome, tipo: anexo.tipo, tamanho: anexo.tamanho });
   }
@@ -166,9 +169,9 @@ export async function respostaSuporteFalso(url: URL, init?: RequestInit): Promis
     }
   }
 
-  const anexo = /^\/anexos\/(\d{1,12})$/.exec(resto);
+  const anexo = /^\/anexos\/([0-9a-f]{32})$/.exec(resto);
   if (anexo && metodo === 'GET') {
-    const a = estado.anexos.get(Number(anexo[1]));
+    const a = estado.anexos.get(anexo[1]);
     if (!a || a.usuario !== dono) return naoEncontrado();
     return new Response(new Blob([a.bytes as Uint8Array<ArrayBuffer>]), { status: 200, headers: { 'content-type': a.tipo } });
   }
