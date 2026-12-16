@@ -6,6 +6,7 @@ import { FotosPacote } from '@/components/conferencia/FotosPacote';
 import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CAMPO, ROTULO } from '@/components/estilos';
 import { useManterFilaAtiva } from '@/components/midia/useFilaEnvios';
 import { useLeitorCamera } from '@/components/leitor/useLeitorCamera';
+import { novoIdCliente } from '@/components/midia/idCliente';
 import { useTravaToqueDuplo } from '@/components/venda/useTravaToqueDuplo';
 import { CANAIS, ROTULO_CANAL, type Canal } from '@/modules/devolucoes/dominio';
 import { BotaoConferir } from '../conferencia/BotaoConferir';
@@ -134,7 +135,18 @@ export const TITULO_DO_MARKETPLACE = 'De qual marketplace?';
  * diante os passos são os de qualquer devolução. Só o Mercado Livre tem conexão automática; aqui, nem com ele o sistema
  * consulta o ML (o código não tem devolução cadastrada).
  */
-function EscolhaDoMarketplace({ aoEscolher, pendente, aoVoltar }: { aoEscolher: (canal: Canal | '') => void; pendente: boolean; aoVoltar: () => void }) {
+function EscolhaDoMarketplace({
+  aoEscolher,
+  pendente,
+  aoVoltar,
+  aviso = 'Para o código que o sistema não conhece, nenhum marketplace é consultado: depois da escolha, você informa os produtos que vieram e já confere (extra).',
+}: {
+  aoEscolher: (canal: Canal | '') => void;
+  pendente: boolean;
+  aoVoltar: () => void;
+  /** (extra, E40) O aviso depois de "Só o Mercado Livre tem conexão automática." (o pacote sem nenhum número tem o dele). */
+  aviso?: string;
+}) {
   const id = useId();
   const cedoDemais = useTravaToqueDuplo();
   return (
@@ -142,10 +154,7 @@ function EscolhaDoMarketplace({ aoEscolher, pendente, aoVoltar }: { aoEscolher: 
       <h3 id={id} className="text-lg font-bold">
         {TITULO_DO_MARKETPLACE}
       </h3>
-      <p className="text-sm text-atencao">
-        Só o Mercado Livre tem conexão automática. Para o código que o sistema não conhece, nenhum marketplace é consultado: depois da escolha, você informa
-        os produtos que vieram e já confere (extra).
-      </p>
+      <p className="text-sm text-atencao">Só o Mercado Livre tem conexão automática. {aviso}</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {ESCOLHAS_DE_MARKETPLACE.map((e) => (
           <BotaoMarketplace key={e.canal || 'nao-sei'} canal={e.canal} rotulo={e.rotulo} aoEscolher={aoEscolher} pendente={pendente} />
@@ -162,6 +171,98 @@ function EscolhaDoMarketplace({ aoEscolher, pendente, aoVoltar }: { aoEscolher: 
         Voltar
       </button>
     </div>
+  );
+}
+
+export const TITULO_SEM_NUMERO = 'Pacote sem nenhum número';
+
+/**
+ * (extra, E40, Suporte nº 132) "Pacote sem nenhum número": o pacote que chega sem rastreio, pedido ou etiqueta. Pula a
+ * leitura do código e abre o mesmo caminho do código desconhecido (E31/E32). Só vale 0,7 s depois de aparecer: ele surge
+ * com o "Chegou um pacote" (um toque duplo ali não abre o pacote sem número). Espera a leitura que está sendo enviada: a
+ * resposta dela encerraria o pacote sem número logo depois de aberto.
+ */
+function BotaoSemNumero({ aoEscolher, desabilitado }: { aoEscolher: () => void; desabilitado: boolean }) {
+  const cedoDemais = useTravaToqueDuplo();
+  const { rotulo, dica, conteudo } = useConteudoOrigem({ rotulo: TITULO_SEM_NUMERO, dica: 'sem rastreio, pedido ou etiqueta (extra)' });
+  return (
+    <button
+      type="button"
+      disabled={desabilitado}
+      aria-labelledby={rotulo}
+      aria-describedby={dica}
+      onClick={() => {
+        if (!cedoDemais()) aoEscolher();
+      }}
+      className={`${BOTAO_ORIGEM} min-h-16`}
+    >
+      {conteudo}
+    </button>
+  );
+}
+
+/**
+ * (extra, E40, Suporte nº 132, pedido do armazém em 16/12/2026: "as vezes chega devolução aqui no armazen que nao tem
+ * nenhum numero de identificação, seria bom se tivesse como nos darmos entrada - conferir eles - fazer todo o procedimento
+ * de fotos e videos e depois o gestor ligar eles com venda certa e empresa.") O caminho do pacote sem nenhum número:
+ * "De qual empresa?" e "De qual marketplace?", depois "Quais produtos vieram?" (E32), como o pacote de código desconhecido,
+ * mas sem código. A devolução nasce não identificada e sem rastreio (o código DEV é o número dela), com as Fotos 1 e 2 e,
+ * com os produtos, a conferência na hora; o Gestor liga à venda (Identificar devolução) e à empresa (Mudar de empresa)
+ * depois. Sem "É retirada do Full": a retirada nasce do código da etiqueta ou da sacola. `idEnvio`: um por pacote, o mesmo
+ * nos reenvios (o servidor devolve a devolução já criada com ele, em vez de criar outra).
+ */
+function PacoteSemNumero({
+  idEnvio,
+  acao,
+  pendente,
+  erro,
+  aoSair,
+}: {
+  idEnvio: string;
+  acao: (dados: FormData) => void;
+  pendente: boolean;
+  /** A resposta de erro do envio deste pacote. */
+  erro: string | null;
+  aoSair: () => void;
+}) {
+  const id = useId();
+  const tituloRef = useRef<HTMLHeadingElement>(null);
+  const { ativaId } = useEmpresasDoRecebimento();
+  const [empresaId, setEmpresaId] = useState(ativaId);
+  const [canal, setCanal] = useState<Canal | '' | null>(null);
+  // O botão some com o toque: o foco vem para o título (o leitor de tela diz onde a pessoa está).
+  useEffect(() => {
+    tituloRef.current?.focus();
+  }, []);
+  return (
+    <section aria-labelledby={id} data-testid="pacote-sem-numero" className="flex flex-col gap-3 rounded-2xl border-2 border-atencao bg-atencao-suave p-4">
+      <div className="flex flex-col gap-1">
+        <h2 id={id} ref={tituloRef} tabIndex={-1} className="flex items-center gap-2 text-xl font-bold text-atencao outline-none">
+          <Icone tom="aviso" />
+          {TITULO_SEM_NUMERO}
+        </h2>
+        <p className="text-[15px] font-medium text-atencao">
+          Sem rastreio, pedido ou etiqueta: o pacote entra com o código DEV que o sistema dá. Diga de onde veio e quais produtos vieram, tire as fotos e
+          confira; o Gestor liga à venda e à empresa certas depois (extra).
+        </p>
+      </div>
+      {canal === null && empresaId && <DeQualEmpresa valor={empresaId} aoMudar={setEmpresaId} desabilitado={pendente} />}
+      {canal !== null ? (
+        <ProdutosDoPacote idEnvio={idEnvio} canal={canal} acao={acao} pendente={pendente} aoVoltar={() => setCanal(null)} empresaId={empresaId} />
+      ) : (
+        <EscolhaDoMarketplace
+          aoEscolher={setCanal}
+          pendente={pendente}
+          aoVoltar={aoSair}
+          aviso="Sem número, nenhum marketplace é consultado: depois da escolha, você informa os produtos que vieram e já confere (extra)."
+        />
+      )}
+      {erro && (
+        <p role="alert" className={ALERTA_ERRO}>
+          <strong>Não foi possível registrar.</strong> {erro}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -641,6 +742,12 @@ function Recebimento() {
   const [retiradaEnviando, setRetiradaEnviando] = useState(false);
   // (extra, E32) "Quais produtos vieram?" está aberta: ela tem o próprio leitor, então a câmera daqui fica fechada (uma câmera por vez).
   const [produtosAbertos, setProdutosAbertos] = useState(false);
+  // (extra, E40, Suporte nº 132) O pacote sem nenhum número na tela: o id do envio (um por pacote) e a resposta que estava
+  // na tela no toque. Vale até a resposta do envio dele: o erro o mantém (o reenvio leva o mesmo id); o resto o encerra.
+  const [semNumero, setSemNumero] = useState<{ idEnvio: string; desde: EstadoRecebimento } | null>(null);
+  const semNumeroEncerrado = semNumero !== null && estado !== semNumero.desde && estado.tipo !== 'erro';
+  if (semNumeroEncerrado) setSemNumero(null);
+  const semNumeroAtivo = semNumero !== null && !semNumeroEncerrado;
   const formularioRef = useRef<HTMLFormElement>(null);
   const campoRef = useRef<HTMLInputElement>(null);
   // (extra, E25) Botão escondido que a câmera usa para mandar o formulário com `origem=camera` (ver mesmaLeituraDaCamera).
@@ -679,9 +786,10 @@ function Recebimento() {
   }, []);
   const { videoRef, situacao, erro: erroCamera, abrir, fechar } = useLeitorCamera(aoLer);
   const cameraAberta = situacao !== 'parada';
+  // (extra, E40) Também com o pacote sem nenhum número: não há código para ler.
   useEffect(() => {
-    if (produtosAbertos && cameraAberta) fechar();
-  }, [produtosAbertos, cameraAberta, fechar]);
+    if ((produtosAbertos || semNumeroAtivo) && cameraAberta) fechar();
+  }, [produtosAbertos, semNumeroAtivo, cameraAberta, fechar]);
   const botaoCameraRef = useRef<HTMLButtonElement>(null);
   const primeiraRenderRef = useRef(true);
   // (extra, revisão da E29) A câmera fechada para as Fotos 1 e 2 da não identificada: o foco vai para as fotos.
@@ -744,6 +852,20 @@ function Recebimento() {
     lidosComCartaoRef.current = { chave: '', codigos: new Set() };
     voltarALer('Pronto para o próximo pacote.');
   };
+  // (extra, E40) O toque em "Pacote sem nenhum número": um id novo para este pacote; a câmera fecha (efeito acima).
+  const abrirSemNumero = () => setSemNumero({ idEnvio: novoIdCliente(), desde: estado });
+  /** (extra, E40) "Voltar" na escolha do marketplace: sai do pacote sem número e volta ao campo (no toque, ao botão da câmera). */
+  const voltouDoSemNumeroRef = useRef(false);
+  const sairDoSemNumero = () => {
+    voltouDoSemNumeroRef.current = true;
+    setSemNumero(null);
+  };
+  // O campo (e o botão da câmera) voltam à tela só depois do "Voltar": o foco vai para eles aí.
+  useEffect(() => {
+    if (semNumeroAtivo || !voltouDoSemNumeroRef.current) return;
+    voltouDoSemNumeroRef.current = false;
+    (temPonteiroFino() ? campoRef.current : botaoCameraRef.current)?.focus();
+  }, [semNumeroAtivo]);
   const lerOutroCodigo = () => {
     if (estado.tipo === 'nao_encontrada') descartadosRef.current.add(estado.rastreio);
     voltarALer('Pronto para ler outro código.');
@@ -818,7 +940,7 @@ function Recebimento() {
         )}
         {aberto && (
           <Resultado
-            estado={visivel}
+            estado={semNumeroAtivo ? INICIAL : visivel}
             acao={acao}
             pendente={pendente}
             aoProximo={proximoPacote}
@@ -828,10 +950,20 @@ function Recebimento() {
             anuncio={anuncio && anuncio.de === estado ? anuncio.texto : null}
           />
         )}
-        {visivel.tipo === 'sucesso' && visivel.naoIdentificada && !cameraAberta && (
+        {aberto && semNumero && semNumeroAtivo && (
+          <PacoteSemNumero
+            key={semNumero.idEnvio}
+            idEnvio={semNumero.idEnvio}
+            acao={acao}
+            pendente={pendente}
+            erro={estado.tipo === 'erro' && estado !== semNumero.desde ? estado.mensagem : null}
+            aoSair={sairDoSemNumero}
+          />
+        )}
+        {!semNumeroAtivo && visivel.tipo === 'sucesso' && visivel.naoIdentificada && !cameraAberta && (
           <FotosPacote key={visivel.naoIdentificada.id} devolucaoId={visivel.naoIdentificada.id} />
         )}
-        {aberto && (
+        {aberto && !semNumeroAtivo && (
           <form
             ref={formularioRef}
             action={acao}
@@ -868,7 +1000,7 @@ function Recebimento() {
             <button ref={envioCameraRef} type="submit" name="origem" value="camera" hidden tabIndex={-1} />
           </form>
         )}
-        {aberto && foiDescartado && ignorado && ignorado.de === estado && (
+        {aberto && !semNumeroAtivo && foiDescartado && ignorado && ignorado.de === estado && (
           <p className={ALERTA_ATENCAO}>
             {ignorado.motivo === 'anterior' ? (
               <>
@@ -883,7 +1015,11 @@ function Recebimento() {
             )}
           </p>
         )}
-        {aberto && !cameraAberta && !produtosAbertos && botaoCamera}
+        {aberto && !cameraAberta && !produtosAbertos && !semNumeroAtivo && botaoCamera}
+        {/* (extra, E40) Sem pergunta sobre o pacote lido na tela: a pergunta é desse pacote, que tem número. */}
+        {aberto && !semNumeroAtivo && !produtosAbertos && !['nao_encontrada', 'escolher', 'escolher_empresa'].includes(visivel.tipo) && (
+          <BotaoSemNumero aoEscolher={abrirSemNumero} desabilitado={pendente} />
+        )}
         {erroCamera && (
           <p role="alert" className={ALERTA_ERRO}>
             {erroCamera}

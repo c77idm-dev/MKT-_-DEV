@@ -10,14 +10,17 @@ import { formatarDataHora } from '@/lib/formatar';
 import { exigirPermissao } from '@/modules/auth/servidor';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { codigoInterno, type CodigoInterno } from '@/modules/devolucoes/codigo-interno';
-import { ehCanal, ROTULO_CANAL, rotuloStatus } from '@/modules/devolucoes/dominio';
+import { ehCanal, ROTULO_CANAL, rotuloStatus, type Canal } from '@/modules/devolucoes/dominio';
 import { ErroDevolucao } from '@/modules/devolucoes/erros';
 import { normalizarRastreio } from '@/modules/devolucoes/rastreio';
 import {
   criarNaoIdentificada,
+  criarSemNumero,
   darChegadaPeloPedido,
   devolucaoPeloCodigo,
   receberPorRastreio,
+  type NaoIdentificadaCriada,
+  type ProdutosDoPacote,
   type ResultadoRecebimento,
 } from '@/modules/devolucoes/recebimento';
 import type { ProdutoCandidato } from '@/modules/catalogo/codigo-lido';
@@ -211,6 +214,7 @@ function estadoDaResposta(r: Exclude<ResultadoRecebimento, { tipo: 'escolher' }>
  * `origem=camera` (extra, E25): a leitura veio da câmera, que manda pelo botão escondido do formulário.
  * `intencao=dar_chegada` (extra, E27): o toque em "Dar chegada" na ficha, com a devolução escolhida e o pedido lido.
  * `proximo=1` (extra, revisão da E29): a leitura veio depois do "Próximo pacote" (desliga `desconhecidoDaMesmaEtiqueta`).
+ * `intencao=criar_sem_numero` (extra, E40): o pacote sem nenhum número, com a chave do envio (`idEnvio`) no lugar do rastreio.
  */
 export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: FormData): Promise<EstadoRecebimento> {
   const usuario = await exigirPermissao('operar_devolucoes');
@@ -220,15 +224,20 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
   const intencao = dados.get('intencao');
   const db = obterDb();
   try {
+    if (intencao === 'criar_sem_numero') {
+      // (extra, E40, Suporte nº 132) O pacote sem nenhum número: o mesmo caminho da não identificada, sem rastreio; o toque
+      // duplo e o reenvio são barrados pela chave do envio que a tela criou (`idEnvio`).
+      const pacote = pacoteDoFormulario(dados);
+      if (!pacote) return { tipo: 'erro', mensagem: 'Marketplace desconhecido. Escolha de novo.' };
+      const criada = await criarSemNumero(db, String(dados.get('idEnvio') ?? ''), usuario, await empresaParaCriar(usuario, dados), new Date(), pacote.canal, pacote.produtos);
+      revalidatePath('/fluxo');
+      revalidatePath('/bancada'); // (E29) a fila da Bancada
+      return estadoDoSemNumero(criada, pacote.canal);
+    }
     if (intencao === 'criar_nao_identificada') {
-      // (extra, E31) `canal`: o marketplace escolhido; ausente ou "Não sei" = vazio, como antes. Valor inválido é recusado.
-      const canalTexto = String(dados.get('canal') ?? '');
-      if (canalTexto && !ehCanal(canalTexto)) return { tipo: 'erro', mensagem: 'Marketplace desconhecido. Escolha de novo.' };
-      const canal = canalTexto && ehCanal(canalTexto) ? canalTexto : null;
-      // (extra, E32) Os produtos que o Operador informou (EAN e quantidade); "sem produtos" registra como na E31.
-      const semProdutos = dados.get('semProdutos') === '1';
-      const informados = semProdutos ? [] : produtosDoFormulario(dados);
-      const produtos = informados.length > 0 ? { itens: validarProdutosInformados(informados), pedido: String(dados.get('pedido') ?? '') } : undefined;
+      const pacote = pacoteDoFormulario(dados);
+      if (!pacote) return { tipo: 'erro', mensagem: 'Marketplace desconhecido. Escolha de novo.' };
+      const { canal, produtos } = pacote;
       const criada = await criarNaoIdentificada(db, rastreio, usuario, await empresaParaCriar(usuario, dados), new Date(), canal, produtos);
       revalidatePath('/fluxo');
       revalidatePath('/bancada'); // (E29) a fila da Bancada
@@ -283,6 +292,51 @@ export async function registrarChegadaAcao(anterior: EstadoRecebimento, dados: F
     if (erro instanceof ErroDevolucao) return { tipo: 'erro', mensagem: erro.message };
     throw erro;
   }
+}
+
+/**
+ * (extra, E31 e E32) O marketplace e os produtos do pacote, do formulário "Quais produtos vieram?". `canal` ausente ou
+ * "Não sei" = vazio, como antes; valor inválido devolve null (a tela pede para escolher de novo). "Sem produtos" registra
+ * como na E31. A validação dos produtos lança `ErroDevolucao`, como antes.
+ */
+function pacoteDoFormulario(dados: FormData): { canal: Canal | null; produtos: ProdutosDoPacote | undefined } | null {
+  const canalTexto = String(dados.get('canal') ?? '');
+  if (canalTexto && !ehCanal(canalTexto)) return null;
+  const canal = canalTexto && ehCanal(canalTexto) ? canalTexto : null;
+  const semProdutos = dados.get('semProdutos') === '1';
+  const informados = semProdutos ? [] : produtosDoFormulario(dados);
+  const produtos = informados.length > 0 ? { itens: validarProdutosInformados(informados), pedido: String(dados.get('pedido') ?? '') } : undefined;
+  return { canal, produtos };
+}
+
+/**
+ * (extra, E40) O cartão verde do pacote sem nenhum número. O código DEV é o único número do pacote: a nota pede para
+ * escrevê-lo nele. Com os produtos informados, a conferência segue sem o Gestor (E32); sem eles, o Gestor liga antes (E31).
+ * O mesmo envio repetido (toque duplo, rede lenta) mostra o mesmo cartão, sem criar outra devolução.
+ */
+function estadoDoSemNumero(criada: NaoIdentificadaCriada, canal: Canal | null): EstadoRecebimento {
+  const marketplace = canal ? ` (marketplace: ${ROTULO_CANAL[canal]})` : '';
+  const repetido = criada.jaRegistrada ? ' O registro já tinha sido feito: nada foi criado de novo.' : '';
+  const nota = `Escreva ${criada.codigo} no pacote: é o único número dele (extra).${repetido}`;
+  if (criada.unidades > 0) {
+    const aviso = criada.pedidoJaTem ? ` O pedido informado já tem a devolução ${criada.pedidoJaTem}: o Gestor confere (extra).` : '';
+    return {
+      tipo: 'sucesso',
+      titulo: 'Chegada registrada',
+      mensagem: `${criada.codigo} (pacote sem nenhum número) foi para "Pedidos Chegados - Aguardando Conferência" com ${criada.unidades} ${criada.unidades === 1 ? 'unidade' : 'unidades'}${marketplace}, pelos produtos que você informou (extra). Tire a Foto 1 e a Foto 2 abaixo e confira: não precisa esperar o Gestor. O Gestor liga à venda e à empresa certas depois.${aviso}`,
+      codigos: [criada.codigo],
+      nota,
+      naoIdentificada: { id: criada.id, codigo: criada.codigo, comUnidades: true },
+    };
+  }
+  return {
+    tipo: 'sucesso',
+    titulo: 'Pacote sem número registrado',
+    mensagem: `${criada.codigo} foi para "Pedidos Chegados - Aguardando Conferência", marcada como não identificada${marketplace}. Tire a Foto 1 e a Foto 2 abaixo; o Gestor liga à venda e à empresa certas depois.`,
+    codigos: [criada.codigo],
+    nota,
+    naoIdentificada: { id: criada.id, codigo: criada.codigo },
+  };
 }
 
 /** (extra, E32) A descrição do produto do EAN lido, para a lista "Quais produtos vieram?" ("sem cadastro" quando não acha). */

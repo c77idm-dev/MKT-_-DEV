@@ -827,3 +827,170 @@ describe('(E34) empresa no Recebimento', () => {
     expect(campos(mocks.registrar.mock.calls[1][1] as FormData)).toMatchObject({ intencao: 'receber', rastreio: 'BRVELHO', empresaBalde: EMPRESAS[1].id });
   });
 });
+
+describe('(extra, E40, Suporte nº 132) "Pacote sem nenhum número"', () => {
+  const EMPRESAS = [
+    { id: '11111111-1111-4111-8111-111111111111', nome: 'Empresa A' },
+    { id: '22222222-2222-4222-8222-222222222222', nome: 'Empresa B' },
+  ];
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const secao = () => within(screen.getByTestId('pacote-sem-numero'));
+  const produtos = () => within(screen.getByTestId('produtos-do-pacote'));
+
+  /** Abre o Recebimento e toca em "Pacote sem nenhum número" (o botão vale 0,7 s depois de aparecer). */
+  async function abrirSemNumero() {
+    if (!screen.queryByRole('button', { name: 'Pacote sem nenhum número' })) fireEvent.click(screen.getByRole('button', { name: 'Chegou um pacote' }));
+    passarTrava();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Pacote sem nenhum número' })));
+  }
+
+  async function escolherDoSemNumero(nome: string) {
+    passarTrava();
+    await act(async () => fireEvent.click(secao().getByRole('button', { name: nome })));
+    passarTrava();
+  }
+
+  it('o botão fica junto do campo, com a dica; o toque pula a leitura do código: abre a escolha do marketplace e tira o campo', async () => {
+    render(<FormularioRecebimento />);
+    fireEvent.click(screen.getByRole('button', { name: 'Chegou um pacote' }));
+    const botao = screen.getByRole('button', { name: 'Pacote sem nenhum número' });
+    expect(botao.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(botao.getAttribute('aria-describedby') ?? '')?.textContent).toBe('sem rastreio, pedido ou etiqueta (extra)');
+    await abrirSemNumero();
+    expect(screen.getByRole('heading', { name: 'Pacote sem nenhum número' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Pacote sem nenhum número' }));
+    expect(secao().getByRole('heading', { name: 'De qual marketplace?' })).toBeTruthy();
+    expect(screen.queryByLabelText('Código de Rastreamento')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Registrar chegada' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ler com a câmera' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pacote sem nenhum número' })).toBeNull();
+    expect(mocks.registrar).not.toHaveBeenCalled();
+  });
+
+  it('o toque logo depois de o botão aparecer não vale (toque duplo no "Chegou um pacote")', async () => {
+    render(<FormularioRecebimento />);
+    fireEvent.click(screen.getByRole('button', { name: 'Chegou um pacote' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Pacote sem nenhum número' })));
+    expect(screen.queryByTestId('pacote-sem-numero')).toBeNull();
+  });
+
+  it('no celular, com a câmera aberta, o toque fecha a câmera (o pacote não tem código para ler)', async () => {
+    mocks.pontoFino = false;
+    mocks.situacao = 'lendo';
+    render(<FormularioRecebimento />);
+    fireEvent.click(screen.getByRole('button', { name: 'Chegou um pacote' }));
+    mocks.fechar.mockClear();
+    await abrirSemNumero();
+    expect(mocks.fechar).toHaveBeenCalled();
+  });
+
+  it('envia criar_sem_numero com um idEnvio (UUID), a empresa escolhida, o canal e os produtos; sem rastreio', async () => {
+    render(<FormularioRecebimento empresaId={EMPRESAS[0].id} empresas={EMPRESAS} />);
+    await abrirSemNumero();
+    fireEvent.click(secao().getByRole('radio', { name: 'Empresa B' }));
+    await escolherDoSemNumero('Shopee');
+    await somarEan('7891000100103');
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: 'Registrar chegada e conferir' })));
+    const dados = mocks.registrar.mock.calls[0][1] as FormData;
+    expect(dados.get('intencao')).toBe('criar_sem_numero');
+    expect(String(dados.get('idEnvio'))).toMatch(UUID);
+    expect(dados.get('rastreio')).toBeNull();
+    expect(dados.get('canal')).toBe('SHOPEE');
+    expect(dados.get('empresaId')).toBe(EMPRESAS[1].id);
+    expect(dados.getAll('produtoEan')).toEqual(['7891000100103']);
+  });
+
+  it('"Registrar sem informar produtos" também vale (o Gestor liga depois)', async () => {
+    render(<FormularioRecebimento />);
+    await abrirSemNumero();
+    await escolherDoSemNumero('Não sei');
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: SEM_PRODUTOS })));
+    const dados = mocks.registrar.mock.calls[0][1] as FormData;
+    expect(dados.get('intencao')).toBe('criar_sem_numero');
+    expect(dados.get('semProdutos')).toBe('1');
+    expect(dados.get('canal')).toBeNull();
+  });
+
+  it('o erro aparece no próprio pacote sem número, com os produtos; o novo envio leva o mesmo idEnvio (o servidor não cria dois)', async () => {
+    mocks.respostas = [{ tipo: 'erro', mensagem: 'Não deu para registrar. Toque em "Pacote sem nenhum número" de novo.' }];
+    render(<FormularioRecebimento />);
+    await abrirSemNumero();
+    await escolherDoSemNumero('Shopee');
+    await somarEan('7891000100103');
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: 'Registrar chegada e conferir' })));
+    expect(secao().getByRole('alert').textContent).toContain('Não deu para registrar');
+    expect(screen.getAllByTestId('produto-informado')).toHaveLength(1);
+    passarTrava();
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: 'Registrar chegada e conferir' })));
+    const [primeiro, segundo] = mocks.registrar.mock.calls.map((c) => (c[1] as FormData).get('idEnvio'));
+    expect(primeiro).toBeTruthy();
+    expect(segundo).toBe(primeiro);
+  });
+
+  it('registrado: o cartão verde com "Conferir agora", as fotos e "Próximo pacote"; o campo e o botão voltam', async () => {
+    mocks.respostas = [
+      {
+        tipo: 'sucesso',
+        titulo: 'Chegada registrada',
+        mensagem: 'DEV-000009 (pacote sem nenhum número) foi para "Pedidos Chegados - Aguardando Conferência" com 1 unidade',
+        nota: 'Escreva DEV-000009 no pacote: é o único número dele (extra).',
+        codigos: ['DEV-000009'],
+        naoIdentificada: { id: 'n9', codigo: 'DEV-000009', comUnidades: true },
+      },
+    ];
+    render(<FormularioRecebimento />);
+    await abrirSemNumero();
+    await escolherDoSemNumero('Shopee');
+    await somarEan('7891000100103');
+    await act(async () => fireEvent.click(produtos().getByRole('button', { name: 'Registrar chegada e conferir' })));
+    passarTrava();
+    expect(screen.queryByTestId('pacote-sem-numero')).toBeNull();
+    expect(screen.getByTestId('cartao-resultado').textContent).toContain('Escreva DEV-000009 no pacote');
+    expect(screen.getByRole('button', { name: /^Conferir agora/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Próximo pacote' })).toBeTruthy();
+    expect(screen.getByText('Fotos do pacote')).toBeTruthy();
+    expect(screen.getByLabelText('Código de Rastreamento')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pacote sem nenhum número' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('Chegada registrada');
+  });
+
+  it('cada pacote sem número tem o seu idEnvio: o próximo não repete o anterior', async () => {
+    const verde = (n: string) => ({ tipo: 'sucesso', titulo: 'Pacote sem número registrado', mensagem: n, codigos: [n], naoIdentificada: { id: n, codigo: n } });
+    mocks.respostas = [verde('DEV-000010'), verde('DEV-000011')];
+    render(<FormularioRecebimento />);
+    for (let i = 0; i < 2; i++) {
+      await abrirSemNumero();
+      await escolherDoSemNumero('Não sei');
+      await act(async () => fireEvent.click(produtos().getByRole('button', { name: SEM_PRODUTOS })));
+    }
+    const [primeiro, segundo] = mocks.registrar.mock.calls.map((c) => (c[1] as FormData).get('idEnvio'));
+    expect(segundo).not.toBe(primeiro);
+  });
+
+  it('o Voltar da escolha do marketplace sai do pacote sem número e volta ao campo', async () => {
+    render(<FormularioRecebimento />);
+    await abrirSemNumero();
+    passarTrava();
+    await act(async () => fireEvent.click(secao().getByRole('button', { name: 'Voltar' })));
+    expect(screen.queryByTestId('pacote-sem-numero')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Código de Rastreamento'));
+    expect(mocks.registrar).not.toHaveBeenCalled();
+  });
+
+  it('enquanto uma leitura é enviada, o botão espera (a resposta dela fecharia o pacote sem número)', async () => {
+    let responder: (estado: EstadoRecebimento) => void = () => undefined;
+    mocks.registrar.mockImplementationOnce(() => new Promise<EstadoRecebimento>((r) => (responder = r)));
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BR1');
+    expect((screen.getByRole('button', { name: 'Pacote sem nenhum número' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => responder(VERDE));
+    expect((screen.getByRole('button', { name: 'Pacote sem nenhum número' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('com a pergunta "De onde veio este pacote?" na tela (o pacote tem número), o botão não aparece', async () => {
+    mocks.respostas = [{ tipo: 'nao_encontrada', rastreio: 'BR404' }];
+    render(<FormularioRecebimento />);
+    await lerPeloCampo('BR404');
+    expect(screen.queryByRole('button', { name: 'Pacote sem nenhum número' })).toBeNull();
+  });
+});

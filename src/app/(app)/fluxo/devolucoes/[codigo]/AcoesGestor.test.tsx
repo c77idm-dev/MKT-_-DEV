@@ -266,3 +266,22 @@ describe('FormularioIdentificar (E31): o marketplace que o Operador escolheu já
     expect(screen.getByText('Adicionar item')).toBeTruthy();
   });
 });
+
+describe('FormularioIdentificar (extra, E40, Suporte nº 132): a venda certa e a empresa certa', () => {
+  const acao = vi.fn(async (): Promise<EstadoAcaoGestor> => ({ erros: [] }));
+
+  it('com outra empresa para escolher, diz a empresa de hoje e leva ao "Mudar de empresa" em Corrigir (Gestor)', () => {
+    render(<FormularioIdentificar acao={acao} canal={null} empresa={{ atual: 'Megadino', podeMudar: true }} />);
+    const dica = screen.getByTestId('identificar-empresa');
+    expect(dica.textContent).toContain('Empresa de hoje: Megadino');
+    expect(screen.getByRole('link', { name: /Mudar de empresa/ }).getAttribute('href')).toBe('#corrigir');
+  });
+
+  it('sem outra empresa para escolher (ou sem a informação), não fala da empresa', () => {
+    const { unmount } = render(<FormularioIdentificar acao={acao} canal={null} empresa={{ atual: 'Megadino', podeMudar: false }} />);
+    expect(screen.queryByTestId('identificar-empresa')).toBeNull();
+    unmount();
+    render(<FormularioIdentificar acao={acao} canal={null} />);
+    expect(screen.queryByTestId('identificar-empresa')).toBeNull();
+  });
+});

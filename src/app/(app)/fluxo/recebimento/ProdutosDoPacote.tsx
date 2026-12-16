@@ -28,16 +28,23 @@ export function quantidadeValida(texto: string): boolean {
  * sem esperar o Gestor. EAN sem cadastro vale ("Sem cadastro"). O número do pedido é opcional e só fica de referência
  * (não aparece para o Mercado Livre, que a sincronização liga sozinha). "Registrar sem informar produtos" mantém o caminho
  * da E31 (o Gestor liga pedido e unidades). Os campos vão no mesmo formulário da escolha do marketplace.
+ *
+ * (extra, E40, Suporte nº 132) O pacote sem nenhum número usa a mesma tela: em vez do `rastreio`, vai o `idEnvio` (um
+ * por pacote, o mesmo nos reenvios), e o servidor não cria duas devoluções com ele.
  */
 export function ProdutosDoPacote({
   rastreio,
+  idEnvio,
   canal,
   acao,
   pendente,
   aoVoltar,
   empresaId = null,
 }: {
-  rastreio: string;
+  /** O código lido que o sistema não conhece. */
+  rastreio?: string;
+  /** (extra, E40) O pacote sem nenhum número: o id deste envio, no lugar do `rastreio`. */
+  idEnvio?: string;
   canal: Canal | '';
   acao: (dados: FormData) => void;
   pendente: boolean;
@@ -124,8 +131,17 @@ export function ProdutosDoPacote({
       }}
       className="flex flex-col gap-3"
     >
-      <input type="hidden" name="intencao" value="criar_nao_identificada" />
-      <input type="hidden" name="rastreio" value={rastreio} />
+      {idEnvio ? (
+        <>
+          <input type="hidden" name="intencao" value="criar_sem_numero" />
+          <input type="hidden" name="idEnvio" value={idEnvio} />
+        </>
+      ) : (
+        <>
+          <input type="hidden" name="intencao" value="criar_nao_identificada" />
+          <input type="hidden" name="rastreio" value={rastreio ?? ''} />
+        </>
+      )}
       {canal && <input type="hidden" name="canal" value={canal} />}
       {empresaId && <input type="hidden" name="empresaId" value={empresaId} />}
       {linhas.map((l) => (

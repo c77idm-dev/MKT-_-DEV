@@ -103,8 +103,14 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
   if (!achada || achada.detalhe.expurgadaEm) notFound();
   const d = achada.detalhe;
   // (extra, E34; R9-8) Aberta de outra empresa (que a pessoa acessa): avisa e oferece a troca, em vez de "não encontrada".
-  const { ativa } = await empresasEAtiva(usuario);
+  const { permitidas, ativa } = await empresasEAtiva(usuario);
   const outraEmpresa = achada.empresa && ativa && achada.empresa.id !== ativa.id ? achada.empresa : null;
+  // (extra, E40, Suporte nº 132) No "Identificar devolução": a empresa de hoje e se há outra que recebe registro (as do
+  // "Mudar de empresa", em Corrigir).
+  const empresaDaIdentificacao = {
+    atual: achada.empresa?.nome ?? null,
+    podeMudar: permitidas.some((e) => e.ativa && !e.aClassificar && e.id !== achada.empresa?.id),
+  };
   const apagada = d.apagadaEm !== null;
   const etapa = apagada ? undefined : ETAPAS.find((e) => e.numero === ETAPA_DO_STATUS[d.status]);
   // (extra, 11/12) "O que o cliente disse" (mensagens do comprador na reclamação do ML), perto do "Motivo do cliente".
@@ -267,7 +273,15 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
         <SecaoHistorico devolucaoId={d.id} codigo={d.codigo} />
       )}
 
-      {ehGestor && !apagada && d.naoIdentificada && <FormularioIdentificar acao={identificarAcao.bind(null, d.id, d.codigo)} canal={d.canal} unidades={d.itens.length} pedido={d.pedidos[0] ?? ''} />}
+      {ehGestor && !apagada && d.naoIdentificada && (
+        <FormularioIdentificar
+          acao={identificarAcao.bind(null, d.id, d.codigo)}
+          canal={d.canal}
+          unidades={d.itens.length}
+          pedido={d.pedidos[0] ?? ''}
+          empresa={empresaDaIdentificacao}
+        />
+      )}
       {/* (extra, E29) Corrigir (Gestor): o último bloco da página, recolhido (o cancelar da E24 está dentro, por último). */}
       {ehGestor && !apagada && (
         <>

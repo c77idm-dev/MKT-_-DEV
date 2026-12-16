@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DbOuTx } from '@/db/client';
-import { devolucoes, empresas, itensDevolucao } from '@/db/schema';
+import { devolucoes, empresas, eventosHistorico, itensDevolucao } from '@/db/schema';
 import { ehUuid } from '@/lib/uuid';
 import { devolucaoVisivel } from '@/modules/apagadas/filtro';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
@@ -492,16 +492,11 @@ export async function criarNaoIdentificada(
   agora: Date = new Date(),
   canal: Canal | null = null,
   produtos?: ProdutosDoPacote,
-): Promise<{ id: string; codigo: string; unidades: number; pedidoJaTem?: string }> {
-  exigirTransicao(
-    { de: null, para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil, naoIdentificada: true },
-    'Seu perfil não pode registrar um pacote não identificado.',
-  );
+): Promise<NaoIdentificadaCriada> {
+  exigirPodeRegistrarNaoIdentificada(usuario);
   const rastreio = rastreioOuErro(rastreioBruto);
   if (codigoInterno(rastreio)) throw new ErroDevolucao(MENSAGEM_CODIGO_INTERNO);
-  const pedido = produtos?.pedido?.trim() ?? '';
-  if (pedido.length > 60) throw new ErroDevolucao('Número do pedido: no máximo 60 caracteres.');
-  const guardarPedido = pedido !== '' && canal !== null && canal !== 'MERCADO_LIVRE';
+  const pedido = pedidoInformado(produtos);
   return db.transaction(async (tx) => {
     // Trava por rastreio, espaço 1 (a gestão de usuários usa o 2); sem índice único: várias devoluções podem dividir um rastreio). Serializa duas leituras
     // simultâneas de um código novo: a segunda enxerga a linha da primeira e recusa.
@@ -519,50 +514,146 @@ export async function criarNaoIdentificada(
       }
       throw new ErroDevolucao(`Já existe a devolução ${existente.codigo} com este rastreio. Registre a chegada por ela.`);
     }
-    const resolvidos = produtos ? await resolverProdutosInformados(tx, produtos.itens) : [];
-    const pedidoJaTem = guardarPedido && canal ? (await codigosAtivosPorPedido(tx, [{ canal, pedido }])).get(chavePedido(canal, pedido)) : undefined;
-    const [criada] = await tx
-      .insert(devolucoes)
-      .values({
-        origem: 'MANUAL',
-        canal,
-        rastreio,
-        empresaId,
-        fluxoVersao: FLUXO_DAS_NOVAS,
-        status: 'AGUARDANDO_CONFERENCIA',
-        naoIdentificada: true,
-        ...(guardarPedido ? { pedidosExternos: [pedido] } : {}),
-        criadoPor: usuario.id,
-        criadaEm: agora,
-        recebidaEm: agora,
-        recebidaPor: usuario.id,
-        atualizadaEm: agora,
-      })
-      .returning({ id: devolucoes.id, codigo: devolucoes.codigo });
-    const linhas = resolvidos.flatMap((r) => Array.from({ length: r.quantidade }, () => ({ sku: r.sku, produtoEsperadoId: r.produtoId })));
-    if (linhas.length > 0) {
-      await tx.insert(itensDevolucao).values(linhas.map((l, i) => ({ devolucaoId: criada.id, unidade: i + 1, sku: l.sku, produtoEsperadoId: l.produtoEsperadoId })));
+    return gravarNaoIdentificada(tx, { rastreio, usuario, empresaId, agora, canal, produtos, pedido, doEvento: { rastreio } });
+  });
+}
+
+/** O que a criação da não identificada devolve. `jaRegistrada` (extra, E40): o mesmo envio repetido achou a que já existia. */
+export type NaoIdentificadaCriada = { id: string; codigo: string; unidades: number; pedidoJaTem?: string; jaRegistrada?: true };
+
+function exigirPodeRegistrarNaoIdentificada(usuario: UsuarioSessao): void {
+  exigirTransicao(
+    { de: null, para: 'AGUARDANDO_CONFERENCIA', ator: usuario.perfil, naoIdentificada: true },
+    'Seu perfil não pode registrar um pacote não identificado.',
+  );
+}
+
+/** O pedido opcional que o Operador anotou (E32), sem espaços nas pontas; até 60 caracteres. */
+function pedidoInformado(produtos: ProdutosDoPacote | undefined): string {
+  const pedido = produtos?.pedido?.trim() ?? '';
+  if (pedido.length > 60) throw new ErroDevolucao('Número do pedido: no máximo 60 caracteres.');
+  return pedido;
+}
+
+/**
+ * A gravação da não identificada (a linha, as unidades e o evento), dentro da transação de quem chama, depois das travas
+ * dele: a do rastreio (`criarNaoIdentificada`) ou a do envio sem número (`criarSemNumero`). `doEvento`: o que identifica o
+ * pacote no evento (o rastreio; ou, no sem número, a marca e a chave do envio).
+ */
+async function gravarNaoIdentificada(
+  tx: DbOuTx,
+  p: {
+    rastreio: string | null;
+    usuario: UsuarioSessao;
+    empresaId: string;
+    agora: Date;
+    canal: Canal | null;
+    produtos: ProdutosDoPacote | undefined;
+    pedido: string;
+    doEvento: Record<string, unknown>;
+  },
+): Promise<NaoIdentificadaCriada> {
+  const { rastreio, usuario, empresaId, agora, canal, produtos, pedido } = p;
+  const guardarPedido = pedido !== '' && canal !== null && canal !== 'MERCADO_LIVRE';
+  const resolvidos = produtos ? await resolverProdutosInformados(tx, produtos.itens) : [];
+  const pedidoJaTem = guardarPedido && canal ? (await codigosAtivosPorPedido(tx, [{ canal, pedido }])).get(chavePedido(canal, pedido)) : undefined;
+  const [criada] = await tx
+    .insert(devolucoes)
+    .values({
+      origem: 'MANUAL',
+      canal,
+      rastreio,
+      empresaId,
+      fluxoVersao: FLUXO_DAS_NOVAS,
+      status: 'AGUARDANDO_CONFERENCIA',
+      naoIdentificada: true,
+      ...(guardarPedido ? { pedidosExternos: [pedido] } : {}),
+      criadoPor: usuario.id,
+      criadaEm: agora,
+      recebidaEm: agora,
+      recebidaPor: usuario.id,
+      atualizadaEm: agora,
+    })
+    .returning({ id: devolucoes.id, codigo: devolucoes.codigo });
+  const linhas = resolvidos.flatMap((r) => Array.from({ length: r.quantidade }, () => ({ sku: r.sku, produtoEsperadoId: r.produtoId })));
+  if (linhas.length > 0) {
+    await tx.insert(itensDevolucao).values(linhas.map((l, i) => ({ devolucaoId: criada.id, unidade: i + 1, sku: l.sku, produtoEsperadoId: l.produtoEsperadoId })));
+  }
+  await registrarEvento(tx, {
+    entidade: 'devolucao',
+    entidadeId: criada.id,
+    acao: linhas.length > 0 ? ACAO_COM_PRODUTOS : ACAO_SEM_PRODUTOS,
+    de: null,
+    para: 'AGUARDANDO_CONFERENCIA',
+    usuarioId: usuario.id,
+    dados: {
+      ...p.doEvento,
+      ...(canal ? { canal } : {}),
+      ...(linhas.length > 0
+        ? {
+            unidades: linhas.length,
+            produtos: resolvidos.map((r) => ({ ean: r.ean, quantidade: r.quantidade, sku: r.sku, semCadastro: r.semCadastro, codigoUsado: r.codigoUsado })),
+            ...(pedido ? { pedidoInformado: pedido } : {}),
+          }
+        : {}),
+    },
+    em: agora,
+  });
+  return { ...criada, unidades: linhas.length, ...(pedidoJaTem ? { pedidoJaTem } : {}) };
+}
+
+const ACAO_SEM_PRODUTOS = 'criada_nao_identificada';
+const ACAO_COM_PRODUTOS = 'recebimento_sem_cadastro_produtos_informados';
+export const MENSAGEM_ENVIO_SEM_NUMERO = 'Não deu para registrar. Toque em "Pacote sem nenhum número" de novo.';
+
+/**
+ * (extra, E40; Suporte nº 132, operador do armazém, 16/12/2026: "as vezes chega devolução aqui no armazen que nao tem nenhum
+ * numero de identificação, seria bom se tivesse como nos darmos entrada - conferir eles - fazer todo o procedimento de fotos e
+ * videos e depois o gestor ligar eles com venda certa e empresa.") O pacote sem nenhum número: o mesmo caminho do código
+ * desconhecido (E31 e E32: marketplace, produtos, chegada e conferência), mas SEM rastreio (a coluna fica vazia, como na
+ * devolução cadastrada à mão sem rastreio; sem migração). O que identifica o pacote é o código DEV, que o Operador escreve nele.
+ *
+ * Sem rastreio não há a trava por rastreio da E32: o toque duplo e o reenvio são barrados pela chave do envio (`idEnvio`), um
+ * UUID que a tela cria ao tocar em "Pacote sem nenhum número". Sob a trava consultiva dessa chave (espaço 1, como a do
+ * rastreio), o evento da criação com a mesma chave e a mesma pessoa devolve a devolução que já existe (`jaRegistrada`), sem
+ * criar outra. A busca usa o índice (acao, em) do histórico e só olha os dois eventos da não identificada.
+ */
+export async function criarSemNumero(
+  db: DbOuTx,
+  idEnvio: string,
+  usuario: UsuarioSessao,
+  /** A empresa do "De qual empresa?", conferida por quem chama (`exigirAcessoEmpresa` com `escrita`). */
+  empresaId: string,
+  agora: Date = new Date(),
+  canal: Canal | null = null,
+  produtos?: ProdutosDoPacote,
+): Promise<NaoIdentificadaCriada> {
+  exigirPodeRegistrarNaoIdentificada(usuario);
+  if (!ehUuid(idEnvio)) throw new ErroDevolucao(MENSAGEM_ENVIO_SEM_NUMERO);
+  const chave = idEnvio.toLowerCase();
+  const pedido = pedidoInformado(produtos);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(1, hashtext(${`sem-numero:${chave}`}))`);
+    const [repetido] = await tx
+      .select({ id: devolucoes.id, codigo: devolucoes.codigo })
+      .from(eventosHistorico)
+      .innerJoin(devolucoes, sql`${devolucoes.id}::text = ${eventosHistorico.entidadeId}`)
+      .where(
+        and(
+          inArray(eventosHistorico.acao, [ACAO_SEM_PRODUTOS, ACAO_COM_PRODUTOS]),
+          eq(eventosHistorico.entidade, 'devolucao'),
+          eq(eventosHistorico.usuarioId, usuario.id),
+          sql`${eventosHistorico.dados}->>'idEnvio' = ${chave}`,
+        ),
+      )
+      .limit(1);
+    if (repetido) {
+      const [{ unidades }] = await tx
+        .select({ unidades: sql<number>`count(*)::int` })
+        .from(itensDevolucao)
+        .where(eq(itensDevolucao.devolucaoId, repetido.id));
+      return { ...repetido, unidades, jaRegistrada: true };
     }
-    await registrarEvento(tx, {
-      entidade: 'devolucao',
-      entidadeId: criada.id,
-      acao: linhas.length > 0 ? 'recebimento_sem_cadastro_produtos_informados' : 'criada_nao_identificada',
-      de: null,
-      para: 'AGUARDANDO_CONFERENCIA',
-      usuarioId: usuario.id,
-      dados: {
-        rastreio,
-        ...(canal ? { canal } : {}),
-        ...(linhas.length > 0
-          ? {
-              unidades: linhas.length,
-              produtos: resolvidos.map((r) => ({ ean: r.ean, quantidade: r.quantidade, sku: r.sku, semCadastro: r.semCadastro, codigoUsado: r.codigoUsado })),
-              ...(pedido ? { pedidoInformado: pedido } : {}),
-            }
-          : {}),
-      },
-      em: agora,
-    });
-    return { ...criada, unidades: linhas.length, ...(pedidoJaTem ? { pedidoJaTem } : {}) };
+    return gravarNaoIdentificada(tx, { rastreio: null, usuario, empresaId, agora, canal, produtos, pedido, doEvento: { semNumero: true, idEnvio: chave } });
   });
 }

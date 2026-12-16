@@ -26,6 +26,7 @@ vi.mock('@/modules/devolucoes/recebimento', () => ({
   receberPorRastreio: mocks.receber,
   darChegadaPeloPedido: mocks.darChegada,
   criarNaoIdentificada: vi.fn(),
+  criarSemNumero: vi.fn(),
   devolucaoPeloCodigo: mocks.devolucaoPeloCodigo,
 }));
 vi.mock('@/modules/retiradas/consultas', () => ({ obterRetirada: mocks.obterRetirada }));
@@ -432,6 +433,73 @@ describe('(extra, E32) a não identificada com os produtos informados pelo Opera
     criarNaoIdentificada.mockResolvedValue({ id: 'n', codigo: 'DEV-000010', unidades: 1, pedidoJaTem: 'DEV-000003' });
     const r = await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_nao_identificada', rastreio: 'XYZ2', canal: 'SHOPEE', pedido: 'P1' }, ['7891'], ['1']));
     expect(r.tipo === 'sucesso' && r.mensagem).toContain('já tem a devolução DEV-000003');
+  });
+});
+
+describe('(extra, E40, Suporte nº 132) o pacote sem nenhum número', () => {
+  const ID_ENVIO = '5f0c1a52-8f3e-4c1e-9d2a-3b4c5d6e7f80';
+  async function criar() {
+    const { criarSemNumero, criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
+    vi.mocked(criarSemNumero).mockReset();
+    vi.mocked(criarNaoIdentificada).mockClear();
+    return vi.mocked(criarSemNumero);
+  }
+  function comProdutos(campos: Record<string, string>, eans: string[], quantidades: string[]): FormData {
+    const dados = form(campos);
+    eans.forEach((e) => dados.append('produtoEan', e));
+    quantidades.forEach((q) => dados.append('produtoQuantidade', q));
+    return dados;
+  }
+
+  it('manda a chave do envio, a empresa, o canal e os produtos ao serviço; sem rastreio; o cartão pede para escrever o código no pacote', async () => {
+    const criarSemNumero = await criar();
+    criarSemNumero.mockResolvedValue({ id: 'n', codigo: 'DEV-000011', unidades: 2 });
+    const r = await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_sem_numero', idEnvio: ID_ENVIO, canal: 'SHOPEE', pedido: 'SP-2' }, ['7891'], ['2']));
+    const [, idEnvio, usuario, empresa, , canal, produtos] = criarSemNumero.mock.calls[0];
+    expect([idEnvio, usuario.id, empresa, canal]).toEqual([ID_ENVIO, 'u1', 'empresa-teste', 'SHOPEE']);
+    expect(produtos).toEqual({ itens: [{ ean: '7891', quantidade: 2 }], pedido: 'SP-2' });
+    const { criarNaoIdentificada } = await import('@/modules/devolucoes/recebimento');
+    expect(criarNaoIdentificada).not.toHaveBeenCalled();
+    expect(mocks.revalidar).toHaveBeenCalledWith('/bancada');
+    expect(r).toMatchObject({ tipo: 'sucesso', titulo: 'Chegada registrada', codigos: ['DEV-000011'], naoIdentificada: { id: 'n', codigo: 'DEV-000011', comUnidades: true } });
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('pacote sem nenhum número');
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('2 unidades (marketplace: Shopee)');
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('não precisa esperar o Gestor');
+    expect(r.tipo === 'sucesso' && r.nota).toBe('Escreva DEV-000011 no pacote: é o único número dele (extra).');
+  });
+
+  it('sem produtos ("Não sei"): sem canal e sem "Conferir agora" (o Gestor liga antes)', async () => {
+    const criarSemNumero = await criar();
+    criarSemNumero.mockResolvedValue({ id: 'n', codigo: 'DEV-000012', unidades: 0 });
+    const r = await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_sem_numero', idEnvio: ID_ENVIO, semProdutos: '1' }, ['7891'], ['1']));
+    expect(criarSemNumero.mock.calls[0][5]).toBeNull();
+    expect(criarSemNumero.mock.calls[0][6]).toBeUndefined();
+    expect(r).toMatchObject({ tipo: 'sucesso', titulo: 'Pacote sem número registrado', naoIdentificada: { id: 'n', codigo: 'DEV-000012' } });
+    expect(r.tipo === 'sucesso' && r.naoIdentificada?.comUnidades).toBeUndefined();
+    expect(r.tipo === 'sucesso' && r.mensagem).toContain('o Gestor liga à venda e à empresa certas depois');
+  });
+
+  it('o mesmo envio repetido mostra o mesmo cartão e diz que nada foi criado de novo', async () => {
+    const criarSemNumero = await criar();
+    criarSemNumero.mockResolvedValue({ id: 'n', codigo: 'DEV-000013', unidades: 1, jaRegistrada: true });
+    const r = await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_sem_numero', idEnvio: ID_ENVIO }, ['7891'], ['1']));
+    expect(r).toMatchObject({ tipo: 'sucesso', codigos: ['DEV-000013'] });
+    expect(r.tipo === 'sucesso' && r.nota).toContain('nada foi criado de novo');
+  });
+
+  it('canal inválido e produto inválido são recusados sem chamar o serviço; o erro do serviço vai para a tela', async () => {
+    const criarSemNumero = await criar();
+    expect(await registrarChegadaAcao(INICIAL, form({ intencao: 'criar_sem_numero', idEnvio: ID_ENVIO, canal: 'OLX' }))).toEqual({
+      tipo: 'erro',
+      mensagem: 'Marketplace desconhecido. Escolha de novo.',
+    });
+    expect((await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_sem_numero', idEnvio: ID_ENVIO }, ['7891'], ['0']))).tipo).toBe('erro');
+    expect(criarSemNumero).not.toHaveBeenCalled();
+    criarSemNumero.mockRejectedValue(new ErroDevolucao('Não deu para registrar. Toque em "Pacote sem nenhum número" de novo.'));
+    expect(await registrarChegadaAcao(INICIAL, comProdutos({ intencao: 'criar_sem_numero', idEnvio: 'x' }, ['7891'], ['1']))).toEqual({
+      tipo: 'erro',
+      mensagem: 'Não deu para registrar. Toque em "Pacote sem nenhum número" de novo.',
+    });
   });
 });
 

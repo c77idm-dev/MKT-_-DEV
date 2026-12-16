@@ -72,3 +72,24 @@ describe('complementoDoEvento: leitura pelo SKU (extra)', () => {
     expect(complementoDoEvento(acao, { unidades: 1 })).toBeNull();
   });
 });
+
+describe('complementoDoEvento: pacote sem nenhum número (extra, E40, Suporte nº 132)', () => {
+  it('o pacote registrado sem nenhum número diz isso, com ou sem produtos informados', () => {
+    expect(complementoDoEvento('criada_nao_identificada', { semNumero: true, idEnvio: 'x' })).toBe('(pacote sem nenhum número)');
+    expect(complementoDoEvento('recebimento_sem_cadastro_produtos_informados', { semNumero: true, produtos: [{ ean: '789', quantidade: 1 }] })).toBe(
+      '(pacote sem nenhum número)',
+    );
+  });
+
+  it('junto com os produtos lidos pelo SKU, os dois avisos', () => {
+    expect(complementoDoEvento('recebimento_sem_cadastro_produtos_informados', { semNumero: true, produtos: [{ codigoUsado: 'SKU' }] })).toBe(
+      '(pacote sem nenhum número) (1 produto lido pelo SKU)',
+    );
+  });
+
+  it('o pacote desconhecido de sempre (com rastreio) fica como estava', () => {
+    expect(complementoDoEvento('criada_nao_identificada', { rastreio: 'BR1' })).toBeNull();
+    expect(complementoDoEvento('criada_nao_identificada', null)).toBeNull();
+    expect(complementoDoEvento('criada_nao_identificada', { semNumero: 'sim' })).toBeNull();
+  });
+});

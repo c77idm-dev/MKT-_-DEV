@@ -235,7 +235,23 @@ export function FormularioEncerrar({ acao, status }: { acao: Acao; status: Statu
  * `unidades` (extra, E32): as unidades que o Operador já criou ao informar os produtos no Recebimento; com elas, a identificação
  * só liga o pedido (os itens não aparecem). `pedido`: o que o Operador anotou, como ponto de partida.
  */
-export function FormularioIdentificar({ acao, canal = null, unidades = 0, pedido = '' }: { acao: Acao; canal?: Canal | null; unidades?: number; pedido?: string }) {
+export function FormularioIdentificar({
+  acao,
+  canal = null,
+  unidades = 0,
+  pedido = '',
+  empresa,
+}: {
+  acao: Acao;
+  canal?: Canal | null;
+  unidades?: number;
+  pedido?: string;
+  /**
+   * (extra, E40, Suporte nº 132) A empresa de hoje e se o Gestor pode trocá-la ("Mudar de empresa", E34, em Corrigir): o
+   * pacote sem nenhum número nasce na empresa escolhida no Recebimento, e a venda certa pode ser de outra.
+   */
+  empresa?: { atual: string | null; podeMudar: boolean };
+}) {
   const [estado, aoEnviar, pendente] = useEnvioFormulario(acao, { erros: [] });
   return (
     <form onSubmit={aoEnviar} aria-labelledby="titulo-identificar" className={`${CARTAO} flex flex-col gap-3`}>
@@ -246,6 +262,15 @@ export function FormularioIdentificar({ acao, canal = null, unidades = 0, pedido
       {unidades > 0 && (
         <p className="text-sm text-texto-2" data-testid="identificar-unidades-informadas">
           O Operador já informou {unidades} {unidades === 1 ? 'unidade' : 'unidades'} no Recebimento (extra): elas ficam como estão; ligar o pedido não as recria. Para mudar as unidades, use Corrigir.
+        </p>
+      )}
+      {empresa?.podeMudar && (
+        <p className="text-sm text-texto-2" data-testid="identificar-empresa">
+          Empresa de hoje: <strong>{empresa.atual ?? 'A classificar'}</strong>. Se a venda é de outra empresa, use{' '}
+          <a href="#corrigir" className="font-semibold text-destaque underline">
+            &quot;Mudar de empresa&quot; em Corrigir (Gestor)
+          </a>
+          , antes ou depois de salvar (extra).
         </p>
       )}
       <SelectCanal id="identificar-canal" inicial={canal ?? ''} />
