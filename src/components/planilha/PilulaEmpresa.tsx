@@ -25,7 +25,8 @@ export function PilulaEmpresa({
       <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-acao text-xs font-bold text-sobre-acao">
         {iniciais(ativa.nome)}
       </span>
-      <span title={ativa.nome} className="min-w-0 max-w-24 truncate sm:max-w-40">
+      {/* Abaixo de 360 px só as iniciais: o nome (continua para leitor de tela) e a seta empurravam a pílula para baixo do "Sair". */}
+      <span title={ativa.nome} className="min-w-0 max-w-24 truncate max-[359px]:sr-only sm:max-w-40">
         {ativa.nome}
       </span>
     </>
@@ -49,7 +50,9 @@ export function PilulaEmpresa({
       rotulo={
         <>
           {miolo}
-          <IconePlanilha nome="seta" tamanho={16} />
+          <span className="flex max-[359px]:hidden">
+            <IconePlanilha nome="seta" tamanho={16} />
+          </span>
           <span className="sr-only">Trocar de empresa</span>
         </>
       }
