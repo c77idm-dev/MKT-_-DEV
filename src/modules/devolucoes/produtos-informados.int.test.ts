@@ -12,7 +12,7 @@ import { definirFilaParaTestes, FilaMemoria } from '@/modules/fila/fila';
 import { processarResultadoConferencia } from '@/modules/mercado-livre/resultado';
 import { listarVoltaAoArmazem } from '@/modules/volta-armazem/consulta';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste, vincularUsuarioEmpresa } from '../../../tests/helpers/fabricas';
 import { criarEvidenciasCompletas } from '../../../tests/helpers/fabricas-conferencia';
 import { buscarDevolucoes } from './busca';
 import { encerrarPendente, identificarDevolucao } from './excecoes';
@@ -45,6 +45,8 @@ beforeEach(async () => {
   operador = await criarUsuarioTeste(db, 'OPERADOR');
   gestor = await criarUsuarioTeste(db, 'GESTOR');
   fiscal = await criarUsuarioTeste(db, 'FISCAL');
+  // (segurança, B2) iniciarConferencia confere a empresa nos dois fluxos; vincula o Operador à empresa padrão das fábricas.
+  await vincularUsuarioEmpresa(db, operador.id, await empresaPadraoTeste(db));
   fila = new FilaMemoria();
   definirFilaParaTestes(fila);
   await criarProdutoTeste(db, { sku: 'FONE-01', ean: EAN_FONE, descricao: 'Fone Bluetooth' });

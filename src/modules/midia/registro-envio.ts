@@ -5,7 +5,7 @@ import { ehUuid } from '@/lib/uuid';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { conferirConteudoDaFoto } from '@/modules/conferencia/conteudo-foto';
 import { conferirConteudoDoVideo } from './conteudo-video';
-import { ehFoto, ehFotoDoPacoteV2 } from './dominio';
+import { ehFoto } from './dominio';
 import { sha256DoArquivo } from './hash';
 import { ErroEnvio, lerMetadados, registrarRecebida } from './recepcao';
 import { apagarTemporario } from './temporarios';
@@ -43,23 +43,15 @@ export async function registrarEnvio(
   if (upload.size === undefined || upload.offset !== upload.size) throw new ErroEnvio(409, 'O envio ainda não terminou.', false);
   const meta = lerMetadados(upload.metadata);
   if (typeof meta === 'string') throw new ErroEnvio(400, meta);
-  // (extra, E34, contrato R5) As fotos do fluxo novo e a do "Guardei": o conteúdo é conferido no servidor (assinatura de
-  // JPEG/PNG/WebP e limite de pixels), sem confiar no tipo declarado. Recusado, o arquivo temporário é apagado.
-  if (ehFotoDoPacoteV2(meta.tipo) || meta.tipo === 'GUARDADO') {
-    try {
-      await conferirConteudoDaFoto(upload.storage.path);
-    } catch (erro) {
-      if (erro instanceof ErroEnvio) await apagarTemporario(upload.storage.path);
-      throw erro;
-    }
-  } else if (!ehFoto(meta.tipo)) {
-    // (segurança, M4) Vídeo (ex.: Vídeo de Prova): confere a assinatura antes de deixar o worker chamar o ffmpeg nele.
-    try {
-      await conferirConteudoDoVideo(upload.storage.path);
-    } catch (erro) {
-      if (erro instanceof ErroEnvio) await apagarTemporario(upload.storage.path);
-      throw erro;
-    }
+  // (segurança, B3/M4) O conteúdo é conferido no servidor, sem confiar no tipo declarado, para TODA evidência (antes só as do
+  // fluxo novo): foto = assinatura JPEG/PNG/WebP e limite de pixels; vídeo = assinatura de container antes de o worker chamar o
+  // ffmpeg. Recusado, o arquivo temporário é apagado.
+  try {
+    if (ehFoto(meta.tipo)) await conferirConteudoDaFoto(upload.storage.path);
+    else await conferirConteudoDoVideo(upload.storage.path);
+  } catch (erro) {
+    if (erro instanceof ErroEnvio) await apagarTemporario(upload.storage.path);
+    throw erro;
   }
   const sha256 = await sha256DoArquivo(upload.storage.path);
   const r = await registrarRecebida(db, { meta, caminhoTemporario: upload.storage.path, tamanho: upload.size, sha256, usuario, agora });
