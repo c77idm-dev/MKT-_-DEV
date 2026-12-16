@@ -41,6 +41,7 @@ beforeEach(() => {
   estado.segredo = '';
   estado.chave = false;
   encerrarSessao.mockReset();
+  encerrarSessao.mockResolvedValue(undefined);
   estado.cookieApagado.mockClear();
 });
 
@@ -96,6 +97,22 @@ describe('entrar: página inicial por perfil (E29)', () => {
       await expect(entrar({ erro: null }, formulario('u@x', 'certa'))).rejects.toThrow('NEXT_REDIRECT');
       expect(redirect).toHaveBeenCalledWith(destino);
     }
+  });
+});
+
+describe('entrar: rotação de sessão (B6)', () => {
+  it('login com senha encerra a sessão que o cookie trazia antes de abrir a nova', async () => {
+    estado.token = 'sessao-antiga';
+    autenticar.mockResolvedValue({ ok: true, usuario: { id: 'u', nome: 'U', email: 'u@x', perfil: 'OPERADOR' } });
+    await expect(entrar({ erro: null }, formulario('u@x', 'certa'))).rejects.toThrow('NEXT_REDIRECT');
+    expect(encerrarSessao).toHaveBeenCalledWith(expect.anything(), 'sessao-antiga');
+  });
+
+  it('sem cookie anterior, não tenta encerrar sessão', async () => {
+    estado.token = undefined;
+    autenticar.mockResolvedValue({ ok: true, usuario: { id: 'u', nome: 'U', email: 'u@x', perfil: 'OPERADOR' } });
+    await expect(entrar({ erro: null }, formulario('u@x', 'certa'))).rejects.toThrow('NEXT_REDIRECT');
+    expect(encerrarSessao).not.toHaveBeenCalled();
   });
 });
 
