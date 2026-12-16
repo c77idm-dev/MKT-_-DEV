@@ -14,6 +14,9 @@ const { limparPassesUsados, conferirContasNoBitbrain } = vi.hoisted(() => ({
 }));
 vi.mock('@/modules/auth/conferencia-bitbrain', () => ({ limparPassesUsados, conferirContasNoBitbrain }));
 
+const { limparSessoesVencidas } = vi.hoisted(() => ({ limparSessoesVencidas: vi.fn(async () => 0) }));
+vi.mock('@/modules/auth/sessoes', () => ({ limparSessoesVencidas }));
+
 vi.mock('@/lib/env', async (original) => ({ ...(await original<typeof import('@/lib/env')>()), lerEnv: () => ({ PERMITIR_FALSOS: '0' }) as never }));
 
 const ctx = { db: {} as Db, fila: {} as never, agora: new Date('2026-12-09T12:00:00Z'), tentativa: 1 };
@@ -23,6 +26,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   limparPassesUsados.mockClear();
   conferirContasNoBitbrain.mockClear();
+  limparSessoesVencidas.mockClear();
 });
 
 describe('auth.conferir-bitbrain (extra)', () => {
@@ -38,6 +42,8 @@ describe('auth.conferir-bitbrain (extra)', () => {
     expect(rede).not.toHaveBeenCalled();
     expect(conferirContasNoBitbrain).not.toHaveBeenCalled();
     expect(limparPassesUsados).toHaveBeenCalledTimes(limpa ? 1 : 0);
+    // (B6) a limpeza de sessões vencidas roda sempre, com ou sem entrada pelo Bitbrain.
+    expect(limparSessoesVencidas).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({ tarefa: 'auth.conferir-bitbrain', conferidos: 0, encerrados: 0, semResposta: 0 });
   });
 
