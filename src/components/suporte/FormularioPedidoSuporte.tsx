@@ -1,10 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, ROTULO } from '@/components/estilos';
 import { MAXIMO_TEXTO, ROTULO_TIPO, TIPOS_SUPORTE, type TipoSuporte } from '@/modules/suporte/contrato';
-import { CampoFotos } from './CampoFotos';
+import { CampoFotos, DICA_COLAR_PRINT, type ColarFotos } from './CampoFotos';
 import { MENSAGEM_FOTOS_GRANDES } from '@/modules/suporte/contrato';
 import { anexarFotos, enviar, erroDaResposta, fotosCabem } from './envio';
 
@@ -22,6 +22,7 @@ export function FormularioPedidoSuporte({ referencia, de }: { referencia: string
   const [fotos, setFotos] = useState<Blob[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const campoFotos = useRef<ColarFotos>(null);
 
   async function aoEnviar(e: FormEvent) {
     e.preventDefault();
@@ -76,13 +77,15 @@ export function FormularioPedidoSuporte({ referencia, de }: { referencia: string
           value={texto}
           maxLength={MAXIMO_TEXTO}
           rows={6}
+          placeholder={`Escreva seu pedido. ${DICA_COLAR_PRINT}`}
           onChange={(e) => setTexto(e.target.value)}
+          onPaste={(e) => campoFotos.current?.colar(e)}
           className="w-full rounded-lg border border-borda-campo bg-superficie px-3 py-2 text-[15px]"
         />
         <span className="self-end text-xs text-texto-2">{`${texto.length}/${MAXIMO_TEXTO}`}</span>
       </div>
       <p className={ALERTA_ATENCAO}>{AVISO_DADOS_CLIENTE}</p>
-      <CampoFotos fotos={fotos} aoMudar={setFotos} desligado={enviando} />
+      <CampoFotos ref={campoFotos} fotos={fotos} aoMudar={setFotos} desligado={enviando} />
       {erro && (
         <p role="alert" className={ALERTA_ERRO}>
           {erro}

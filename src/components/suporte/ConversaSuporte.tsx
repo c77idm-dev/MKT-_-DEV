@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { FotoAmpliada } from '@/components/FotoAmpliada';
 import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, ROTULO } from '@/components/estilos';
 import { esquemaConversa, MAXIMO_TEXTO, MENSAGEM_FOTOS_GRANDES, ROTULO_SITUACAO, ROTULO_TIPO, type AnexoSuporte, type ConversaSuporte as Conversa, type MensagemSuporte } from '@/modules/suporte/contrato';
-import { CampoFotos } from './CampoFotos';
+import { CampoFotos, DICA_COLAR_PRINT, type ColarFotos } from './CampoFotos';
 import { anexarFotos, AVISO_RESOLVIDO, enviar, erroDaResposta, fotosCabem, MENSAGEM_SEM_RESPOSTA } from './envio';
 
 /** Consulta a cada 2 minutos, só com a aba visível, e logo depois de enviar. */
@@ -90,6 +90,7 @@ export function ConversaSuporte({ pedidoId }: { pedidoId: number }) {
   const [enviando, setEnviando] = useState(false);
   const [naoEnviado, setNaoEnviado] = useState<string | null>(null);
   const [fotosPerdidas, setFotosPerdidas] = useState(false);
+  const campoFotos = useRef<ColarFotos>(null);
   const carregando = useRef(false);
   // Pedido de consulta que chegou com outra em andamento (por exemplo, logo depois de enviar): roda quando ela termina.
   const deNovo = useRef(false);
@@ -224,12 +225,14 @@ export function ConversaSuporte({ pedidoId }: { pedidoId: number }) {
               value={rascunho}
               maxLength={MAXIMO_TEXTO}
               rows={3}
+              placeholder={`Escreva sua mensagem. ${DICA_COLAR_PRINT}`}
               onChange={(e) => setRascunho(e.target.value)}
+              onPaste={(e) => campoFotos.current?.colar(e)}
               className="w-full rounded-lg border border-borda-campo bg-superficie px-3 py-2 text-[15px]"
             />
             <span className="self-end text-xs text-texto-2">{`${rascunho.length}/${MAXIMO_TEXTO}`}</span>
           </div>
-          <CampoFotos fotos={fotos} aoMudar={setFotos} desligado={enviando} />
+          <CampoFotos ref={campoFotos} fotos={fotos} aoMudar={setFotos} desligado={enviando} />
           {erro && (
             <p role="alert" className={ALERTA_ERRO}>
               {erro}

@@ -4,7 +4,7 @@ import { devolucoes, retiradasFull, usuarios } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { exigirAcessoDevolucao, exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
-import { LIMITE_FOTOS_JUNTAS_BYTES, MAXIMO_ANEXOS, MENSAGEM_FOTOS_GRANDES } from './contrato';
+import { LIMITE_FOTOS_JUNTAS_BYTES, MAXIMO_ANEXOS, MENSAGEM_FOTOS_GRANDES, MENSAGEM_TIPO_FOTO } from './contrato';
 
 /** (extra, E39) As regras do lado das Devoluções no suporte (spec E39, 6.2 e 6.4). */
 
@@ -69,7 +69,7 @@ async function ehFotoAceita(f: File): Promise<boolean> {
 /** Até 4 fotos JPEG, PNG ou WebP (pelo conteúdo), até 5 MB cada e 6 MB juntas. */
 export async function conferirFotos(fotos: File[]): Promise<{ ok: true } | { ok: false; mensagem: string }> {
   if (fotos.length > MAXIMO_ANEXOS) return { ok: false, mensagem: 'Mande até 4 fotos.' };
-  for (const f of fotos) if (!(await ehFotoAceita(f))) return { ok: false, mensagem: 'Só fotos JPEG, PNG ou WebP.' };
+  for (const f of fotos) if (!(await ehFotoAceita(f))) return { ok: false, mensagem: MENSAGEM_TIPO_FOTO };
   if (fotos.some((f) => f.size > LIMITE_FOTO_BYTES)) return { ok: false, mensagem: 'Foto grande demais (até 5 MB).' };
   if (fotos.reduce((s, f) => s + f.size, 0) > LIMITE_ENVIO_BYTES) return { ok: false, mensagem: MENSAGEM_FOTOS_GRANDES };
   return { ok: true };

@@ -126,6 +126,62 @@ describe('ConversaSuporte (extra, E39)', () => {
     expect(campo.value).toBe('Segunda, escrita durante o envio');
   });
 
+  // (extra, E41, Suporte nº 133) "Poder colcar o print direto na mensagem para anexear no suporte".
+  describe('colar um print com Ctrl+V (extra, E41)', () => {
+    beforeEach(() => {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:previa') });
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(URL, 'createObjectURL');
+      Reflect.deleteProperty(URL, 'revokeObjectURL');
+    });
+
+    const arquivo = (f: File) => ({ kind: 'file', type: f.type, getAsFile: () => f });
+    const textoCopiado = { kind: 'string', type: 'text/plain', getAsString: (cb: (t: string) => void) => cb('texto') };
+
+    it('colar um print na mensagem vira anexo e vai junto com o texto', async () => {
+      fetchMock.mockResolvedValueOnce(resposta(200, conversa())).mockResolvedValueOnce(resposta(201, {})).mockResolvedValueOnce(resposta(200, conversa()));
+      render(<ConversaSuporte pedidoId={7} />);
+      const campo = (await screen.findByLabelText('Sua mensagem')) as HTMLTextAreaElement;
+      expect(campo.getAttribute('placeholder')).toBe('Escreva sua mensagem. Pode colar um print aqui (Ctrl+V).');
+      fireEvent.change(campo, { target: { value: 'Segue o print' } });
+      expect(fireEvent.paste(campo, { clipboardData: { items: [arquivo(new File(['png'], 'image.png', { type: 'image/png' }))] } })).toBe(false);
+      expect(await screen.findByRole('img', { name: 'Foto 1' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+      expect(url).toBe('/api/suporte/pedidos/7/mensagens');
+      const corpo = init.body as FormData;
+      expect(corpo.get('texto')).toBe('Segue o print');
+      expect(corpo.getAll('fotos')).toHaveLength(1);
+      await waitFor(() => expect(screen.queryByRole('img', { name: 'Foto 1' })).toBeNull());
+    });
+
+    it('colar só texto não anexa; print com texto deixa o texto entrar', async () => {
+      fetchMock.mockResolvedValue(resposta(200, conversa()));
+      render(<ConversaSuporte pedidoId={7} />);
+      const campo = await screen.findByLabelText('Sua mensagem');
+      expect(fireEvent.paste(campo, { clipboardData: { items: [textoCopiado] } })).toBe(true);
+      await Promise.resolve();
+      expect(screen.queryByRole('button', { name: 'Tirar a foto 1' })).toBeNull();
+      expect(fireEvent.paste(campo, { clipboardData: { items: [textoCopiado, arquivo(new File(['png'], 'image.png', { type: 'image/png' }))] } })).toBe(true);
+      expect(await screen.findByRole('button', { name: 'Tirar a foto 1' })).toBeTruthy();
+    });
+
+    it('a quinta foto colada é recusada com a mesma mensagem do "Anexar foto"', async () => {
+      fetchMock.mockResolvedValue(resposta(200, conversa()));
+      render(<ConversaSuporte pedidoId={7} />);
+      const campo = await screen.findByLabelText('Sua mensagem');
+      const foto = (i: number) => new File(['x'], `f${i}.jpg`, { type: 'image/jpeg' });
+      fireEvent.change(screen.getByLabelText('Anexar foto'), { target: { files: [foto(1), foto(2), foto(3), foto(4)] } });
+      await screen.findByRole('button', { name: 'Tirar a foto 4' });
+      fireEvent.paste(campo, { clipboardData: { items: [arquivo(new File(['png'], 'image.png', { type: 'image/png' }))] } });
+      expect(await screen.findByText('Até 4 fotos por mensagem.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Tirar a foto 5' })).toBeNull();
+    });
+  });
+
   it('consulta periódica em andamento durante o envio: consulta de novo depois, para a mensagem nova aparecer', async () => {
     let terminarConsulta: (r: Response) => void = () => undefined;
     const comNova = conversa();

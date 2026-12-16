@@ -26,6 +26,9 @@ export const MAXIMO_TEXTO = 4000;
  */
 export const LIMITE_FOTOS_JUNTAS_BYTES = 6 * 1024 * 1024 - 64 * 1024;
 export const MENSAGEM_FOTOS_GRANDES = 'As fotos passam de 6 MB juntas. Mande menos fotos.';
+/** Os tipos de foto aceitos (spec E39, 6.4). O servidor confere pelo conteúdo; a tela, pelo tipo do arquivo. */
+export const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const MENSAGEM_TIPO_FOTO = 'Só fotos JPEG, PNG ou WebP.';
 
 export const esquemaPedidoResumo = z.object({
   id: z.number().int().positive(),
