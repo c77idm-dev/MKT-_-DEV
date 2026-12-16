@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto';
 import { expect, test, type Locator } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { usuarios } from '../../src/db/schema';
-import { criarDevolucaoTeste, empresaPadraoTeste } from '../helpers/fabricas';
+import { criarDevolucaoTeste, criarEmpresaTeste, empresaPadraoTeste } from '../helpers/fabricas';
 import { aguardarHidratacao, comBanco, ehCelular, entrarComo, semRolagemLateral, usuarioPorEmail } from './apoio';
 import { fotoDeTeste } from './apoio-conferencia';
 import { USUARIOS_E2E } from './dados';
@@ -96,6 +96,43 @@ test('Gestor pede ao suporte, vê a resposta no cabeçalho e abre um pedido pela
   await aguardarHidratacao(page.getByRole('tab', { name: 'Suporte do sistema' }));
   await page.getByRole('tab', { name: 'Suporte do sistema' }).click();
   await expect(page.getByRole('link', { name: /Problema · A nota desta devolução não sai/ })).toBeVisible();
+});
+
+test('cabeçalho do Gestor em 360 px com Suporte (com número), Alertas e empresa: sem rolagem lateral e o "Sair" inteiro, sem nada por cima', async ({ page }) => {
+  await gestorComBitbrain();
+  // Com mais de uma empresa, a pílula vira o botão "Trocar de empresa" (como em produção).
+  await comBanco(async (db) => {
+    await empresaPadraoTeste(db);
+    await criarEmpresaTeste(db, { nome: 'BIOCICLO E2E' });
+  });
+  await entrarComo(page, USUARIOS_E2E.gestor);
+  const criado = await page.request.post('/api/suporte/pedidos', { multipart: { tipo: 'duvida', texto: 'Cabeçalho #responder', de: '/fluxo' } });
+  expect(criado.status()).toBe(201);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/fluxo');
+  await expect(page.getByRole('link', { name: 'Suporte, 1 resposta nova' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Trocar de empresa/ })).toBeVisible();
+  const sair = page.getByRole('button', { name: 'Sair' });
+  await aguardarHidratacao(sair);
+  await semRolagemLateral(page);
+  const caixa = (await sair.boundingBox())!;
+  expect(caixa.x + caixa.width, 'o "Sair" cabe na tela').toBeLessThanOrEqual(360);
+  // As duas pontas do "Sair" recebem o toque dele (nada por cima, como a pílula da empresa).
+  for (const x of [caixa.x + 3, caixa.x + caixa.width - 3]) {
+    const noPonto = await page.evaluate((p) => { const el = document.elementFromPoint(p.x, p.y); const b = el ? el.closest('button') : null; return b ? (b.textContent || '').trim() : null; }, { x, y: caixa.y + caixa.height / 2 });
+    expect(noPonto).toBe('Sair');
+  }
+  // A barra de baixo (fixa, fora da conta de rolagem da página): as 6 abas do Gestor cabem nos 360 px.
+  const abas = page.getByRole('navigation', { name: 'Seções' }).getByRole('link');
+  await expect(abas).toHaveCount(6);
+  for (const aba of await abas.all()) {
+    const c = (await aba.boundingBox())!;
+    const nome = await aba.getAttribute('aria-label');
+    expect(c.x + c.width, `a aba "${nome}" cabe na tela`).toBeLessThanOrEqual(360);
+    // O rótulo curto não vaza da aba (com a fonte do celular, o vazamento alargava a barra para 374 px).
+    const { conteudo, caixa } = await aba.evaluate((a) => ({ conteudo: a.scrollWidth, caixa: a.clientWidth }));
+    expect(conteudo, `o rótulo da aba "${nome}" cabe nela`).toBeLessThanOrEqual(caixa);
+  }
 });
 
 test('quem entrou com a senha (sem conta do Bitbrain) vê "Entre pelo Bitbrain para falar com o suporte."', async ({ page }) => {

@@ -42,7 +42,8 @@ export function AppShell({ usuario, acaoSair, children, empresas, ativa, trocarE
               <path d="M5 21v-4h4" />
             </svg>
           </span>
-          <span className="shrink-0 whitespace-nowrap text-lg font-bold">Devoluções</span>
+          {/* No celular só o ícone: a palavra ocupa ~120 px e empurrava a pílula da empresa para cima do "Sair". */}
+          <span className="shrink-0 whitespace-nowrap text-lg font-bold max-sm:sr-only">Devoluções</span>
           <span className="hidden text-sm font-medium text-texto-2 md:inline">/ Gestão</span>
         </div>
         <div className="max-md:contents md:flex-1 md:basis-[420px]">

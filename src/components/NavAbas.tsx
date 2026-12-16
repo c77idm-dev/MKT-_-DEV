@@ -54,7 +54,7 @@ const ROTULO_CURTO: Record<string, string> = {
   '/bancada': 'Bancada',
   '/fluxo': 'Fluxo',
   '/operador': 'Operador',
-  '/contestacoes': 'Contestações',
+  '/contestacoes': 'Contest.',
   '/lotes': 'Lotes',
   '/cadastros': 'Cadastros',
   '/configuracoes': 'Config.',
@@ -80,7 +80,7 @@ export function NavAbas({ abas }: { abas: AbaNav[] }) {
             aria-current={ativa ? 'page' : undefined}
             aria-label={aba.rotulo}
             data-curto={ROTULO_CURTO[aba.href] ?? aba.rotulo}
-            className={`flex min-h-16 flex-col items-center justify-center gap-0.5 px-1 text-center text-[11px] leading-tight break-words after:content-[attr(data-curto)] md:after:hidden md:min-h-11 md:flex-row md:rounded-full md:px-3.5 md:text-sm ${
+            className={`flex min-h-16 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-center text-[11px] leading-tight break-words after:content-[attr(data-curto)] md:after:hidden md:min-h-11 md:flex-row md:rounded-full md:px-3.5 md:text-sm ${
               ativa ? 'font-semibold text-destaque md:bg-destaque-suave' : 'font-medium text-texto-2 md:hover:bg-fundo'
             }`}
           >
