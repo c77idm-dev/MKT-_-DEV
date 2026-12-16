@@ -15,11 +15,12 @@ import { procurarEmpresaPeloPedidoAcao, type EstadoNovaRetirada } from '../acoes
 /**
  * (extra, 11/12) "De qual empresa é esta sacola?": a Retirada do Full nova só nasce depois de a pessoa dizer a empresa (o
  * seletor do topo não decide mais). Pedido do Nathan: a RF-000013 foi aberta na IDMSHOP, mas era da GENERAL (o Operador leu
- * "IDMS" na sacola e achou que era a IDMSHOP). Dois jeitos:
- * - "Tem etiqueta amarela": o ID do pedido da etiqueta amarela de um produto da sacola; o servidor procura o pedido nas contas
- *   do ML das empresas que a pessoa acessa e a dona aparece;
- * - "Sem etiqueta amarela": o código escrito à mão na sacola (um botão por empresa com código; o Gestor cadastra em
- *   Configurações › Empresas). Sem nenhum código cadastrado, a lista simples das empresas.
+ * "IDMS" na sacola e achou que era a IDMSHOP).
+ * (extra, 16/12) Só um caminho na frente, a etiqueta amarela, porque os dois botões iguais confundiam:
+ * - principal: o ID do pedido da etiqueta amarela de um produto da sacola; o servidor procura o pedido nas contas do ML das
+ *   empresas que a pessoa acessa e a dona aparece. É a tela inicial;
+ * - reserva "Não tenho etiqueta amarela": o código escrito à mão na sacola (um botão por empresa com código; o Gestor cadastra
+ *   em Configurações › Empresas). Sem nenhum código cadastrado, a lista simples das empresas.
  * Escolhida, a tela mostra "Empresa: X" em destaque e o botão "Abrir retirada na X". Com uma empresa só, já vem escolhida.
  * Usado no atalho "Retirada do Full" e no "É retirada do Full" da Bancada.
  */
@@ -28,7 +29,7 @@ export const TITULO_EMPRESA_DA_RETIRADA = 'De qual empresa é esta sacola?';
 
 type Escolhida = { empresa: EmpresaDaRetiradaNova; como: 'pedido' | 'sacola' | 'lista' | 'unica'; pedido?: string };
 
-type Modo = 'pergunta' | 'amarela' | 'sacola' | 'lista';
+type Modo = 'amarela' | 'sacola' | 'lista';
 
 /** Os botões grandes da tela, do mesmo tamanho (como os da "De onde veio este pacote?"). */
 const BOTAO_GRANDE =
@@ -124,8 +125,8 @@ function Confirmacao({
   );
 }
 
-/** "Tem etiqueta amarela": o ID do pedido (câmera, leitor USB ou digitado) e a busca nas contas do ML. */
-function PeloPedido({ aoAchar, aoUsarSacola, aoVoltar, ocupadoFora }: { aoAchar: (e: Escolhida) => void; aoUsarSacola: () => void; aoVoltar: () => void; ocupadoFora: boolean }) {
+/** Caminho principal: o ID do pedido da etiqueta amarela (câmera, leitor USB ou digitado) e a busca nas contas do ML. */
+function PeloPedido({ aoAchar, aoUsarSacola, ocupadoFora }: { aoAchar: (e: Escolhida) => void; aoUsarSacola: () => void; ocupadoFora: boolean }) {
   const [numero, setNumero] = useState('');
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [procurando, iniciar] = useTransition();
@@ -195,14 +196,14 @@ function PeloPedido({ aoAchar, aoUsarSacola, aoVoltar, ocupadoFora }: { aoAchar:
         </button>
       </form>
       {mensagem && (
-        <div ref={avisoRef} tabIndex={-1} role="alert" className={`${ALERTA_ATENCAO} flex flex-col gap-2`}>
-          <p>{mensagem}</p>
-          <button type="button" disabled={ocupado} onClick={aoUsarSacola} className={`${BOTAO_SECUNDARIO} min-h-11 w-full`}>
-            Escolher pelo código da sacola
-          </button>
+        <div ref={avisoRef} tabIndex={-1} role="alert" className={ALERTA_ATENCAO}>
+          {mensagem}
         </div>
       )}
-      <Voltar aoTocar={aoVoltar} desabilitado={ocupado} />
+      {/* O código da sacola é só a reserva: fica sempre à mão, não na frente. */}
+      <button type="button" disabled={ocupado} onClick={aoUsarSacola} className={`${BOTAO_SECUNDARIO} min-h-11 w-full`}>
+        Não tenho etiqueta amarela
+      </button>
     </div>
   );
 }
@@ -292,7 +293,7 @@ export function EmpresaDaRetirada({
   const id = useId();
   const unica = empresas.length === 1 ? empresas[0] : null;
   const [escolhida, setEscolhida] = useState<Escolhida | null>(unica ? { empresa: unica, como: 'unica' } : null);
-  const [modo, setModo] = useState<Modo>('pergunta');
+  const [modo, setModo] = useState<Modo>('amarela');
   const nenhumCodigo = empresas.every((e) => !e.codigoSacola);
   const semCodigo = empresas.filter((e) => !e.codigoSacola);
   // Sem nenhum código da sacola cadastrado, "Sem etiqueta amarela" vai direto à lista das empresas.
@@ -315,31 +316,25 @@ export function EmpresaDaRetirada({
             ? null
             : () => {
                 setEscolhida(null);
-                setModo('pergunta');
+                setModo('amarela');
               }
         }
       />
     );
-  } else if (modo === 'amarela') {
-    corpo = <PeloPedido aoAchar={setEscolhida} aoUsarSacola={abrirSacola} aoVoltar={() => setModo('pergunta')} ocupadoFora={pendente} />;
   } else if (modo === 'sacola') {
-    corpo = <PelaSacola empresas={empresas} aoEscolher={setEscolhida} aoSemCodigo={() => setModo('lista')} aoVoltar={() => setModo('pergunta')} desabilitado={pendente} />;
+    corpo = <PelaSacola empresas={empresas} aoEscolher={setEscolhida} aoSemCodigo={() => setModo('lista')} aoVoltar={() => setModo('amarela')} desabilitado={pendente} />;
   } else if (modo === 'lista') {
     corpo = (
       <ListaDeEmpresas
         empresas={nenhumCodigo ? empresas : semCodigo}
         aoEscolher={setEscolhida}
-        aoVoltar={() => setModo(nenhumCodigo ? 'pergunta' : 'sacola')}
+        aoVoltar={() => setModo(nenhumCodigo ? 'amarela' : 'sacola')}
         desabilitado={pendente}
       />
     );
   } else {
-    corpo = (
-      <div className="grid gap-2 sm:grid-cols-2">
-        <BotaoGrande rotulo="Tem etiqueta amarela" dica="num produto da sacola: pelo ID do pedido" desabilitado={pendente} aoTocar={() => setModo('amarela')} />
-        <BotaoGrande rotulo="Sem etiqueta amarela" dica="pelo código escrito na sacola" desabilitado={pendente} aoTocar={abrirSacola} />
-      </div>
-    );
+    // Caminho principal (modo 'amarela'): o ID do pedido da etiqueta amarela.
+    corpo = <PeloPedido aoAchar={setEscolhida} aoUsarSacola={abrirSacola} ocupadoFora={pendente} />;
   }
 
   return (
@@ -349,8 +344,8 @@ export function EmpresaDaRetirada({
           {TITULO_EMPRESA_DA_RETIRADA}
         </h2>
         <p className="text-sm text-texto-2 [overflow-wrap:anywhere]">
-          Etiqueta <span className="font-mono">{etiqueta}</span>. A empresa do topo da tela não vale aqui: confira pela etiqueta amarela ou pelo código da
-          sacola (extra).
+          Etiqueta <span className="font-mono">{etiqueta}</span>. A empresa do topo da tela não vale aqui: leia o ID do pedido da etiqueta amarela de um
+          produto da sacola. Sem etiqueta amarela, use o código da sacola (extra).
         </p>
       </div>
       {corpo}

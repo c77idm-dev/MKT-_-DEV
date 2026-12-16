@@ -38,11 +38,12 @@ afterEach(() => {
 });
 
 describe('EmpresaDaRetirada (extra, 11/12): a empresa da retirada nova, antes de abrir', () => {
-  it('"Tem etiqueta amarela": o pedido acha a dona; "Empresa: GENERAL" e "Abrir retirada na GENERAL" com a empresa no formulário', async () => {
+  it('entra direto no ID do pedido (etiqueta amarela como principal); o pedido acha a dona', async () => {
     mocks.procurar.mockResolvedValue({ tipo: 'achada', pedido: '2000019276477104', empresa: GENERAL });
     render(<EmpresaDaRetirada etiqueta="48755572973" empresas={[GENERAL, IDMSHOP, HOW]} acao={acao} estado={{ erro: null }} pendente={false} />);
     expect(screen.queryByRole('button', { name: /^Abrir retirada/ })).toBeNull();
-    tocar('Tem etiqueta amarela');
+    // Sem a tela de dois botões: o campo do pedido já está na tela.
+    expect(screen.queryByRole('button', { name: 'Tem etiqueta amarela' })).toBeNull();
     fireEvent.change(screen.getByLabelText('ID do pedido (etiqueta amarela)'), { target: { value: '#2000019276477104' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Procurar a empresa' })));
     expect(mocks.procurar).toHaveBeenCalledWith('2000019276477104');
@@ -54,7 +55,6 @@ describe('EmpresaDaRetirada (extra, 11/12): a empresa da retirada nova, antes de
 
   it('o número do QR (triage) não vai ao servidor: a tela pede o ID do pedido', () => {
     render(<EmpresaDaRetirada etiqueta="FULL1" empresas={[GENERAL, IDMSHOP]} acao={acao} estado={{ erro: null }} pendente={false} />);
-    tocar('Tem etiqueta amarela');
     fireEvent.change(screen.getByLabelText('ID do pedido (etiqueta amarela)'), { target: { value: '1000087064940' } });
     fireEvent.click(screen.getByRole('button', { name: 'Procurar a empresa' }));
     expect(mocks.procurar).not.toHaveBeenCalled();
@@ -64,25 +64,23 @@ describe('EmpresaDaRetirada (extra, 11/12): a empresa da retirada nova, antes de
   it('nenhuma dona (ou o ML fora do ar): a mensagem e o caminho do código da sacola', async () => {
     mocks.procurar.mockResolvedValue({ tipo: 'sem_empresa', mensagem: 'Este pedido não é de nenhuma empresa que você acessa.' });
     render(<EmpresaDaRetirada etiqueta="FULL1" empresas={[GENERAL, IDMSHOP]} acao={acao} estado={{ erro: null }} pendente={false} />);
-    tocar('Tem etiqueta amarela');
     fireEvent.change(screen.getByLabelText('ID do pedido (etiqueta amarela)'), { target: { value: '2000019276477104' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Procurar a empresa' })));
-    const alerta = screen.getByRole('alert');
-    expect(alerta.textContent).toContain('Este pedido não é de nenhuma empresa que você acessa.');
-    fireEvent.click(within(alerta).getByRole('button', { name: 'Escolher pelo código da sacola' }));
+    expect(screen.getByRole('alert').textContent).toContain('Este pedido não é de nenhuma empresa que você acessa.');
+    fireEvent.click(screen.getByRole('button', { name: 'Não tenho etiqueta amarela' }));
     expect(screen.getByRole('group', { name: 'Qual código está escrito na sacola?' })).toBeTruthy();
   });
 
-  it('"Sem etiqueta amarela": um botão por código; "Sem código escrito" vale a única empresa sem código', () => {
+  it('"Não tenho etiqueta amarela": um botão por código; "Sem código escrito" vale a única empresa sem código', () => {
     render(<EmpresaDaRetirada etiqueta="FULL1" empresas={[GENERAL, IDMSHOP, HOW]} acao={acao} estado={{ erro: null }} pendente={false} />);
-    tocar('Sem etiqueta amarela');
+    tocar('Não tenho etiqueta amarela');
     const grupo = screen.getByRole('group', { name: 'Qual código está escrito na sacola?' });
     expect(within(grupo).getAllByRole('button').map((b) => b.textContent)).toEqual(['IDMS', 'JK', 'Sem código escrito', 'Voltar']);
     tocar('IDMS');
     expect(escolhida()).toContain('GENERAL');
     expect(screen.getByRole('button', { name: 'Abrir retirada na GENERAL' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Escolher outra empresa' }));
-    tocar('Sem etiqueta amarela');
+    tocar('Não tenho etiqueta amarela');
     tocar('Sem código escrito');
     expect(screen.getByRole('button', { name: 'Abrir retirada na HOW' })).toBeTruthy();
   });
@@ -93,7 +91,7 @@ describe('EmpresaDaRetirada (extra, 11/12): a empresa da retirada nova, antes de
       { ...IDMSHOP, codigoSacola: null },
     ];
     render(<EmpresaDaRetirada etiqueta="FULL1" empresas={semCodigo} acao={acao} estado={{ erro: null }} pendente={false} />);
-    tocar('Sem etiqueta amarela');
+    tocar('Não tenho etiqueta amarela');
     const grupo = screen.getByRole('group', { name: 'Escolha a empresa da retirada' });
     expect(within(grupo).getAllByRole('button').map((b) => b.textContent)).toEqual(['GENERAL', 'IDMSHOP', 'Voltar']);
     tocar('IDMSHOP');

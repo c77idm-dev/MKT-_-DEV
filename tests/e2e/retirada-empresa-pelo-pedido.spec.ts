@@ -73,7 +73,7 @@ test('etiqueta amarela: o ID do pedido acha a empresa dona e a retirada nasce ne
     await entrarComo(page, USUARIOS_E2E.operador);
     await ativar(page, a);
     await lerEtiqueta(page, codigoUnico('FULLAM'));
-    await tocar(page, 'Tem etiqueta amarela');
+    // (extra, 16/12) A tela já entra no ID do pedido (etiqueta amarela como principal), sem os dois botões.
 
     // O número do QR (o triage) não serve.
     const campo = page.getByLabel('ID do pedido (etiqueta amarela)');
@@ -101,7 +101,7 @@ test('sem etiqueta amarela: o código escrito na sacola escolhe a empresa; o cab
     await entrarComo(page, USUARIOS_E2E.operador);
     await ativar(page, a);
     await lerEtiqueta(page, codigoUnico('FULLSC'));
-    await tocar(page, 'Sem etiqueta amarela');
+    await tocar(page, 'Não tenho etiqueta amarela');
     const grupo = page.getByRole('group', { name: 'Qual código está escrito na sacola?' });
     await expect(grupo.getByRole('button')).toHaveText([SACOLA_Z, 'Sem código escrito', 'Voltar']);
     await semRolagemLateral(page);
@@ -115,7 +115,7 @@ test('sem etiqueta amarela: o código escrito na sacola escolhe a empresa; o cab
 
     // "Sem código escrito" com a única empresa sem código: a empresa dos e2e.
     await lerEtiqueta(page, codigoUnico('FULLSA'));
-    await tocar(page, 'Sem etiqueta amarela');
+    await tocar(page, 'Não tenho etiqueta amarela');
     await tocar(page, 'Sem código escrito');
     await tocar(page, 'Abrir retirada na Empresa Teste');
     await expect(page).toHaveURL(/\/fluxo\/retiradas-full\/RF-\d{6,}$/);
