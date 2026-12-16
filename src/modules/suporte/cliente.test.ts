@@ -113,6 +113,16 @@ describe('cliente do suporte (extra, E39)', () => {
     expect((await baixarAnexo(O, '6', c.mensagens[0].anexos[0].id)).status).toBe(200);
   });
 
+  it('o anexo baixa pelo id recebido, com o tipo conferido; o mesmo id com outra pessoa dá nao_encontrado', async () => {
+    const jpeg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])], 'f.jpg', { type: 'image/jpeg' });
+    const { pedidoId } = await abrirPedido(O, '6', { tipo: 'duvida', texto: 'com foto', fotos: [jpeg] });
+    const id = (await conversaDoPedido(O, '6', pedidoId)).mensagens[0].anexos[0].id;
+    const r = await baixarAnexo(O, '6', id);
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toBe('image/jpeg');
+    expect((await erroDe(baixarAnexo(O, '7', id))).motivo).toBe('nao_encontrado');
+  });
+
   it('baixarAnexo de outro dono vira nao_encontrado', async () => {
     expect((await erroDe(baixarAnexo(O, '6', '0123456789abcdef0123456789abcdef'))).motivo).toBe('nao_encontrado');
   });
