@@ -1,7 +1,7 @@
 import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
 import { abrirPedido, listarPedidos } from '@/modules/suporte/cliente';
 import { fotosDoFormulario, lerFormulario, prepararSuporte, resposta, respostaDoErro, textoValido, tipoValido } from '@/modules/suporte/http';
-import { naoLidasEmCache, referenciaPermitida, telaDoCaminho } from '@/modules/suporte/servidor';
+import { naoLidasEmCache, referenciaPermitida, telaDoCaminho, zerarCacheSuporte } from '@/modules/suporte/servidor';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +55,7 @@ export async function POST(request: Request) {
       empresa: ativa?.contaBitbrain ?? undefined,
       fotos: fotos.fotos,
     });
+    zerarCacheSuporte(ctx.usuario.id);
     return resposta(201, { pedidoId });
   } catch (e) {
     return respostaDoErro(e);

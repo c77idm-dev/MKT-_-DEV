@@ -87,6 +87,8 @@ export async function naoLidasEmCache(usuarioId: string, buscar: () => Promise<n
   return valor;
 }
 
-export function zerarCacheSuporte(): void {
-  cache.clear();
+/** Sem pessoa, limpa tudo (testes). Com pessoa, só o número dela: depois de abrir, responder ou ler um pedido. */
+export function zerarCacheSuporte(usuarioId?: string): void {
+  if (usuarioId === undefined) cache.clear();
+  else cache.delete(usuarioId);
 }

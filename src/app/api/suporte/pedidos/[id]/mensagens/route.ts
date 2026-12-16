@@ -1,5 +1,6 @@
 import { conversaDoPedido, responderPedido } from '@/modules/suporte/cliente';
 import { fotosDoFormulario, idValido, lerFormulario, naoEncontrado, prepararSuporte, resposta, respostaDoErro, textoValido } from '@/modules/suporte/http';
+import { zerarCacheSuporte } from '@/modules/suporte/servidor';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,10 @@ export async function GET(request: Request, { params }: Params) {
   const id = idValido((await params).id);
   if (id === null) return naoEncontrado();
   try {
-    return resposta(200, await conversaDoPedido(ctx.opcoes, ctx.bitbrainId, id));
+    const conversa = await conversaDoPedido(ctx.opcoes, ctx.bitbrainId, id);
+    // Abrir a conversa marca as respostas como lidas no Bitbrain: o número do cabeçalho muda na próxima consulta.
+    zerarCacheSuporte(ctx.usuario.id);
+    return resposta(200, conversa);
   } catch (e) {
     return respostaDoErro(e);
   }
@@ -31,6 +35,7 @@ export async function POST(request: Request, { params }: Params) {
   if (!fotos.ok) return fotos.resposta;
   try {
     await responderPedido(ctx.opcoes, ctx.bitbrainId, id, { texto, fotos: fotos.fotos });
+    zerarCacheSuporte(ctx.usuario.id);
     return resposta(201, {});
   } catch (e) {
     return respostaDoErro(e);

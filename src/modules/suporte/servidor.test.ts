@@ -73,6 +73,14 @@ describe('naoLidasEmCache (extra, E39)', () => {
     expect(await naoLidasEmCache('u2', async () => 0, 0)).toBe(0);
   });
 
+  it('zerar o cache de uma pessoa (depois de enviar ou ler) busca de novo só para ela', async () => {
+    await naoLidasEmCache('u1', async () => 0, 0);
+    await naoLidasEmCache('u2', async () => 4, 0);
+    zerarCacheSuporte('u1');
+    expect(await naoLidasEmCache('u1', async () => 1, 1000)).toBe(1);
+    expect(await naoLidasEmCache('u2', async () => 9, 1000)).toBe(4);
+  });
+
   it('erro na busca não fica guardado', async () => {
     await expect(naoLidasEmCache('u1', async () => Promise.reject(new Error('fora')), 0)).rejects.toThrow('fora');
     expect(await naoLidasEmCache('u1', async () => 1, 1000)).toBe(1);

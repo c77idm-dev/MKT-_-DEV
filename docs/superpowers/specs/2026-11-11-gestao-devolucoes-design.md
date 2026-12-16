@@ -554,3 +554,4 @@ As respostas reais desse teste viram exemplos gravados para os testes automatiza
 - **Estoque fiscal no Bitbrain:** as notas emitidas pelo sistema não entram no Bitbrain automaticamente. A mitigação é o ZIP de XMLs (§8.7), até existir a integração.
 - **iOS Safari:** a leitura de código de barras é limitada lá, por isso a alternativa ZXing. Os testes da Fase 2 devem incluir os aparelhos reais da bancada.
 - **Espaço em disco:** monitorar o uso. O plano B é o armazenamento compatível com S3.
+- **(extra, E39) Suporte do sistema pelo Bitbrain:** quem usa as Devoluções manda melhorias, problemas e dúvidas para a equipe pelo botão "Suporte" do cabeçalho e pela aba "Suporte do sistema" da conversa do registro. O pedido chega ao kanban de Suporte do Bitbrain. Desenho em `2026-12-15-suporte-bitbrain-design.md`. Só liga com `SUPORTE_BITBRAIN=1`, depois que as rotas do Bitbrain estiverem no ar.

@@ -1,34 +1,24 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO } from '@/components/estilos';
-import { ListaPedidosSuporte } from '@/components/suporte/ListaPedidosSuporte';
+import { ALERTA_ATENCAO, BOTAO_PRIMARIO } from '@/components/estilos';
+import { MeusPedidosSuporte } from '@/components/suporte/MeusPedidosSuporte';
 import { obterDb } from '@/db';
 import { exigirUsuario } from '@/modules/auth/servidor';
-import { ErroSuporte, listarPedidos, mensagemDoErro } from '@/modules/suporte/cliente';
 import { configSuporte } from '@/modules/suporte/config';
-import type { PedidoResumo } from '@/modules/suporte/contrato';
 import { bitbrainIdDoUsuario, MENSAGEM_SEM_BITBRAIN } from '@/modules/suporte/servidor';
 
 export const metadata: Metadata = { title: 'Suporte · Gestão de Devoluções' };
 export const dynamic = 'force-dynamic';
 
-/** (extra, E39) Os pedidos de suporte da pessoa, abertos pelas Devoluções. */
+/**
+ * (extra, E39) Os pedidos de suporte da pessoa, abertos pelas Devoluções. A lista vem pela rota `/api/suporte/pedidos`,
+ * no navegador: um caminho só até o Bitbrain (o mesmo do contador, da aba e da conversa).
+ */
 export default async function PaginaSuporte() {
   const usuario = await exigirUsuario();
-  const config = configSuporte();
-  if (!config.ligado) notFound();
+  if (!configSuporte().ligado) notFound();
   const bitbrainId = await bitbrainIdDoUsuario(obterDb(), usuario.id);
-
-  let pedidos: PedidoResumo[] = [];
-  let erro: string | null = null;
-  if (bitbrainId) {
-    try {
-      pedidos = await listarPedidos({ url: config.url, token: config.token, fetchFn: config.fetchFn }, bitbrainId);
-    } catch (e) {
-      erro = e instanceof ErroSuporte ? mensagemDoErro(e) : 'O suporte não respondeu. Tente de novo em instantes.';
-    }
-  }
 
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-col gap-4">
@@ -40,15 +30,7 @@ export default async function PaginaSuporte() {
           </Link>
         )}
       </div>
-      {!bitbrainId ? (
-        <p className={ALERTA_ATENCAO}>{MENSAGEM_SEM_BITBRAIN}</p>
-      ) : erro ? (
-        <p role="alert" className={ALERTA_ERRO}>
-          {erro}
-        </p>
-      ) : (
-        <ListaPedidosSuporte pedidos={pedidos} />
-      )}
+      {bitbrainId ? <MeusPedidosSuporte /> : <p className={ALERTA_ATENCAO}>{MENSAGEM_SEM_BITBRAIN}</p>}
     </section>
   );
 }

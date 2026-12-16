@@ -50,6 +50,8 @@ export function ambienteE2E(modo: ModoE2E = 'falso'): Record<string, string> {
     // (extra) Entrada pelo Bitbrain: liga /entrar, o emblema do login e o link do menu.
     BITBRAIN_PASSE_SEGREDO: SEGREDO_PASSE_E2E,
     BITBRAIN_ENTRADA_URL: URL_ENTRADA_BITBRAIN_E2E,
+    // (extra, E39) Suporte pelo Bitbrain: o falso responde às rotas de suporte em memória.
+    SUPORTE_BITBRAIN: '1',
   };
   // (extra, fase 2) A chave é do servidor inteiro e os specs do modo bitbrain entram por senha: ela só liga neste terceiro modo.
   return modo === 'so-bitbrain' ? { ...bitbrain, LOGIN_SO_PELO_BITBRAIN: '1' } : bitbrain;

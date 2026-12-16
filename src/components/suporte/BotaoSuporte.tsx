@@ -44,7 +44,8 @@ export function BotaoSuporte() {
     <Link
       href="/suporte"
       aria-label={rotuloSuporte(naoLidas)}
-      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm font-semibold text-texto-2 md:hover:bg-fundo"
+      // No celular (360 px) só o ícone e um padding menor: o cabeçalho já tem Alertas, a pílula da empresa e o Sair.
+      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-1.5 text-sm font-semibold text-texto-2 sm:px-3 md:hover:bg-fundo"
     >
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
         <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />

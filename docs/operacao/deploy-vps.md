@@ -173,3 +173,21 @@ cd /opt/devolucoes && dc() { docker compose --env-file .env.producao -f docker-c
 3. Suba de novo só o web e o worker: `dc up -d web worker`. Confira `dc ps` (healthy) e `curl -s https://<domínio do sistema>/api/saude`. O log nunca mostra o token.
 4. No sistema, em Configurações › Mercado Livre (Gestor): "Atualizar contas", marque as contas que mandam devoluções para a bancada e toque em "Sincronizar agora".
 5. **Para voltar atrás:** `ML_CONECTOR=api` no `.env.producao` e `dc up -d web worker`. Os dados ficam, e as contas e os extras continuam guardados.
+
+## Ligar o suporte pelo Bitbrain (E39)
+
+Pré-requisitos:
+- a sessão do Bitbrain publicou as rotas de suporte (`docs/integracao/pedido-bitbrain-suporte.md`);
+- o modo Bitbrain já está ligado (`BITBRAIN_URL` e `BITBRAIN_TOKEN` no `.env.producao`; ver a seção acima).
+
+Antes disso, deixe `SUPORTE_BITBRAIN=0`: o botão "Suporte" não aparece e a aba "Suporte do sistema" fica "em breve".
+
+1. Confira a rota, sem gravar o token no histórico:
+   ```bash
+   read -rs TOKEN && curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "https://app.bitbrain.com.br/integracao/devolucoes/suporte/pedidos?usuario_id=0"; unset TOKEN
+   ```
+   O id 0 não existe, então a resposta esperada é uma recusa do próprio suporte (`400` ou `403`). `401` = token diferente. `404` = rotas ainda não publicadas (ou token vazio no Bitbrain): pare aqui.
+2. No `.env.producao` (fora do git), troque para `SUPORTE_BITBRAIN=1`.
+3. Suba de novo só o web e o worker: `dc up -d web worker`. Confira `dc ps` (healthy) e `curl -s https://<domínio do sistema>/api/saude`.
+4. Entre no sistema pelo Bitbrain e confira o botão "Suporte" no cabeçalho e a lista em `/suporte`. Quem entrou só com a senha vê "Entre pelo Bitbrain para falar com o suporte.".
+5. **Para voltar atrás:** `SUPORTE_BITBRAIN=0` e `dc up -d web worker`. Os pedidos continuam no Bitbrain.
