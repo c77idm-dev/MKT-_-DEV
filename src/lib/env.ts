@@ -45,6 +45,9 @@ const esquema = z.object({
   ML_REDIRECT_URI: opcional(),
   ML_USAR_PKCE: lista(['true', 'false'] as const, 'false'),
   CHAVE_CRIPTOGRAFIA: opcional(),
+  // (segurança) Segredo do webhook público /api/ml/notificacoes. Vazio/ausente = como antes (só filtro por application_id).
+  // Com valor, a URL cadastrada no ML precisa ser …/api/ml/notificacoes?k=<segredo> e o resto é recusado (404).
+  ML_NOTIFICACOES_SEGREDO: opcional(),
   // Bitbrain (integração de 18/11): só com ML_CONECTOR=bitbrain. O token é o DEVOLUCOES_TOKEN do Bitbrain.
   BITBRAIN_URL: opcional(),
   BITBRAIN_TOKEN: opcional(),
@@ -122,6 +125,9 @@ function problemas(e: EnvLido): string[] {
   }
   if (e.CHAVE_CRIPTOGRAFIA && Buffer.from(e.CHAVE_CRIPTOGRAFIA, 'base64').length !== 32) {
     erros.push('CHAVE_CRIPTOGRAFIA: precisa ter 32 bytes em base64 (gere com: openssl rand -base64 32)');
+  }
+  if (e.ML_NOTIFICACOES_SEGREDO && e.ML_NOTIFICACOES_SEGREDO.trim().length < 16) {
+    erros.push('ML_NOTIFICACOES_SEGREDO: precisa ter 16 caracteres ou mais (gere com: openssl rand -hex 16)');
   }
   if (e.ML_CONECTOR === 'bitbrain') erros.push(...problemasBitbrain(e));
   // (extra, E39) O suporte usa a mesma URL e o mesmo token; com o conector bitbrain, a URL já foi conferida acima.

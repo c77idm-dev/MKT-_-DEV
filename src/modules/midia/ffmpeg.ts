@@ -17,9 +17,23 @@ export function binariosFfmpeg(): Binarios {
 export const FILTRO_720P =
   "scale='if(gt(iw,ih),-2,trunc(min(720,iw)/2)*2)':'if(gt(iw,ih),trunc(min(720,ih)/2)*2,-2)',format=yuv420p";
 
+/**
+ * (segurança, M4) Containers de vídeo aceitos na entrada. `format_name` do ffprobe é uma lista separada por vírgula
+ * (ex.: "mov,mp4,m4a,3gp,3g2,mj2" ou "matroska,webm"): basta um token bater. Fora disso (hls, concat, image2, dados crus)
+ * a entrada é recusada — assim um "vídeo" que é playlist (HLS/concat) não leva o ffmpeg a ler arquivos locais ou URLs.
+ */
+const FORMATOS_VIDEO_ACEITOS = new Set(['mov', 'mp4', 'm4a', '3gp', '3g2', 'mj2', 'matroska', 'webm']);
+
+export function formatoDeVideoAceito(formatName: string | null): boolean {
+  if (!formatName) return false;
+  return formatName.split(',').some((f) => FORMATOS_VIDEO_ACEITOS.has(f.trim()));
+}
+
 export function argumentosTranscodificacao(entrada: string, saida: string): string[] {
   return [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+    // (segurança, M4) Só o protocolo de arquivo local: bloqueia referências a http/tcp (SSRF) dentro de um arquivo manipulado.
+    '-protocol_whitelist', 'file',
     '-i', entrada,
     '-map', '0:v:0', '-map', '0:a:0?',
     '-vf', FILTRO_720P,
@@ -31,11 +45,11 @@ export function argumentosTranscodificacao(entrada: string, saida: string): stri
   ];
 }
 
-export type Sondagem = { duracao: number | null; codecVideo: string | null; largura: number | null; altura: number | null };
+export type Sondagem = { duracao: number | null; codecVideo: string | null; largura: number | null; altura: number | null; formatName: string | null };
 
 type SaidaFfprobe = {
   streams?: { codec_type?: string; codec_name?: string; width?: number; height?: number }[];
-  format?: { duration?: string };
+  format?: { duration?: string; format_name?: string };
 };
 
 export function interpretarSondagem(json: string): Sondagem {
@@ -47,6 +61,7 @@ export function interpretarSondagem(json: string): Sondagem {
     codecVideo: video?.codec_name ?? null,
     largura: video?.width ?? null,
     altura: video?.height ?? null,
+    formatName: typeof d.format?.format_name === 'string' ? d.format.format_name : null,
   };
 }
 
@@ -90,7 +105,7 @@ export function executar(binario: string, argumentos: string[], opcoes: { limite
 
 /** `limiteMs`: prazo do ffprobe (60 s no worker; o dossiê usa um prazo curto). */
 export async function sondar(ffprobe: string, arquivo: string, opcoes: { limiteMs?: number } = {}): Promise<Sondagem> {
-  const r = await executar(ffprobe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', arquivo], {
+  const r = await executar(ffprobe, ['-v', 'error', '-protocol_whitelist', 'file', '-print_format', 'json', '-show_format', '-show_streams', arquivo], {
     limiteMs: opcoes.limiteMs ?? 60_000,
   });
   if (r.codigo !== 0) throw new Error(`ffprobe falhou: ${r.stderr.trim() || `código ${r.codigo}`}`);

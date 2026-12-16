@@ -9,7 +9,7 @@ import { registrarEvento } from '@/modules/historico/eventos';
 import { obterArmazenamento, provedorAtual } from './armazenamento';
 import { carimbarFoto } from './carimbo';
 import { chaveEvidencia } from './chaves';
-import { binariosFfmpeg, conferirTranscodificacao, sondar, transcodificar, type Binarios } from './ffmpeg';
+import { binariosFfmpeg, conferirTranscodificacao, formatoDeVideoAceito, sondar, transcodificar, type Binarios } from './ffmpeg';
 import { sha256DoArquivo, sha256DoBuffer } from './hash';
 import { apagarTemporario } from './temporarios';
 
@@ -159,6 +159,9 @@ export async function transcodificarVideo(
   const saida = `${e.caminhoTemporario}.saida.mp4`;
   try {
     const antes = await sondar(binarios.ffprobe, e.caminhoTemporario);
+    // (segurança, M4) Só containers de vídeo de verdade (mp4/mov/webm/mkv…). Recusa playlist/dados manipulados antes de o
+    // ffmpeg abrir o conteúdo, cortando leitura de arquivo local e SSRF.
+    if (!formatoDeVideoAceito(antes.formatName)) throw new Error(`Arquivo de vídeo não aceito (formato ${antes.formatName ?? 'desconhecido'}).`);
     await transcodificar(binarios.ffmpeg, e.caminhoTemporario, saida);
     const problema = conferirTranscodificacao(antes, await sondar(binarios.ffprobe, saida));
     if (problema) throw new Error(problema);

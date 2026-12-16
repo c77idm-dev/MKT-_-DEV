@@ -9,6 +9,8 @@ export type ConfigML = {
   clientSecret: string;
   redirectUri: string;
   usarPkce: boolean;
+  /** (segurança) Segredo do webhook /api/ml/notificacoes. Vazio = sem exigência (como antes). Nunca vai para log. */
+  notificacoesSegredo: string;
   chaveBase64: string;
   /** Modo bitbrain: a base da rota do Bitbrain, sem a barra do fim. */
   bitbrainUrl: string;
@@ -45,6 +47,7 @@ export function configML(env: Record<string, unknown> = lerEnv()): ConfigML {
     clientSecret: texto(env.ML_CLIENT_SECRET),
     redirectUri: texto(env.ML_REDIRECT_URI),
     usarPkce: pkce === true || texto(pkce) === 'true',
+    notificacoesSegredo: texto(env.ML_NOTIFICACOES_SEGREDO),
     chaveBase64: texto(env.CHAVE_CRIPTOGRAFIA),
     bitbrainUrl: texto(env.BITBRAIN_URL).replace(/\/+$/, ''),
     bitbrainToken: texto(env.BITBRAIN_TOKEN),

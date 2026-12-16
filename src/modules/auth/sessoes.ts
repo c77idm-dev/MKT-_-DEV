@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, lte } from 'drizzle-orm';
 import type { Db, DbOuTx } from '@/db/client';
 import { sessoes, usuarios } from '@/db/schema';
 import type { UsuarioSessao } from './usuarios';
@@ -55,6 +55,15 @@ export async function validarSessao(db: Db, token: string, agora: Date = new Dat
 
 export async function encerrarSessao(db: DbOuTx, token: string): Promise<void> {
   await db.delete(sessoes).where(eq(sessoes.id, idDaSessao(token)));
+}
+
+/**
+ * (segurança, B6) Apaga as sessões já vencidas. O `validarSessao` já apaga a vencida que alguém usa, mas sessões que
+ * ninguém reabre ficavam na tabela até caducar o banco; a tarefa de hora em hora chama isto para não acumular.
+ */
+export async function limparSessoesVencidas(db: Db, agora: Date = new Date()): Promise<number> {
+  const apagadas = await db.delete(sessoes).where(lte(sessoes.expiraEm, agora)).returning({ id: sessoes.id });
+  return apagadas.length;
 }
 
 /** (extra) Como a pessoa entrou nesta sessão; null para token vazio ou desconhecido. */

@@ -28,7 +28,7 @@ import {
 import { ConectorMLMemoria, devolucaoMLConferidaTeste, fotoTeste } from '../../../tests/helpers/fabricas-ml';
 import { usarModoBitbrain } from '../../../tests/helpers/modo-bitbrain';
 import { AVISOS_CORRECAO } from './avisos-correcao';
-import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste } from '../../../tests/helpers/fabricas';
+import { criarDevolucaoTeste, criarProdutoTeste, criarUsuarioTeste, empresaPadraoTeste, vincularUsuarioEmpresa } from '../../../tests/helpers/fabricas';
 import {
   apagarDevolucao,
   corrigirDados,
@@ -53,6 +53,8 @@ beforeEach(async () => {
   operador = await criarUsuarioTeste(db, 'OPERADOR');
   fiscal = await criarUsuarioTeste(db, 'FISCAL');
   gestor = await criarUsuarioTeste(db, 'GESTOR');
+  // (segurança, B2) iniciarConferencia confere a empresa nos dois fluxos; vincula o Operador à empresa padrão das fábricas.
+  await vincularUsuarioEmpresa(db, operador.id, await empresaPadraoTeste(db));
   fila = new FilaMemoria();
   definirFilaParaTestes(fila);
 });

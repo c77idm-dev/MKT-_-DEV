@@ -28,16 +28,17 @@ export async function entrar(_anterior: EstadoLogin, formulario: FormData): Prom
   const resultado = await autenticar(db, email, senha);
   if (!resultado.ok) {
     limiteLoginPadrao().registrarFalha(ip);
-    return {
-      erro:
-        resultado.motivo === 'bloqueado'
-          ? 'Acesso bloqueado por muitas tentativas. Tente de novo em 15 minutos.'
-          : 'E-mail ou senha incorretos.',
-    };
+    // (segurança) Mesmo erro para "credenciais" e "bloqueado": a mensagem de bloqueio revelava quais e-mails existem
+    // (e-mail falso = "credenciais"; e-mail real após 5 erros = "bloqueado"), o que permitia enumerar contas e Gestores.
+    return { erro: 'E-mail ou senha incorretos.' };
   }
 
+  const loja = await cookies();
+  // (segurança, B6) Rotação de sessão: o login com senha encerra a sessão que o cookie trazia antes de abrir a nova (como o /entrar).
+  const sessaoAnterior = loja.get(COOKIE_SESSAO)?.value;
+  if (sessaoAnterior) await encerrarSessao(db, sessaoAnterior).catch(() => undefined);
   const { token, expiraEm } = await criarSessao(db, resultado.usuario.id);
-  (await cookies()).set(COOKIE_SESSAO, token, opcoesCookieSessao(expiraEm));
+  loja.set(COOKIE_SESSAO, token, opcoesCookieSessao(expiraEm));
   // (E29) O Operador começa na Bancada; quem acompanha, no Fluxo.
   redirect(paginaInicial(resultado.usuario.perfil));
 }

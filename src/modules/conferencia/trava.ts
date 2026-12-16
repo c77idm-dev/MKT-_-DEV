@@ -86,8 +86,9 @@ export async function iniciarConferencia(db: Db, devolucaoId: string, usuario: U
   exigirTransicao({ de: 'AGUARDANDO_CONFERENCIA', para: 'EM_CONFERENCIA', ator: usuario.perfil }, 'Seu perfil não pode conferir devoluções.');
   await db.transaction(async (tx) => {
     const d = await travarDevolucao(tx, devolucaoId);
-    // (extra, E34) No fluxo novo a empresa é conferida aqui (no antigo, pela tela e pelo "Conferir pacote").
-    if (d.fluxoVersao === FLUXO_E34) await exigirAcessoDevolucao(tx, usuario, devolucaoId);
+    // (segurança, B2) A empresa é conferida sempre, nos dois fluxos. Antes, no fluxo antigo a Server Action confiava na tela e no
+    // "Conferir pacote", e um Operador podia virar conferente de uma devolução v1 de outra empresa chamando a ação com o UUID.
+    await exigirAcessoDevolucao(tx, usuario, devolucaoId);
     if (d.status === 'EM_CONFERENCIA') {
       if (d.conferenteId === usuario.id) return; // já é dele: só continua
       // (extra, E34, contrato R9-1) O Gestor pediu correção: a conferência voltou sem dono; quem abrir assume.

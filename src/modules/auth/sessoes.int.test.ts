@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { sessoes, usuarios } from '@/db/schema';
 import { criarDbTeste, limparTabelas } from '../../../tests/helpers/db';
-import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, idDaSessao, origemDaSessao, validarSessao } from './sessoes';
+import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, idDaSessao, limparSessoesVencidas, origemDaSessao, validarSessao } from './sessoes';
 import { criarUsuario, type UsuarioSessao } from './usuarios';
 
 const { db, sql } = criarDbTeste();
@@ -74,5 +74,17 @@ describe('sessões', () => {
     const { token } = await criarSessao(db, usuario.id);
     await encerrarSessao(db, token);
     expect(await validarSessao(db, token)).toBeNull();
+  });
+
+  it('(B6) limpa só as sessões vencidas e deixa as válidas', async () => {
+    const agora = new Date('2026-11-11T12:00:00Z');
+    const antiga = new Date(agora.getTime() - 2 * DURACAO_SESSAO_MS); // criada há muito: já vencida em `agora`
+    await criarSessao(db, usuario.id, antiga);
+    const { token: valido } = await criarSessao(db, usuario.id, agora);
+    const apagadas = await limparSessoesVencidas(db, agora);
+    expect(apagadas).toBe(1);
+    const restantes = await db.select().from(sessoes);
+    expect(restantes).toHaveLength(1);
+    expect(restantes[0].id).toBe(idDaSessao(valido));
   });
 });

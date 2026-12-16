@@ -89,6 +89,16 @@ describe('autenticarGestor (extra, fase 2: entrada de emergência)', () => {
     expect((await linhaDoUsuario()).falhasLogin).toBe(3);
   });
 
+  it('(M2) Gestor com a conta bloqueada entra pela emergência com a senha certa; o login normal continua recusando', async () => {
+    const g = await criarUsuario(db, { nome: 'Gui', email: 'gui@empresa.com', senha: SENHA, perfil: 'GESTOR' });
+    const agora = new Date('2026-11-11T12:00:00Z');
+    await db.update(usuarios).set({ bloqueadoAte: new Date(agora.getTime() + BLOQUEIO_MS) }).where(eq(usuarios.id, g.id));
+    // Login normal: respeita o bloqueio (não deixa entrar nem com a senha certa).
+    expect(await autenticar(db, 'gui@empresa.com', SENHA, agora)).toEqual({ ok: false, motivo: 'bloqueado' });
+    // Emergência: ignora o bloqueio da conta; a senha certa entra (o DoS não tranca a porta de emergência).
+    expect(await autenticarGestor(db, 'gui@empresa.com', SENHA, agora)).toEqual({ ok: true, usuario: g });
+  });
+
   it('Gestor desativado e e-mail inexistente: a mesma resposta', async () => {
     const g = await criarUsuario(db, { nome: 'Gil', email: 'gil@empresa.com', senha: SENHA, perfil: 'GESTOR' });
     await db.update(usuarios).set({ ativo: false }).where(eq(usuarios.id, g.id));

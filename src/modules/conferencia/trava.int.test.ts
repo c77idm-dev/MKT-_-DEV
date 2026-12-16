@@ -20,6 +20,11 @@ beforeEach(async () => {
   operador = await criarUsuarioTeste(db, 'OPERADOR');
   outro = await criarUsuarioTeste(db, 'OPERADOR');
   gestor = await criarUsuarioTeste(db, 'GESTOR');
+  // (segurança, B2) iniciarConferencia agora confere a empresa nos dois fluxos; as fábricas usam a empresa padrão, então os
+  // Operadores de teste ficam vinculados a ela (em produção o Operador nasce com todas as empresas).
+  const empresaPadrao = await empresaPadraoTeste(db);
+  await vincularUsuarioEmpresa(db, operador.id, empresaPadrao);
+  await vincularUsuarioEmpresa(db, outro.id, empresaPadrao);
 });
 afterAll(async () => {
   await sql.end();
