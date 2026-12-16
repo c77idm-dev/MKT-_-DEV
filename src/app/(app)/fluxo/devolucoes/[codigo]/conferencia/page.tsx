@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { ConversaDevolucao } from '@/components/chat/ConversaDevolucao';
+import { configSuporte } from '@/modules/suporte/config';
 import { AssistenteConferencia } from '@/components/conferencia/AssistenteConferencia';
 import { QuadroMotivoCliente } from '@/components/conferencia/QuadroMotivoCliente';
 import { TelaOperadorV2, type ModoOperadorV2 } from '@/components/conferencia/v2/TelaOperadorV2';
@@ -110,7 +111,7 @@ export default async function PaginaConferencia({ params, searchParams }: Props)
         {/* (extra, 08/12) No computador, o histórico e a conversa lado a lado; abaixo de lg o div é `contents`. */}
         <div className="contents lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-8">
           <SecaoHistorico devolucaoId={dados.id} codigo={dados.codigo} />
-          <ConversaDevolucao devolucaoId={dados.id} codigo={dados.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+          <ConversaDevolucao devolucaoId={dados.id} codigo={dados.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} suporte={configSuporte().ligado} />
         </div>
       </div>
     );

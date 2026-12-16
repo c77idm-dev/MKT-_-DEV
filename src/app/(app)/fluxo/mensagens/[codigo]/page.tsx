@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ConversaDevolucao } from '@/components/chat/ConversaDevolucao';
+import { configSuporte } from '@/modules/suporte/config';
 import { ConversaRetirada } from '@/components/chat/ConversaRetirada';
 import { Selo } from '@/components/Selo';
 import { ALERTA_ATENCAO, LINK_VOLTAR } from '@/components/estilos';
@@ -70,9 +71,9 @@ export default async function PaginaConversa({ params }: Props) {
         </p>
       )}
       {c.tipo === 'RETIRADA' ? (
-        <ConversaRetirada retiradaId={c.retiradaId} codigo={c.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+        <ConversaRetirada retiradaId={c.retiradaId} codigo={c.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} suporte={configSuporte().ligado} />
       ) : (
-        <ConversaDevolucao devolucaoId={c.devolucaoId} codigo={c.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+        <ConversaDevolucao devolucaoId={c.devolucaoId} codigo={c.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} suporte={configSuporte().ligado} />
       )}
     </div>
   );

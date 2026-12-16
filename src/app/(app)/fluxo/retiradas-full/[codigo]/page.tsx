@@ -10,6 +10,7 @@ import type { EvidenciaServidor } from '@/components/conferencia/estadoSlot';
 import { ALERTA_ATENCAO, CARTAO, LINK_VOLTAR, ROTULO } from '@/components/estilos';
 import { MensagemSucesso } from '@/components/MensagemSucesso';
 import { ConversaRetirada } from '@/components/chat/ConversaRetirada';
+import { configSuporte } from '@/modules/suporte/config';
 import { RegistrarServiceWorker } from '@/components/pwa/RegistrarServiceWorker';
 import { Selo } from '@/components/Selo';
 import { obterDb } from '@/db';
@@ -266,7 +267,7 @@ export default async function PaginaRetirada({ params, searchParams }: Props) {
   // (extra, E35) A conversa da retirada, nos dois fluxos e em qualquer situação: quem opera e o Gestor escrevem; o Fiscal só lê
   // (o componente decide). A apagada não tem conversa (volta por Apagadas).
   const conversa = !apagada && (
-    <ConversaRetirada retiradaId={r.id} codigo={r.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+    <ConversaRetirada retiradaId={r.id} codigo={r.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} suporte={configSuporte().ligado} />
   );
 
 

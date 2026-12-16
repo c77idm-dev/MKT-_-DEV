@@ -13,6 +13,7 @@ import type { DonoConversa } from '@/modules/chat/nucleo';
 import type { ConversaJson, MensagemJson } from '@/modules/chat/tela';
 import { registrarEnvioAcao } from '@/modules/midia/acoes';
 import { TIPOS_FOTO_ACEITOS } from '@/modules/midia/dominio';
+import { PainelSuporteRegistro } from '@/components/suporte/PainelSuporteRegistro';
 import {
   comSeparadoresDeDia,
   horaCurta,
@@ -36,7 +37,14 @@ export type AcoesConversa = {
   resolver: (donoId: string, ultimaMensagemEm: string | null) => Promise<ResultadoChat>;
 };
 
-export type PropsConversaInterna = { dono: DonoConversa; codigo: string; podeResolver: boolean; acoes: AcoesConversa };
+export type PropsConversaInterna = {
+  dono: DonoConversa;
+  codigo: string;
+  podeResolver: boolean;
+  acoes: AcoesConversa;
+  /** (extra, E39) Chave `SUPORTE_BITBRAIN` ligada: a aba "Suporte do sistema" abre o painel do suporte. Sem ela, fica "em breve". */
+  suporte?: boolean;
+};
 
 /** O que muda na tela entre a devolução e a retirada. */
 function textosDoDono(tipo: DonoConversa['tipo']) {
@@ -117,8 +125,9 @@ function Bolha({ m, conversa }: { m: MensagemJson; conversa: ConversaJson }) {
   );
 }
 
-export function ConversaInterna({ dono, codigo, podeResolver, acoes }: PropsConversaInterna) {
+export function ConversaInterna({ dono, codigo, podeResolver, acoes, suporte }: PropsConversaInterna) {
   const id = useId();
+  const [aba, setAba] = useState<'conversa' | 'suporte'>('conversa');
   const donoId = dono.id;
   const textos = textosDoDono(dono.tipo);
   const [conversa, setConversa] = useState<ConversaJson | null>(null);
@@ -310,22 +319,45 @@ export function ConversaInterna({ dono, codigo, podeResolver, acoes }: PropsConv
   return (
     <section aria-label={`Conversa sobre ${textos.sobre} ${codigo}`} data-testid={textos.testId} className="flex flex-col gap-3">
       <div role="tablist" aria-label="Assunto da conversa" className="grid grid-cols-2 gap-1.5 rounded-xl border border-borda bg-superficie p-1">
-        <button type="button" role="tab" aria-selected="true" className="min-h-11 rounded-lg bg-acao px-2 text-sm font-semibold text-sobre-acao">
-          {textos.assunto}
-        </button>
-        {/* (E34) O suporte do sistema fica para o final (decisão do usuário): a aba aparece desabilitada. */}
         <button
           type="button"
           role="tab"
-          aria-selected="false"
-          aria-disabled="true"
-          disabled
-          className="min-h-11 cursor-not-allowed rounded-lg px-2 text-sm font-semibold text-texto-2"
+          aria-selected={aba === 'conversa'}
+          onClick={() => setAba('conversa')}
+          className={`min-h-11 rounded-lg px-2 text-sm font-semibold ${aba === 'conversa' ? 'bg-acao text-sobre-acao' : 'text-texto-2 hover:bg-fundo'}`}
         >
-          Suporte do sistema <span className="text-xs font-normal">· em breve</span>
+          {textos.assunto}
         </button>
+        {suporte ? (
+          // (extra, E39) Com a chave ligada, a aba abre os pedidos de suporte sobre este registro.
+          <button
+            type="button"
+            role="tab"
+            aria-selected={aba === 'suporte'}
+            onClick={() => setAba('suporte')}
+            className={`min-h-11 rounded-lg px-2 text-sm font-semibold ${aba === 'suporte' ? 'bg-acao text-sobre-acao' : 'text-texto-2 hover:bg-fundo'}`}
+          >
+            Suporte do sistema
+          </button>
+        ) : (
+          // (E34) Sem a chave do suporte, a aba aparece desabilitada, como antes.
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-disabled="true"
+            disabled
+            className="min-h-11 cursor-not-allowed rounded-lg px-2 text-sm font-semibold text-texto-2"
+          >
+            Suporte do sistema <span className="text-xs font-normal">· em breve</span>
+          </button>
+        )}
       </div>
 
+      {aba === 'suporte' ? (
+        <PainelSuporteRegistro codigo={codigo} />
+      ) : (
+        <>
       {podeResolver && conversa?.situacao && !resolvida && (
         <button type="button" onClick={() => void resolver()} disabled={resolvendo} className={`${BOTAO_SECUNDARIO} self-end`}>
           {resolvendo ? 'Marcando…' : 'Marcar como resolvida'}
@@ -440,6 +472,8 @@ export function ConversaInterna({ dono, codigo, podeResolver, acoes }: PropsConv
         </form>
       )}
       {conversa && !podeEscrever && <p className="text-xs text-texto-2">Só leitura: o seu perfil acompanha a conversa, sem escrever.</p>}
+        </>
+      )}
     </section>
   );
 }

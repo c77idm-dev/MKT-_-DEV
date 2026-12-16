@@ -22,6 +22,7 @@ import { obterDetalheDoUsuario } from '@/modules/devolucoes/detalhe';
 import { empresasEAtiva } from '@/modules/empresas/escopo-servidor';
 import { AvisoOutraEmpresa } from '@/components/empresas/AvisoOutraEmpresa';
 import { ConversaDevolucao } from '@/components/chat/ConversaDevolucao';
+import { configSuporte } from '@/modules/suporte/config';
 import { ChatPosVendaDoCliente, MensagensDoCliente } from '@/components/conferencia/QuadroMotivoCliente';
 import { motivoDoCliente } from '@/modules/mercado-livre/motivo-cliente';
 import {
@@ -246,7 +247,7 @@ export default async function PaginaDevolucao({ params, searchParams }: Props) {
           <SecaoFiscal devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />
           <SecaoLote devolucaoId={d.id} codigo={d.codigo} status={d.status} usuario={usuario} />
           {/* (extra, E34) Conversa Operador e Gestor (Frente C). Resolver é só do Gestor. */}
-          <ConversaDevolucao devolucaoId={d.id} codigo={d.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+          <ConversaDevolucao devolucaoId={d.id} codigo={d.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} suporte={configSuporte().ligado} />
         </>
       )}
 

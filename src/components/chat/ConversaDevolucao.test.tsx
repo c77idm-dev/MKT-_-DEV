@@ -78,6 +78,24 @@ describe('ConversaDevolucao', () => {
     expect(fetchFalso).toHaveBeenCalledWith('/api/conversas/DEV-000012/mensagens', expect.anything());
   });
 
+  it('(extra, E39) com `suporte`, a aba abre o painel do suporte e "Sobre a devolução" volta à conversa', async () => {
+    render(<ConversaDevolucao devolucaoId="d1" codigo="DEV-000012" podeResolver={false} suporte />);
+    await screen.findByText(/Nenhuma mensagem ainda/);
+    const aba = screen.getByRole('tab', { name: 'Suporte do sistema' });
+    expect((aba as HTMLButtonElement).disabled).toBe(false);
+    expect(aba.textContent).not.toContain('em breve');
+    fireEvent.click(aba);
+    expect(aba.getAttribute('aria-selected')).toBe('true');
+    const novo = await screen.findByRole('link', { name: 'Novo pedido sobre DEV-000012' });
+    expect(novo.getAttribute('href')).toContain('referencia=DEV-000012');
+    expect(screen.queryByText(/Nenhuma mensagem ainda/)).toBeNull();
+    const sobre = screen.getByRole('tab', { name: 'Sobre a devolução' });
+    fireEvent.click(sobre);
+    expect(sobre.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/Nenhuma mensagem ainda/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Novo pedido sobre DEV-000012' })).toBeNull();
+  });
+
   it('texto com <script> aparece como texto; só http(s) vira link', async () => {
     respostas = [conversa({ mensagens: [msg({ texto: '<script>alert(1)</script> veja https://ex.com e javascript:alert(2)' })] })];
     const { container } = render(<ConversaDevolucao devolucaoId="d1" codigo="DEV-000012" podeResolver={false} />);

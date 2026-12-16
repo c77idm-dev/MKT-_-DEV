@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ConversaDevolucao } from '@/components/chat/ConversaDevolucao';
+import { configSuporte } from '@/modules/suporte/config';
 import { ConversaRetirada } from '@/components/chat/ConversaRetirada';
 import { quandoNaLista } from '@/components/chat/apresentacao';
 import { Paginacao } from '@/components/Paginacao';
@@ -205,9 +206,9 @@ export default async function PaginaMensagens({ searchParams }: { searchParams: 
             <>
               <TopoDaConversa c={aberta} voltar={hrefDaCaixa(comFiltro, { conversa: null })} outraEmpresa={aberta.empresaId !== escopo.empresaId} />
               {aberta.tipo === 'RETIRADA' ? (
-                <ConversaRetirada key={aberta.retiradaId} retiradaId={aberta.retiradaId} codigo={aberta.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+                <ConversaRetirada key={aberta.retiradaId} retiradaId={aberta.retiradaId} codigo={aberta.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} suporte={configSuporte().ligado} />
               ) : (
-                <ConversaDevolucao key={aberta.devolucaoId} devolucaoId={aberta.devolucaoId} codigo={aberta.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} />
+                <ConversaDevolucao key={aberta.devolucaoId} devolucaoId={aberta.devolucaoId} codigo={aberta.codigo} podeResolver={pode(usuario.perfil, 'resolver_conversa')} suporte={configSuporte().ligado} />
               )}
             </>
           ) : codigoAberto ? (
