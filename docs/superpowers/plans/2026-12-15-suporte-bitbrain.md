@@ -340,3 +340,23 @@
 - [ ] **Step 4: Atualizar** a spec principal (E39), o andamento e o `deploy-vps.md`.
 - [ ] **Step 5: Commit** `test(suporte): e2e do suporte e docs da E39 (extra)`.
 - [ ] **Step 6: Abrir o PR.** Publicar só com o ok do Nathan, com `SUPORTE_BITBRAIN=0` até o Bitbrain avisar que as rotas estão no ar. Depois, na VPS, trocar para `1`, `dc up -d web worker` e conferir na tela.
+
+### Emenda E41 (extra): colar o print na mensagem (Suporte nº 133, 16/12/2026)
+
+Pedido do Josias (Gestor), Suporte nº 133, melhoria, aberto da tela "fluxo": "Poder colcar o print direto na mensagem para anexear no suporte". Desenho na spec do suporte, seção 8. Ramo `suporte-133-colar-print`, a partir do `main` `fd18a08`; código e testes no commit `a631ebb`. Fora do `main` e da VPS até o ok do Nathan.
+
+**Files:**
+- Modify: `src/components/suporte/CampoFotos.tsx` (o caminho comum `escolher` ganha a conferência do tipo e a trava de "preparando"; `colar` exposto pelo `ref` como `ColarFotos`; `DICA_COLAR_PRINT`)
+- Modify: `src/components/suporte/FormularioPedidoSuporte.tsx` e `src/components/suporte/ConversaSuporte.tsx` (a caixa de texto chama `colar` no `onPaste` e ganha a dica)
+- Modify: `src/modules/suporte/contrato.ts` (`TIPOS_FOTO` e `MENSAGEM_TIPO_FOTO`) e `src/modules/suporte/servidor.ts` (usa a mesma mensagem)
+- Test: `FormularioPedidoSuporte.test.tsx`, `ConversaSuporte.test.tsx`, `tests/e2e/bitbrain-suporte.spec.ts`
+
+**Interfaces:**
+- `type ColarFotos = { colar: (e: ClipboardEvent<HTMLElement>) => void }`; `<CampoFotos ref={...} />` (o `ref` como prop, React 19).
+- `colar`: pega só os itens `kind === 'file'` com tipo `image/*`; sem imagem, não faz nada; sem `text/plain` junto, barra a colagem normal (`preventDefault`); manda as imagens para o mesmo `escolher` do "Anexar foto".
+- `escolher`: recusa arquivo com tipo fora de JPEG, PNG e WebP ("Só fotos JPEG, PNG ou WebP."; sem tipo, a compressão decide; os nomes antigos `image/jpg`, `image/pjpeg` e `image/x-png` passam); corta no limite de 4 ("Até 4 fotos por mensagem."); não faz nada com `desligado` ou enquanto prepara outra foto.
+
+- [x] **Step 1: Testes de unidade que falham** (11 novos; 9 falharam antes da mudança; o de "só texto" e o dos nomes antigos de tipo já passavam, como devem, porque guardam o que já funcionava): a dica na caixa; colar um print vira anexo com a prévia, a colagem normal é barrada e a foto vai no envio; print com texto deixa a colagem normal (o texto entra) e anexa; só texto e PDF copiado não anexam; a quinta foto colada é recusada com "Até 4 fotos por mensagem."; GIF colado e escolhido recusado com "Só fotos JPEG, PNG ou WebP."; `image/pjpeg`, `image/jpg`, `image/x-png` e sem tipo continuam aceitos no "Anexar foto"; colar enquanto a foto anterior é preparada não faz nada; na conversa, o print colado vai junto com o texto, só texto não anexa e a quinta é recusada.
+- [x] **Step 2: Implementar** e rodar de novo: PASS.
+- [x] **Step 3: e2e** em `bitbrain-suporte.spec.ts` (computador e celular, build de produção): `paste` com `DataTransfer` e um PNG feito no navegador no "Seu pedido" (prévia, texto mantido, envio com a foto) e, na conversa, um PNG 3840×2160 de mais de 5 MB (prévia, envio 201, a foto no balão e, na conversa que a tela recarrega, o anexo é um JPEG abaixo de 2 MB; uma consulta a mais daria 429, o limite é de 60 por minuto por pessoa).
+- [x] **Step 4:** `npm run typecheck`, `npm run lint`, `npm test`.

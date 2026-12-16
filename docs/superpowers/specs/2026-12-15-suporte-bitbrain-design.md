@@ -165,6 +165,7 @@ O sininho do Bitbrain continua avisando como hoje. As datas vêm em UTC (ISO 860
 - As Devoluções aceitam só foto (JPEG, PNG ou WebP), até 4 por mensagem. Isso é decisão de quem constrói: o Bitbrain também aceita PDF e planilha, mas a pessoa no galpão manda foto ou print.
 - O Bitbrain aceita até 5 MB por foto. Foto de celular passa disso. O navegador reduz cada foto antes de enviar com o `comprimirFoto` que o sistema já usa (`src/components/midia/comprimirFoto.ts`: JPEG, lado maior 1600 px). O servidor recusa foto acima de 5 MB com "Foto grande demais (até 5 MB)".
 - O nginx da VPS aceita até 6 MB por pedido (`client_max_body_size 6m`). Por isso o envio inteiro (texto e as até 4 fotos) tem de caber em 6 MB, e o nginx não muda. Com as fotos reduzidas, isso sobra. Se passar, o servidor recusa com "As fotos passam de 6 MB juntas. Mande menos fotos." e o texto fica no campo.
+- (extra, E41) Além do "Anexar foto", um print colado (Ctrl+V) na caixa de texto vira anexo pelo mesmo caminho. Ver a seção 8.
 - O servidor das Devoluções não grava os anexos (nem em disco nem no armazenamento de mídia): repassa ao Bitbrain no mesmo pedido.
 - Na leitura, `GET /api/suporte/anexos/[id]` repassa o anexo com `cache-control: private, no-store` e `x-content-type-options: nosniff`, e com o `content-type` conferido por uma lista fechada:
   - foto (JPEG, PNG, WebP): mostrada na conversa e aberta na `FotoAmpliada`;
@@ -185,3 +186,17 @@ O sininho do Bitbrain continua avisando como hoje. As datas vêm em UTC (ISO 860
 2. Confirmar que o GET de mensagens marca as respostas como lidas na hora.
 3. A empresa (`account_key`) do pedido vindo das Devoluções: aceitar o campo `empresa` quando a pessoa tem acesso a ela, senão usar a regra de `_empresa_da_pessoa`.
 4. Incluir o filtro `referencia` no GET da lista.
+
+## 8. Emenda E41 (extra): colar o print na mensagem (Suporte nº 133, 16/12/2026)
+
+Pedido do Josias (Gestor), pelo Suporte do sistema, nº 133, tipo melhoria, aberto da tela "fluxo": "Poder colcar o print direto na mensagem para anexear no suporte". Hoje, para mandar um print, a pessoa salva o arquivo e escolhe em "Anexar foto".
+
+**Como fica (extra), copiando o Suporte do Bitbrain:**
+- Nas duas caixas de texto do suporte, "Seu pedido" (novo pedido) e "Sua mensagem" (conversa do pedido, também a que se abre pela aba "Suporte do sistema"), colar um print (Ctrl+V) faz o print virar anexo, com a prévia embaixo, como a foto escolhida.
+- O print segue o mesmo caminho do "Anexar foto": as mesmas checagens (até 4 por mensagem, só JPEG, PNG ou WebP), a mesma redução no aparelho (`comprimirFoto`: JPEG, lado maior 1600 px) e as mesmas mensagens ("Até 4 fotos por mensagem.", "Só fotos JPEG, PNG ou WebP.", "Não consegui preparar a foto. Tente outra.", "As fotos passam de 6 MB juntas. Mande menos fotos."). A mensagem de tipo é a mesma do servidor (`MENSAGEM_TIPO_FOTO`).
+- Se o que foi copiado também tem texto, o texto entra na caixa normalmente e a imagem vira anexo (como no Bitbrain; copiar células do Excel, por exemplo, traz o texto e uma imagem das células, que se tira no ×). Colar só texto continua igual. Arquivo copiado que não é imagem (um PDF copiado no Windows) não muda a colagem.
+- Enquanto uma foto está sendo preparada, ou durante o envio, colar outra imagem não faz nada, como o "Anexar foto", que fica desligado nesses momentos.
+- A caixa ganha a dica: "Escreva seu pedido. Pode colar um print aqui (Ctrl+V)." e "Escreva sua mensagem. Pode colar um print aqui (Ctrl+V).".
+- **Print grande:** o print não vai como foi copiado. Um print de tela 4K (PNG que passa de 5 MB) sai do aparelho com 1600 px no maior lado, em JPEG, e cabe com folga no limite de 5 MB por foto e de 6 MB por envio. Medido no Chromium (16/12): prints de tela de 1920×1080 a 3840×2160 viram JPEG de 1600×900 com 130 a 200 KB; o pior caso, um 4K todo em ruído (PNG de 27 MB), 521 KB; no e2e, um PNG 4K de 8,3 MB chegou ao suporte com cerca de 180 KB. Num print de tela 4K o texto fica com cerca de 40% do tamanho (num de 1920 px, cerca de 83%).
+- O "Anexar foto" também passa a conferir o tipo do arquivo (antes só o filtro do seletor): um GIF escolhido em "Todos os arquivos" é recusado com a mesma mensagem, em vez de virar JPEG. Arquivo sem tipo (alguns seletores do Android) continua indo para a compressão, como antes, e os nomes antigos que alguns computadores e aparelhos dão a JPEG e PNG (`image/jpg`, `image/pjpeg`, `image/x-png`, que vêm do registro do Windows ou do aparelho) continuam aceitos.
+- Sem mudança de regra no servidor (a mensagem de tipo só passou a vir do `contrato.ts`), nas rotas ou no contrato com o Bitbrain; sem migração.
