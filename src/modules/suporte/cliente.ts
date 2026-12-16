@@ -72,9 +72,13 @@ async function chamar(o: OpcoesSuporte, c: Chamada): Promise<Response> {
   if (r.ok) return r;
   const corpo: unknown = await r.json().catch(() => null);
   const lido = esquemaErro.safeParse(corpo);
-  if (r.status >= 500 || !lido.success) console.error('Suporte do Bitbrain recusou', { caminho: `${CAMINHO_SUPORTE}${c.caminho}`, status: r.status, ms: Date.now() - inicio });
-  if (lido.success) throw new ErroSuporte(r.status, lido.data.motivo);
-  throw new ErroSuporte(r.status, 'fora_do_ar');
+  const motivo = lido.success ? lido.data.motivo : undefined;
+  // Toda recusa vai ao log (caminho, código, motivo e tempo): um token trocado na VPS aparece no `docker logs`.
+  console.error('Suporte do Bitbrain recusou', { caminho: `${CAMINHO_SUPORTE}${c.caminho}`, status: r.status, motivo, ms: Date.now() - inicio });
+  // Token errado (401), barreira de Origin e "campo" numa consulta são falha de configuração ou do sistema, não da
+  // pessoa: a tela mostra "o suporte não respondeu" em vez de "confira o texto".
+  if (!motivo || r.status === 401 || motivo === 'origem' || (motivo === 'campo' && !c.corpo)) throw new ErroSuporte(r.status, 'fora_do_ar');
+  throw new ErroSuporte(r.status, motivo);
 }
 
 async function lerJson<T extends z.ZodTypeAny>(r: Response, esquema: T): Promise<z.infer<T>> {

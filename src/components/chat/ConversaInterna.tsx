@@ -128,6 +128,8 @@ function Bolha({ m, conversa }: { m: MensagemJson; conversa: ConversaJson }) {
 export function ConversaInterna({ dono, codigo, podeResolver, acoes, suporte }: PropsConversaInterna) {
   const id = useId();
   const [aba, setAba] = useState<'conversa' | 'suporte'>('conversa');
+  // A consulta continua com a aba do suporte aberta, mas só marca "visto" quando a conversa está à vista.
+  const abaRef = useRef<'conversa' | 'suporte'>('conversa');
   const donoId = dono.id;
   const textos = textosDoDono(dono.tipo);
   const [conversa, setConversa] = useState<ConversaJson | null>(null);
@@ -168,7 +170,7 @@ export function ConversaInterna({ dono, codigo, podeResolver, acoes, suporte }: 
       conversaRef.current = junta;
       setConversa(junta);
       setErroCarga(null);
-      if (document.visibilityState === 'visible' && temNovaDoOutroLado(junta, vistoMarcadoAte.current)) {
+      if (document.visibilityState === 'visible' && abaRef.current === 'conversa' && temNovaDoOutroLado(junta, vistoMarcadoAte.current)) {
         vistoMarcadoAte.current = ultimaMensagemEm(junta);
         void acoes.marcarVisto(donoId).catch(() => undefined);
       }
@@ -178,6 +180,14 @@ export function ConversaInterna({ dono, codigo, podeResolver, acoes, suporte }: 
       carregando.current = false;
     }
   }, [codigo, donoId, acoes]);
+
+  function trocarAba(nova: 'conversa' | 'suporte') {
+    if (abaRef.current === nova) return;
+    abaRef.current = nova;
+    setAba(nova);
+    // De volta à conversa: consulta na hora (e marca "visto" se chegou resposta enquanto o suporte estava aberto).
+    if (nova === 'conversa') void carregar();
+  }
 
   // Consulta periódica: só com a aba visível; ao voltar para a aba, consulta na hora.
   useEffect(() => {
@@ -323,7 +333,7 @@ export function ConversaInterna({ dono, codigo, podeResolver, acoes, suporte }: 
           type="button"
           role="tab"
           aria-selected={aba === 'conversa'}
-          onClick={() => setAba('conversa')}
+          onClick={() => trocarAba('conversa')}
           className={`min-h-11 rounded-lg px-2 text-sm font-semibold ${aba === 'conversa' ? 'bg-acao text-sobre-acao' : 'text-texto-2 hover:bg-fundo'}`}
         >
           {textos.assunto}
@@ -334,7 +344,7 @@ export function ConversaInterna({ dono, codigo, podeResolver, acoes, suporte }: 
             type="button"
             role="tab"
             aria-selected={aba === 'suporte'}
-            onClick={() => setAba('suporte')}
+            onClick={() => trocarAba('suporte')}
             className={`min-h-11 rounded-lg px-2 text-sm font-semibold ${aba === 'suporte' ? 'bg-acao text-sobre-acao' : 'text-texto-2 hover:bg-fundo'}`}
           >
             Suporte do sistema

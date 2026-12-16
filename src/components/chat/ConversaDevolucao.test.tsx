@@ -151,6 +151,34 @@ describe('ConversaDevolucao', () => {
     expect(mocks.enviar).not.toHaveBeenCalled();
   });
 
+  it('(extra, E39) resposta do Gestor chega com a aba do suporte aberta: só marca visto ao voltar para a conversa', async () => {
+    const criada = new Date().toISOString();
+    const comResposta = conversa({
+      mensagens: [msg({ criadaEm: criada }), msg({ id: 'm2', autorPerfil: 'GESTOR', autorNome: 'Gil', minha: false, doMeuLado: false, texto: 'resposta', criadaEm: criada })],
+      situacao: 'RESPONDIDA',
+    });
+    let atual = conversa();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.startsWith('/api/suporte/')
+          ? new Response(JSON.stringify({ pedidos: [], naoLidas: 0 }), { status: 200, headers: { 'content-type': 'application/json' } })
+          : new Response(JSON.stringify(atual), { status: 200, headers: { 'content-type': 'application/json' } }),
+      ),
+    );
+    render(<ConversaDevolucao devolucaoId="d1" codigo="DEV-000012" podeResolver={false} suporte />);
+    await screen.findByText(/Nenhuma mensagem ainda/);
+    fireEvent.click(screen.getByRole('tab', { name: 'Suporte do sistema' }));
+    await screen.findByRole('link', { name: 'Novo pedido sobre DEV-000012' });
+    atual = comResposta;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((ok) => setTimeout(ok, 50));
+    expect(mocks.visto).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: 'Sobre a devolução' }));
+    expect(await screen.findByText('resposta')).toBeTruthy();
+    await waitFor(() => expect(mocks.visto).toHaveBeenCalledWith('d1'));
+  });
+
   it('"visto pelo Gestor", rodapé do Operador e marcar visto quando chega resposta do Gestor', async () => {
     const criada = new Date().toISOString();
     respostas = [

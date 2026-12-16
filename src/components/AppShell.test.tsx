@@ -116,7 +116,7 @@ describe('AppShell', () => {
         <p>x</p>
       </AppShell>,
     );
-    expect(screen.getByRole('link', { name: 'Suporte' }).getAttribute('href')).toBe('/suporte');
+    expect(screen.getByRole('link', { name: 'Suporte' }).getAttribute('href')).toBe('/suporte?de=%2Ffluxo');
     vi.unstubAllGlobals();
   });
 });

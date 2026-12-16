@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { comprimirFoto } from '@/components/midia/comprimirFoto';
 import { FormularioPedidoSuporte } from './FormularioPedidoSuporte';
 
 const push = vi.fn();
@@ -60,5 +61,36 @@ describe('FormularioPedidoSuporte (extra, E39)', () => {
       'DEV-000874',
       '/fluxo/devolucoes/DEV-000874',
     ]);
+  });
+
+  it('fotos que passam de 6 MB juntas: avisa antes de enviar', async () => {
+    render(<FormularioPedidoSuporte referencia={null} de="/suporte" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Problema' }));
+    fireEvent.change(screen.getByLabelText('Seu pedido'), { target: { value: 'Tela travada' } });
+    const grande = () => new File([new Uint8Array(3.1 * 1024 * 1024)], 'print.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText('Anexar foto'), { target: { files: [grande(), grande()] } });
+    await screen.findByRole('button', { name: 'Tirar a foto 2' });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('As fotos passam de 6 MB juntas. Mande menos fotos.');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('201 com corpo que não é JSON: vai para a lista em vez de travar em "Enviando…"', async () => {
+    fetchMock.mockResolvedValue(new Response('ok', { status: 201 }));
+    render(<FormularioPedidoSuporte referencia={null} de="/suporte" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Problema' }));
+    fireEvent.change(screen.getByLabelText('Seu pedido'), { target: { value: 'Tela travada' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/suporte'));
+  });
+
+  it('enquanto prepara uma foto, não dá para tirar outra (senão a foto tirada voltaria)', async () => {
+    render(<FormularioPedidoSuporte referencia={null} de="/suporte" />);
+    const foto = () => new File(['x'], 'a.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText('Anexar foto'), { target: { files: [foto()] } });
+    const tirar = (await screen.findByRole('button', { name: 'Tirar a foto 1' })) as HTMLButtonElement;
+    vi.mocked(comprimirFoto).mockImplementationOnce(() => new Promise<Blob>(() => undefined));
+    fireEvent.change(screen.getByLabelText('Anexar foto'), { target: { files: [foto()] } });
+    await waitFor(() => expect(tirar.disabled).toBe(true));
   });
 });

@@ -4,14 +4,14 @@ import { devolucoes, retiradasFull, usuarios } from '@/db/schema';
 import type { UsuarioSessao } from '@/modules/auth/usuarios';
 import { exigirAcessoDevolucao, exigirAcessoRetirada } from '@/modules/empresas/acesso';
 import { ErroEmpresa } from '@/modules/empresas/tipos';
-import { MAXIMO_ANEXOS } from './contrato';
+import { LIMITE_FOTOS_JUNTAS_BYTES, MAXIMO_ANEXOS, MENSAGEM_FOTOS_GRANDES } from './contrato';
 
 /** (extra, E39) As regras do lado das Devoluções no suporte (spec E39, 6.2 e 6.4). */
 
 export const MENSAGEM_SEM_BITBRAIN = 'Entre pelo Bitbrain para falar com o suporte.';
 export const LIMITE_FOTO_BYTES = 5 * 1024 * 1024;
-/** O nginx da VPS aceita 6 MB por pedido (client_max_body_size 6m): o envio inteiro cabe nisso. */
-export const LIMITE_ENVIO_BYTES = 6 * 1024 * 1024;
+/** As fotos juntas cabem no limite do nginx com folga para o texto (ver `LIMITE_FOTOS_JUNTAS_BYTES`). */
+export const LIMITE_ENVIO_BYTES = LIMITE_FOTOS_JUNTAS_BYTES;
 
 /** O id da pessoa no Bitbrain (gravado pela entrada sem segunda senha). Só dígitos, até 12; senão, sem conta ligada. */
 export async function bitbrainIdDoUsuario(db: DbOuTx, usuarioId: string): Promise<string | null> {
@@ -71,7 +71,7 @@ export async function conferirFotos(fotos: File[]): Promise<{ ok: true } | { ok:
   if (fotos.length > MAXIMO_ANEXOS) return { ok: false, mensagem: 'Mande até 4 fotos.' };
   for (const f of fotos) if (!(await ehFotoAceita(f))) return { ok: false, mensagem: 'Só fotos JPEG, PNG ou WebP.' };
   if (fotos.some((f) => f.size > LIMITE_FOTO_BYTES)) return { ok: false, mensagem: 'Foto grande demais (até 5 MB).' };
-  if (fotos.reduce((s, f) => s + f.size, 0) > LIMITE_ENVIO_BYTES) return { ok: false, mensagem: 'As fotos passam de 6 MB juntas. Mande menos fotos.' };
+  if (fotos.reduce((s, f) => s + f.size, 0) > LIMITE_ENVIO_BYTES) return { ok: false, mensagem: MENSAGEM_FOTOS_GRANDES };
   return { ok: true };
 }
 

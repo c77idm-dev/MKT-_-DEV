@@ -20,6 +20,12 @@ export type MotivoErroSuporte = (typeof MOTIVOS_ERRO_SUPORTE)[number];
 /** Limites combinados (spec E39, 6.4): até 4 anexos, texto de 1 a 4000. */
 export const MAXIMO_ANEXOS = 4;
 export const MAXIMO_TEXTO = 4000;
+/**
+ * O nginx da VPS aceita 6 MB por pedido (client_max_body_size 6m), contando o texto e os separadores do formulário. As
+ * fotos juntas ficam 64 KB abaixo disso (4000 caracteres ocupam até 16 KB). O servidor e as telas conferem o mesmo número.
+ */
+export const LIMITE_FOTOS_JUNTAS_BYTES = 6 * 1024 * 1024 - 64 * 1024;
+export const MENSAGEM_FOTOS_GRANDES = 'As fotos passam de 6 MB juntas. Mande menos fotos.';
 
 export const esquemaPedidoResumo = z.object({
   id: z.number().int().positive(),

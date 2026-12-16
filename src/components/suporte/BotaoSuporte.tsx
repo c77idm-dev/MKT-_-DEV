@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 /** Consulta a cada 2 minutos, só com a aba visível (o servidor guarda o número por 60 s). */
@@ -15,7 +16,14 @@ export function rotuloSuporte(naoLidas: number): string {
  * (extra, E39) Botão "Suporte" do cabeçalho: leva a `/suporte` e mostra quantas respostas novas existem. Erro, 403 (sem
  * conta do Bitbrain) ou 429: fica sem número e sem mensagem; o detalhe aparece na própria `/suporte`.
  */
+/** Fora do suporte, a tela atual vai junto (spec E39, 6.1: "a tela de origem vai sozinha"). */
+export function destinoSuporte(caminho: string | null): string {
+  if (!caminho || caminho === '/suporte' || caminho.startsWith('/suporte/')) return '/suporte';
+  return `/suporte?de=${encodeURIComponent(caminho)}`;
+}
+
 export function BotaoSuporte() {
+  const caminho = usePathname();
   const [naoLidas, setNaoLidas] = useState(0);
 
   useEffect(() => {
@@ -38,11 +46,12 @@ export function BotaoSuporte() {
       vivo = false;
       clearInterval(timer);
     };
-  }, []);
+    // Consulta de novo ao trocar de tela: depois de ler uma resposta, o número cai sem esperar 2 minutos.
+  }, [caminho]);
 
   return (
     <Link
-      href="/suporte"
+      href={destinoSuporte(caminho)}
       aria-label={rotuloSuporte(naoLidas)}
       // No celular (360 px) só o ícone e um padding menor: o cabeçalho já tem Alertas, a pílula da empresa e o Sair.
       className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-1.5 text-sm font-semibold text-texto-2 sm:px-3 md:hover:bg-fundo"

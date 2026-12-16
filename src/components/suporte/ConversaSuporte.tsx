@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { FotoAmpliada } from '@/components/FotoAmpliada';
 import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, ROTULO } from '@/components/estilos';
-import { esquemaConversa, MAXIMO_TEXTO, ROTULO_SITUACAO, ROTULO_TIPO, type AnexoSuporte, type ConversaSuporte as Conversa, type MensagemSuporte } from '@/modules/suporte/contrato';
+import { esquemaConversa, MAXIMO_TEXTO, MENSAGEM_FOTOS_GRANDES, ROTULO_SITUACAO, ROTULO_TIPO, type AnexoSuporte, type ConversaSuporte as Conversa, type MensagemSuporte } from '@/modules/suporte/contrato';
 import { CampoFotos } from './CampoFotos';
-import { anexarFotos, AVISO_RESOLVIDO, enviar, erroDaResposta } from './envio';
+import { anexarFotos, AVISO_RESOLVIDO, enviar, erroDaResposta, fotosCabem, MENSAGEM_SEM_RESPOSTA } from './envio';
 
 /** Consulta a cada 2 minutos, só com a aba visível, e logo depois de enviar. */
 export const INTERVALO_SUPORTE_MS = 120_000;
@@ -89,24 +89,35 @@ export function ConversaSuporte({ pedidoId }: { pedidoId: number }) {
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [naoEnviado, setNaoEnviado] = useState<string | null>(null);
+  const [fotosPerdidas, setFotosPerdidas] = useState(false);
   const carregando = useRef(false);
+  // Pedido de consulta que chegou com outra em andamento (por exemplo, logo depois de enviar): roda quando ela termina.
+  const deNovo = useRef(false);
 
   const carregar = useCallback(async () => {
-    if (carregando.current) return;
+    if (carregando.current) {
+      deNovo.current = true;
+      return;
+    }
     carregando.current = true;
     try {
-      const r = await enviar(url, { cache: 'no-store', headers: { accept: 'application/json' } });
-      if (r?.ok) {
-        const lida = esquemaConversa.safeParse(await r.json());
-        if (lida.success) {
-          setConversa(lida.data);
-          setErroCarga(null);
-          return;
+      do {
+        deNovo.current = false;
+        const r = await enviar(url, { cache: 'no-store', headers: { accept: 'application/json' } });
+        if (r?.ok) {
+          const lida = esquemaConversa.safeParse(await r.json().catch(() => null));
+          if (lida.success) {
+            setConversa(lida.data);
+            setErroCarga(null);
+            continue;
+          }
+          setErroCarga(MENSAGEM_SEM_RESPOSTA);
+          continue;
         }
-      }
-      // 429 na consulta periódica: só espera a próxima rodada.
-      if (r?.status === 429) return;
-      setErroCarga(await erroDaResposta(r));
+        // 429 na consulta periódica: só espera a próxima rodada.
+        if (r?.status === 429) continue;
+        setErroCarga(await erroDaResposta(r));
+      } while (deNovo.current);
     } finally {
       carregando.current = false;
     }
@@ -131,21 +142,27 @@ export function ConversaSuporte({ pedidoId }: { pedidoId: number }) {
     e.preventDefault();
     if (enviando) return;
     if (!rascunho.trim()) return setErro('Escreva a mensagem.');
+    if (!fotosCabem(fotos)) return setErro(MENSAGEM_FOTOS_GRANDES);
     setErro(null);
     setEnviando(true);
+    const texto = rascunho;
+    const fotosEnviadas = fotos;
     const form = new FormData();
-    form.set('texto', rascunho);
-    anexarFotos(form, fotos);
+    form.set('texto', texto);
+    anexarFotos(form, fotosEnviadas);
     const r = await enviar(url, { method: 'POST', body: form });
     setEnviando(false);
     if (r?.status === 201) {
-      setRascunho('');
-      setFotos([]);
+      // Só limpa o que foi enviado: o que a pessoa escreveu durante o envio fica.
+      setRascunho((atual) => (atual === texto ? '' : atual));
+      setFotos((atuais) => (atuais === fotosEnviadas ? [] : atuais));
       await carregar();
       return;
     }
     if (r?.status === 409) {
-      setNaoEnviado(rascunho);
+      setNaoEnviado(texto);
+      setFotosPerdidas(fotosEnviadas.length > 0);
+      await carregar();
       return;
     }
     setErro(await erroDaResposta(r));
@@ -163,6 +180,8 @@ export function ConversaSuporte({ pedidoId }: { pedidoId: number }) {
 
   const { pedido } = conversa;
   const resolvido = pedido.status === 'resolvida' || naoEnviado !== null;
+  // Resolvido pela consulta periódica enquanto a pessoa escrevia: o texto também fica à vista para copiar.
+  const textoParado = naoEnviado ?? (rascunho.trim() ? rascunho : null);
   return (
     <div className="flex flex-col gap-4" data-testid="conversa-suporte">
       <div className="flex flex-col gap-0.5">
@@ -178,7 +197,8 @@ export function ConversaSuporte({ pedidoId }: { pedidoId: number }) {
       {resolvido ? (
         <div className="flex flex-col gap-2">
           <p className={ALERTA_ATENCAO}>{AVISO_RESOLVIDO}</p>
-          {naoEnviado !== null && (
+          {fotosPerdidas && <p className="text-sm text-texto-2">As fotos também não foram enviadas.</p>}
+          {textoParado !== null && (
             <div className="flex flex-col gap-1">
               <label htmlFor={`${id}-nao-enviado`} className={ROTULO}>
                 Seu texto que não foi enviado
@@ -186,7 +206,7 @@ export function ConversaSuporte({ pedidoId }: { pedidoId: number }) {
               <textarea
                 id={`${id}-nao-enviado`}
                 readOnly
-                value={naoEnviado}
+                value={textoParado}
                 rows={4}
                 className="w-full rounded-lg border border-borda-campo bg-fundo px-3 py-2 text-[15px]"
               />

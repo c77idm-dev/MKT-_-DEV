@@ -49,7 +49,7 @@ export function CampoFotos({ fotos, aoMudar, desligado }: { fotos: Blob[]; aoMud
                 onClick={() => aoMudar(fotos.filter((__, j) => j !== i))}
                 className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-borda bg-superficie text-sm"
                 aria-label={`Tirar a foto ${i + 1}`}
-                disabled={desligado}
+                disabled={desligado || preparando}
               >
                 ×
               </button>

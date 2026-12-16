@@ -79,4 +79,69 @@ describe('ConversaSuporte (extra, E39)', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
     await waitFor(() => expect(campo.value).toBe(''));
   });
+
+  it('resolvido pela consulta periódica com texto no campo: o texto fica à vista para copiar', async () => {
+    fetchMock.mockResolvedValueOnce(resposta(200, conversa())).mockResolvedValueOnce(resposta(200, conversa('resolvida')));
+    render(<ConversaSuporte pedidoId={7} />);
+    fireEvent.change(await screen.findByLabelText('Sua mensagem'), { target: { value: 'Texto longo pela metade' } });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await screen.findByText('Pedido resolvido. Se precisar, abra um novo.')).toBeTruthy();
+    expect((screen.getByLabelText('Seu texto que não foi enviado') as HTMLTextAreaElement).value).toBe('Texto longo pela metade');
+  });
+
+  it('resposta que não é JSON: mostra o aviso em vez de ficar em "Carregando"', async () => {
+    fetchMock.mockResolvedValue(new Response('<html>erro</html>', { status: 200 }));
+    render(<ConversaSuporte pedidoId={7} />);
+    expect((await screen.findByRole('alert')).textContent).toBe('O suporte não respondeu. Tente de novo em instantes.');
+  });
+
+  it('409 com fotos: avisa que as fotos não foram e consulta a conversa de novo', async () => {
+    fetchMock
+      .mockResolvedValueOnce(resposta(200, conversa()))
+      .mockResolvedValueOnce(resposta(409, { erro: 'Pedido resolvido. Se precisar, abra um novo.' }))
+      .mockResolvedValueOnce(resposta(200, conversa('resolvida')));
+    render(<ConversaSuporte pedidoId={7} />);
+    fireEvent.change(await screen.findByLabelText('Sua mensagem'), { target: { value: 'Ainda não abre' } });
+    fireEvent.change(screen.getByLabelText('Anexar foto'), { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } });
+    await screen.findByRole('button', { name: 'Tirar a foto 1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByText('As fotos também não foram enviadas.')).toBeTruthy();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  });
+
+  it('texto digitado durante o envio não é apagado quando o envio termina', async () => {
+    let terminar: (r: Response) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(resposta(200, conversa()))
+      .mockReturnValueOnce(new Promise<Response>((ok) => (terminar = ok)))
+      .mockResolvedValueOnce(resposta(200, conversa()));
+    render(<ConversaSuporte pedidoId={7} />);
+    const campo = (await screen.findByLabelText('Sua mensagem')) as HTMLTextAreaElement;
+    fireEvent.change(campo, { target: { value: 'Primeira' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await screen.findByRole('button', { name: 'Enviando…' });
+    fireEvent.change(campo, { target: { value: 'Segunda, escrita durante o envio' } });
+    terminar(resposta(201, {}));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(campo.value).toBe('Segunda, escrita durante o envio');
+  });
+
+  it('consulta periódica em andamento durante o envio: consulta de novo depois, para a mensagem nova aparecer', async () => {
+    let terminarConsulta: (r: Response) => void = () => undefined;
+    const comNova = conversa();
+    comNova.mensagens = [...comNova.mensagens, { id: 9, autor: 'usuario', texto: 'Mensagem nova', criada_em: '2026-12-15T10:05:00.000Z', anexos: [] }];
+    fetchMock
+      .mockResolvedValueOnce(resposta(200, conversa()))
+      .mockReturnValueOnce(new Promise<Response>((ok) => (terminarConsulta = ok)))
+      .mockResolvedValueOnce(resposta(201, {}))
+      .mockResolvedValueOnce(resposta(200, comNova));
+    render(<ConversaSuporte pedidoId={7} />);
+    fireEvent.change(await screen.findByLabelText('Sua mensagem'), { target: { value: 'Mensagem nova' } });
+    document.dispatchEvent(new Event('visibilitychange'));
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    terminarConsulta(resposta(200, conversa()));
+    expect(await screen.findByText('Mensagem nova', { selector: 'p' })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });

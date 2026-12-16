@@ -79,6 +79,24 @@ describe('cliente do suporte (extra, E39)', () => {
     expect(tudo).not.toContain('usuario_id');
   });
 
+  it('token errado (401) ou barreira de Origin: "o suporte não respondeu" e registro no log, sem culpar o texto', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const recusa = (status: number, motivo: string): typeof fetch => async () => Response.json({ erro: 'x', motivo }, { status });
+    const e401 = await erroDe(listarPedidos({ ...O, fetchFn: recusa(401, 'campo') }, '6'));
+    expect(e401).toMatchObject({ status: 401, motivo: 'fora_do_ar' });
+    const eOrigem = await erroDe(abrirPedido({ ...O, fetchFn: recusa(403, 'origem') }, '6', { tipo: 'duvida', texto: 'oi', fotos: [] }));
+    expect(eOrigem.motivo).toBe('fora_do_ar');
+    expect(log).toHaveBeenCalledWith('Suporte do Bitbrain recusou', expect.objectContaining({ status: 401 }));
+    expect(log).toHaveBeenCalledWith('Suporte do Bitbrain recusou', expect.objectContaining({ status: 403, motivo: 'origem' }));
+  });
+
+  it('"campo" só culpa o texto quando a pessoa enviou algo; numa consulta é falha do sistema', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const campo: typeof fetch = async () => Response.json({ erro: 'x', motivo: 'campo' }, { status: 400 });
+    expect((await erroDe(listarPedidos({ ...O, fetchFn: campo }, '6'))).motivo).toBe('fora_do_ar');
+    expect((await erroDe(responderPedido({ ...O, fetchFn: campo }, '6', 1, { texto: 'oi', fotos: [] }))).motivo).toBe('campo');
+  });
+
   it('baixarAnexo de outro dono vira nao_encontrado', async () => {
     expect((await erroDe(baixarAnexo(O, '6', 12345))).motivo).toBe('nao_encontrado');
   });

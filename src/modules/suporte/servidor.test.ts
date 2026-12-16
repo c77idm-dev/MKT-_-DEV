@@ -50,6 +50,14 @@ describe('conferirFotos (extra, E39)', () => {
     expect(await conferirFotos([foto(5.1 * MB)])).toEqual({ ok: false, mensagem: 'Foto grande demais (até 5 MB).' });
   });
 
+  it('deixa folga para o texto e os separadores: fotos com 6 MB menos 10 KB já não cabem no nginx', async () => {
+    const quase = (6 * MB - 10 * 1024) / 4;
+    expect(await conferirFotos([foto(quase), foto(quase), foto(quase), foto(quase)])).toEqual({
+      ok: false,
+      mensagem: 'As fotos passam de 6 MB juntas. Mande menos fotos.',
+    });
+  });
+
   it('recusa o conjunto acima de 6 MB', async () => {
     expect(await conferirFotos([foto(1.6 * MB), foto(1.6 * MB), foto(1.6 * MB), foto(1.6 * MB)])).toEqual({
       ok: false,

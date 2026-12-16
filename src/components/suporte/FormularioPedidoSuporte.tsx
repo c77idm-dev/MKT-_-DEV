@@ -5,7 +5,8 @@ import { useId, useState, type FormEvent } from 'react';
 import { ALERTA_ATENCAO, ALERTA_ERRO, BOTAO_PRIMARIO, ROTULO } from '@/components/estilos';
 import { MAXIMO_TEXTO, ROTULO_TIPO, TIPOS_SUPORTE, type TipoSuporte } from '@/modules/suporte/contrato';
 import { CampoFotos } from './CampoFotos';
-import { anexarFotos, enviar, erroDaResposta } from './envio';
+import { MENSAGEM_FOTOS_GRANDES } from '@/modules/suporte/contrato';
+import { anexarFotos, enviar, erroDaResposta, fotosCabem } from './envio';
 
 export const AVISO_DADOS_CLIENTE = 'Não mande dados de cliente (nome, CPF, endereço, telefone). Se mandar print, corte essas partes.';
 
@@ -27,6 +28,7 @@ export function FormularioPedidoSuporte({ referencia, de }: { referencia: string
     if (enviando) return;
     if (!tipo) return setErro('Escolha o tipo');
     if (!texto.trim()) return setErro('Escreva o pedido.');
+    if (!fotosCabem(fotos)) return setErro(MENSAGEM_FOTOS_GRANDES);
     setErro(null);
     setEnviando(true);
     const form = new FormData();
@@ -37,8 +39,9 @@ export function FormularioPedidoSuporte({ referencia, de }: { referencia: string
     anexarFotos(form, fotos);
     const r = await enviar('/api/suporte/pedidos', { method: 'POST', body: form });
     if (r?.status === 201) {
-      const corpo = (await r.json()) as { pedidoId: number };
-      router.push(`/suporte/${corpo.pedidoId}`);
+      // O pedido já foi aberto: sem o número (corpo estranho), mostra a lista, onde ele aparece.
+      const corpo = (await r.json().catch(() => null)) as { pedidoId?: unknown } | null;
+      router.push(typeof corpo?.pedidoId === 'number' ? `/suporte/${corpo.pedidoId}` : '/suporte');
       return;
     }
     setErro(await erroDaResposta(r));
